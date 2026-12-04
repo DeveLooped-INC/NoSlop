@@ -2,7 +2,7 @@
 
 **Scope**: This document is a purely technical reference for the NoSlop
 Android application as it exists in the codebase (`com.noslop.app`,
-versionName `0.8.3-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
+versionName `0.8.4-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
 targetSdk 36, minSdk 24). It is intended to complement — not replace — `README.md` and
 `docs/PROJECT_STATUS.md`. Where this document and those files overlap, this
 document goes deeper into implementation detail (file paths, function names,
@@ -1363,14 +1363,12 @@ Database migrations (`MIGRATION_1_2` through `MIGRATION_18_19`) safely preserve 
 | `applicationId` | `com.noslop.app` (`github` flavor) / `com.noslop.me.app` (`play` flavor) |
 | `compileSdk` / `targetSdk` | 37.1 (`release(37) { minorApiLevel = 1 }`, required by `tor-android` 0.4.9.13+) / 36 |
 | `minSdk` | 24 (`app/build.gradle.kts`) — matches [BUILD.md](BUILD.md), which previously stated 26; that doc has been corrected to 24. |
-| `versionCode` / `versionName` | 83 / `0.8.3-alpha` |
+| `versionCode` / `versionName` | 84 / `0.8.4-alpha` |
 | ABIs | `armeabi-v7a, arm64-v8a, x86, x86_64` (`useLegacyPackaging = true` for jniLibs — required by `tor-android`) |
 | Java/Kotlin target | 11 |
 | Compose | enabled, via Compose BOM |
 | Signing | `release` build type reads `NOSLOP_STORE_FILE`/`NOSLOP_STORE_PASSWORD`/`NOSLOP_KEY_ALIAS`/`NOSLOP_KEY_PASSWORD` Gradle properties; `debug` uses the default debug keystore |
 | ProGuard | `release` has `isMinifyEnabled = true`, `isShrinkResources = true` (R8 full mode). Rules in `app/proguard-rules.pro`: `tor-android`; Bouncy Castle **provider packages only** (`org.bouncycastle.jce.provider.**`, `org.bouncycastle.jcajce.provider.**`, `org.bouncycastle.pqc.jcajce.provider.**`, plus `-dontwarn org.bouncycastle.**`; round E5 — the app calls the lightweight API directly, so R8 keeps what it uses, and nothing asks the provider for an algorithm by name); Gson's `TypeToken` rules (E2b; app code uses no `TypeToken`); Room, mesh packets and settings models. Unit tests run the unshrunk debug build, so check a release build with [BUILD.md §8](BUILD.md#8-releasing-an-update) after any rule or dependency change. `ReleaseBuildRulesE5Test` fails if the Bouncy Castle keep-all rule returns. |
-| `GITHUB_PAT` | Read from `local.properties` at build time. Exposed as `BuildConfig.GITHUB_PAT`. When non-blank, enables in-app GitHub issue submission via REST API (`POST /repos/DeveLooped-INC/NoSlop/issues`). When blank, the Submit button in `ReportIssueScreen` is disabled. |
-| `GITHUB_ASSIGNEE` | Read from `local.properties` at build time. Exposed as `BuildConfig.GITHUB_ASSIGNEE`. When non-blank, auto-assigns the specified GitHub user to all submitted issues. |
 
 ### Key Dependencies
 
@@ -2395,9 +2393,19 @@ to the `AudioTrack`.
 player has started takes it back to BUFFERING, pausing the audio, until a frame
 is out.
 
-**If it comes back.** A seek to the current position would act as a soft
-re-sync. `DefaultAudioSink.flush()` releases the `AudioTrack`, and the decoder
-flushes on the real surface, with no network use. It isn't built.
+**If it comes back.** A seek to the current position acts as a soft re-sync:
+`DefaultAudioSink.flush()` releases the `AudioTrack`, and the decoder flushes on
+the real surface. It is built (`resyncForClaim`, and the clock-drift check in
+`AvSyncDiagnostics`). Two gaps closed in 0.8.4-alpha:
+
+* **Claimed while buffering** (`NOSLOP_WARM_RESYNC_AT_READY_V1`). A warm player
+  swiped to while still BUFFERING got no seek at the claim. It now resyncs once
+  at its first READY, if it is still within `FRESH_AUDIO_RESYNC_MAX_POSITION_MS`.
+* **No back buffer** (`NOSLOP_WARM_BACK_BUFFER_V1`). ExoPlayer reads the back
+  buffer once, when the player is built, and warm players are built as
+  preloads, so they got 0 s. Every resync seek past the start and every
+  double-tap rewind downloaded again over Tor. `AdaptiveTorLoadControl` now
+  always answers with the foreground 60 s, kept from the keyframe.
 
 **Reading a capture.** `AV_SYNC` lines start with `warm#N` or `fresh#N` and the
 time since the slide took the player:
@@ -3238,6 +3246,10 @@ conversation on your phone".
   network..."; when Tor stopped or failed, it says so with Retry. Existing translated strings, plus "Refresh chat"
   in all 21 languages.
 * Not changed: packets, Room schema, the Hub's own `MEDIA_REQUEST` handling for the creator's public media.
+
+### 16.67 Build docs: no GitHub keys for issue reports (2026-11-28)
+
+The **File a Report** screen has posted to the relay (`https://noslop.me/api/relay/github-issue`, with GitHub's "New issue" page in the browser as the fallback; from 0.8.4-alpha private reports go to `/api/relay/private-report`, see `docs/BUILD.md` §6.1) since the token was taken out of the APK (`docs/archived/MustFixBeforeRelease.md`), but `docs/BUILD.md` §6.1 and the build table above still asked for `GITHUB_PAT` and `GITHUB_ASSIGNEE` in `local.properties` (with a real user name as the example). Neither is read by the build or the app; both are gone from the docs, and §6.1 now describes the relay and says to remove the old keys from `local.properties`. No code change.
 
 ## 17. Audit and Hardening Pass (2026-09-02)
 

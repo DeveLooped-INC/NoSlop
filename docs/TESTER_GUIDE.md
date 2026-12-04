@@ -146,11 +146,10 @@ itself: tap **Open Downloads**, then tap the NoSlop APK. Details are in
 
 **Moving to the new repository (from v0.8.3-alpha).** NoSlop's home is now
 [DeveLooped-INC/NoSlop](https://github.com/DeveLooped-INC/NoSlop). Versions before v0.8.3-alpha look for
-updates at the old address, `gaborkukucska/NoSlop`, which carries v0.8.3-alpha too but stops receiving
-releases after v0.8.4-alpha. If you are on v0.8.2-alpha or older, update to v0.8.3-alpha or later once
-(in the app, or by hand from the [releases page](https://github.com/DeveLooped-INC/NoSlop/releases)); from then on the app finds
-updates at the new address. Anyone still on an older version after that has to download the new version
-from the releases page and install it by hand.
+updates at the old address, `gaborkukucska/NoSlop`, which is no longer public, so they find no updates.
+If you are on v0.8.2-alpha or older, download the latest version from the
+[releases page](https://github.com/DeveLooped-INC/NoSlop/releases) and install it by hand once; from then on
+the app finds updates at the new address.
 
 ## 5. Reporting a problem
 
@@ -162,8 +161,9 @@ Please include:
 
 How to send it:
 
-* **Settings → Report an Issue** sends your report through a relay to a **public** GitHub issue. Leave
-  out anything private.
+* **Settings → Report an Issue** sends your report through a relay. It is **private** by default: only
+  the developer sees it. You can choose a public GitHub issue instead. Device information and logs are
+  attached only if you turn them on, and **Show what will be sent** shows the exact text first.
 * Or open a GitHub issue yourself; there are templates for bugs and feature requests.
 * **Logs:** Settings → Structured Debug Logs → Copy Logs. NoSlop masks onion addresses and long
   key-like strings, but it can't catch everything. **Read the log before you post it.**

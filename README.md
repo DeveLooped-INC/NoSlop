@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img alt="Status" src="https://img.shields.io/badge/Status-v0.8.3--alpha-orange?style=for-the-badge">
+  <img alt="Status" src="https://img.shields.io/badge/Status-v0.8.4--alpha-orange?style=for-the-badge">
   <img alt="Privacy" src="https://img.shields.io/badge/Privacy-Tor_Default_(Toggleable)-blueviolet?style=for-the-badge&logo=torproject">
   <img alt="Network" src="https://img.shields.io/badge/Network-HAI--Net_/_HUBs-blue?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/License-AGPL--3.0-purple?style=for-the-badge">
@@ -60,7 +60,7 @@ There are **no accounts**, **no emails**, **no phone numbers**, and **zero algor
 * 👥 **Decentralized Group Chats** — End-to-end encrypted multi-member group conversations with pairwise X25519 fan-out, persistent store-and-forward outbox, audience controls (`🌐 All Members` vs `👥 Friends Only`), non-admin invites, and admin moderation.
 * 🤝 **Friends-Only Sharing** — Post to the people you've connected with. Friends-only posts stay with your personal identity, while public broadcasts go out under a separate creator identity.
 * 🎬 **Creator Studio & Severable ID** — Dedicated Creator Mode equipped with an ephemeral/burnable secondary identity (`.onion`). Creators can share their **Creator ID 🪪**, receive followers, and publish public broadcasts under a separate key and onion address; friends-only posts stay with the personal identity. The creator identity shows your profile unless you set a different name, bio or picture on the Studio page. Back it up to a passphrase-protected file, and import or restore it on another node with its followers, posts and media. Creator contacts are never sent the personal key or onion address. Reactions and votes on a creator post are made by the creator identity, and "Share Permanent Identity" in a temporary chat asks from your personal identity. A linked Hub relays on its own terms.
-* 🏠 **Home HUBs & Admin AI (in development)** — The app can link or auto-deploy an always-on home server (HAI-Net) over SSH as a master database and private LLM assistant. In creator mode the Hub takes over the creator identity: it accepts followers, serves your public posts and media and announces you while your phone is off. Every Hub request is signed by your key and every packet the Hub handles is signature-checked. Still being tested; treat it as experimental. It is built in only with `NOSLOP_ENABLE_HUB=true` (see [docs/BUILD.md](docs/BUILD.md)).
+* 🏠 **Home HUBs & Admin AI (in development)** — The app can link or auto-deploy an always-on home server (HAI-Net) over SSH as a master database and private LLM assistant. In creator mode the Hub takes over the creator identity: it accepts followers, serves your public posts and media and announces you while your phone is off. The Hub's Web UI shows your direct messages with their images, GIFs, voice notes and videos, and you can reply from it; a reply waits on the Hub until your contact can be reached. Every Hub request is signed by your key and every packet the Hub handles is signature-checked. Still being tested; treat it as experimental. It is built in only with `NOSLOP_ENABLE_HUB=true` (see [docs/BUILD.md](docs/BUILD.md)).
 * 🌉 **Clearnet-to-Mesh Bridge** — Liking, commenting, or sharing clearnet content instantly transforms it into a signed, deterministic SHA3-256 mesh anchor post. This is how conversation about clearnet content moves onto the mesh.
 * 🛡️ **Gossip Firewall & Mesh Filters** — 6-hop flood routing with LRU deduplication, packet verification, and granular toggles for incoming and outgoing media types.
 * 🙈 **Messages Kept Off Screenshots** — While your messages are open they can't be captured in screenshots or screen recordings, and the recent-apps preview stays blank. A switch in Settings turns this off.
@@ -166,7 +166,7 @@ NoSlop is early software. Please read this before you rely on it:
 * **Both sides must update.** Versions before v0.7.0-alpha can't talk to current ones, and device clocks must agree to within an hour.
 * **DMs have no forward secrecy yet.** They use static X25519 keys. A Double Ratchet is planned, not started.
 * **Device encryption relies on the Android Keystore.** `mesh.db` (SQLCipher) and stored mesh media (`MediaCrypto`, AES-256-CTR) are encrypted under Keystore-wrapped keys. On devices where the Keystore is unavailable, the database and media fall back to unencrypted storage (shown in Settings); log files remain plain.
-* **One server I run is involved, if you use it.** Settings › Report an Issue goes through a relay at noslop.me and becomes a public GitHub issue. The app uses no API proxy unless you set one up in Settings; [`proxy/`](proxy/) has a Cloudflare Worker you can run for that. See the [FAQ](docs/FAQ.md).
+* **One server I run is involved, if you use it.** Settings › Report an Issue goes through a relay at noslop.me. Reports are private (only I see them) unless you choose a public GitHub issue. The app uses no API proxy unless you set one up in Settings; [`proxy/`](proxy/) has a Cloudflare Worker you can run for that. See the [FAQ](docs/FAQ.md).
 * **Updates are checked, not authenticated.** The app verifies the APK's checksum and signing certificate, with no extra signature and no certificate pinning on the check.
 * **Never reviewed by a professional.** NoSlop uses standard cryptographic primitives, but the protocol built from them is its own, and no human professional has ever reviewed it. Read the [FAQ](docs/FAQ.md) before you trust it with anything sensitive.
 * **Back up your Word Cloud.** No server holds a copy of your identity, so there is no recovery.
@@ -196,7 +196,7 @@ The full list of open work is in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md
 * 🤝 **[CONTRIBUTING.md](CONTRIBUTING.md)** — Translations, bug reports and code changes: how to help and the project's rules.
 * ❓ **[docs/FAQ.md](docs/FAQ.md)** — Straight answers: how NoSlop compares to Briar and SimpleX, which servers are involved, safety, Tor speed, and how it is built.
 * 🧪 **[docs/TESTER_GUIDE.md](docs/TESTER_GUIDE.md)** — Install, first run, pairing two phones, and how to report a bug without leaking anything.
-* 🧭 **[docs/NoSlop-Discovery-Mirroring-Home-HUB-Enhancement-Plan.md](docs/NoSlop-Discovery-Mirroring-Home-HUB-Enhancement-Plan.md)** — Proposed creator discovery, community mirroring and Home HUB work (not implemented).
+* 🧭 **[docs/NoSlop-Discovery-Mirroring-Home-HUB-Enhancement-Plan.md](docs/NoSlop-Discovery-Mirroring-Home-HUB-Enhancement-Plan.md)** — Proposed creator discovery, community mirroring and Home HUB work (the Hub hosting the creator identity is built; the rest is proposed).
 * 📱 **[docs/migration/](docs/migration/README.md)** — The iOS and desktop port in `mvp/`.
 * 🏠 **[docs/archived/HUB_INTEGRATION_PLAN.md](docs/archived/HUB_INTEGRATION_PLAN.md)** — HAI-Net Home Hub integration blueprint and roadmap.
 * 📈 **[docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)** — Current status, all remaining work, recent changes and the findings matrix (single source of truth). Older entries are in `docs/archived/PROJECT_STATUS_HISTORY.md`.

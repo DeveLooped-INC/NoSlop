@@ -47,6 +47,16 @@ class KeepSwipedPolicyTest {
     }
 
     @Test
+    fun aWarmPlayerClaimedWhileBufferingResyncsAtItsFirstReady() {
+        assertTrue(resyncWhenFirstReady(kept = false, Player.STATE_BUFFERING, 0L, audioRouteChanged = false))
+        assertFalse("already resynced at the claim", resyncWhenFirstReady(false, Player.STATE_READY, 0L, false))
+        assertFalse("past the start the seek would download again", resyncWhenFirstReady(false, Player.STATE_BUFFERING, 9_000L, false))
+        assertFalse("an output change already resynced it", resyncWhenFirstReady(false, Player.STATE_BUFFERING, 0L, true))
+        assertFalse(resyncWhenFirstReady(true, Player.STATE_BUFFERING, 0L, false))
+        assertFalse(resyncWhenFirstReady(false, Player.STATE_IDLE, 0L, false))
+    }
+
+    @Test
     fun aKeptPlayerResyncsWhenItComesBack() {
         assertNotNull(resyncReasonAtClaim(kept = true, Player.STATE_READY, 47_000L, audioRouteChanged = false))
     }

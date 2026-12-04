@@ -10,26 +10,28 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** NOSLOP_KEEP_SWIPED_V1: a kept player keeps a back buffer to resync in, and stops downloading. */
+/** NOSLOP_KEEP_SWIPED_V1 / NOSLOP_WARM_BACK_BUFFER_V1: a kept player keeps a back buffer to resync in. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class KeptLoadControlTest {
 
+    // NOSLOP_WARM_BACK_BUFFER_V1: ExoPlayer reads the back buffer once, when the player is built as a
+    // preload, so the answer can't depend on the player's role. Every role answers 60 s from the keyframe.
     @Test
-    fun aKeptPlayerKeepsFifteenSecondsBehind_andTheScreenWins() {
+    fun everyRoleReportsTheOnScreenBackBuffer() {
         var foreground = false
         var kept = false
         val control = AdaptiveTorLoadControl(isForeground = { foreground }, isKept = { kept })
         val player = PlayerId("kept-test")
         control.onPrepared(player)
 
-        assertEquals("a preload keeps nothing behind", 0L, control.getBackBufferDurationUs(player))
-        assertFalse(control.retainBackBufferFromKeyframe(player))
+        assertEquals("read at build, as a preload", 60_000_000L, control.getBackBufferDurationUs(player))
+        assertTrue("from the keyframe, so a seek to where it is stays in the buffer", control.retainBackBufferFromKeyframe(player))
 
         kept = true
-        assertEquals(15_000_000L, control.getBackBufferDurationUs(player))
-        assertTrue("from the keyframe, so a seek to where it is stays in the buffer", control.retainBackBufferFromKeyframe(player))
+        assertEquals(60_000_000L, control.getBackBufferDurationUs(player))
+        assertTrue(control.retainBackBufferFromKeyframe(player))
 
         foreground = true
         assertEquals("on screen", 60_000_000L, control.getBackBufferDurationUs(player))
@@ -43,7 +45,7 @@ class KeptLoadControlTest {
         val control = AdaptiveTorLoadControl(isForeground = { false })
         val player = PlayerId("kept-test-2")
         control.onPrepared(player)
-        assertEquals(0L, control.getBackBufferDurationUs(player))
+        assertEquals(60_000_000L, control.getBackBufferDurationUs(player))
         control.onReleased(player)
     }
 }

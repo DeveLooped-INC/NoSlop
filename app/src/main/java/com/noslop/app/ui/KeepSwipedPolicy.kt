@@ -61,6 +61,24 @@ internal fun resyncReasonAtClaim(
     return null
 }
 
+/**
+ * --- NOSLOP_WARM_RESYNC_AT_READY_V1 ---
+ * Whether a warm player that [resyncReasonAtClaim] left alone should resync once it first becomes READY.
+ * A player swiped to while it was still BUFFERING got no seek at the claim, but it may already have made
+ * its AudioTrack while it waited with no picture, the same track the claim's seek exists to rebuild. Out
+ * of sync sound on preloaded clearnet videos, put right by a double-tap rewind, was still seen in 0.8.3.
+ */
+internal fun resyncWhenFirstReady(
+    kept: Boolean,
+    playbackState: Int,
+    positionMs: Long,
+    audioRouteChanged: Boolean
+): Boolean {
+    if (kept || audioRouteChanged) return false
+    if (playbackState != Player.STATE_BUFFERING) return false
+    return positionMs < FRESH_AUDIO_RESYNC_MAX_POSITION_MS
+}
+
 /** How far a playing video's clock may run from real time before it is resynced. */
 internal const val CLOCK_DRIFT_RESYNC_TOLERANCE = 0.04
 

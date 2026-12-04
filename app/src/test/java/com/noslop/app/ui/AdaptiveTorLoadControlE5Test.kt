@@ -89,14 +89,15 @@ class AdaptiveTorLoadControlE5Test {
     }
 
     @Test
-    fun theBackBufferFollowsWhetherThePlayerIsOnScreen() {
+    fun theBackBufferIsTheOnScreenOneWhateverTheRole() {
+        // NOSLOP_WARM_BACK_BUFFER_V1: read once at build (as a preload), so it can't follow the role.
         var foreground = false
         val control = AdaptiveTorLoadControl(isForeground = { foreground })
         val player = PlayerId("e5-test")
         control.onPrepared(player)
 
-        assertEquals("preloading keeps no back buffer", 0L, control.getBackBufferDurationUs(player))
-        assertFalse(control.retainBackBufferFromKeyframe(player))
+        assertEquals("a preload already answers 60 s", 60_000_000L, control.getBackBufferDurationUs(player))
+        assertTrue(control.retainBackBufferFromKeyframe(player))
 
         foreground = true
         assertEquals("on screen keeps 60 s for seeking back", 60_000_000L, control.getBackBufferDurationUs(player))

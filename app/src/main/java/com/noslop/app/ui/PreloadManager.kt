@@ -259,12 +259,46 @@ object PreloadManager {
     /** See [resyncReasonAtClaim]. An exact seek to where the player is, inside what it has buffered. */
     private fun resyncForClaim(player: ExoPlayer, kept: Boolean, audioRouteChanged: Boolean) {
         val position = player.currentPosition
-        val reason = resyncReasonAtClaim(kept, player.playbackState, position, audioRouteChanged) ?: return
+        val reason = resyncReasonAtClaim(kept, player.playbackState, position, audioRouteChanged)
+        if (reason == null) {
+            // NOSLOP_WARM_RESYNC_AT_READY_V1 — claimed while still buffering: resync when it is READY.
+            if (resyncWhenFirstReady(kept, player.playbackState, position, audioRouteChanged)) {
+                resyncAtFirstReady(player)
+            }
+            return
+        }
+        exactSeekToHere(player, position)
+        Logger.info("AV_SYNC", "Resync at claim ($reason) pos=$position")
+    }
+
+    /** An exact seek to [position], which rebuilds the AudioTrack and flushes both decoders. */
+    private fun exactSeekToHere(player: ExoPlayer, position: Long) {
         val previous = player.seekParameters
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
         player.seekTo(position)
         player.setSeekParameters(previous)
-        Logger.info("AV_SYNC", "Resync at claim ($reason) pos=$position")
+    }
+
+    /** See [resyncWhenFirstReady]. One shot: the listener goes at the first READY, IDLE or ENDED. */
+    private fun resyncAtFirstReady(player: ExoPlayer) {
+        Logger.info("AV_SYNC", "Claimed while buffering: resync when ready")
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    androidx.media3.common.Player.STATE_READY -> {
+                        player.removeListener(this)
+                        val position = player.currentPosition
+                        if (position < FRESH_AUDIO_RESYNC_MAX_POSITION_MS) {
+                            exactSeekToHere(player, position)
+                            Logger.info("AV_SYNC", "Resync at first READY (was buffering at the claim) pos=$position")
+                        }
+                    }
+                    androidx.media3.common.Player.STATE_IDLE,
+                    androidx.media3.common.Player.STATE_ENDED -> player.removeListener(this)
+                    else -> Unit
+                }
+            }
+        })
     }
 
     // --- NOSLOP_YT_COLDSTART_V1 ---
@@ -841,8 +875,8 @@ object PreloadManager {
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class AdaptiveTorLoadControl(
     private val isForeground: () -> Boolean,
-    // NOSLOP_KEEP_SWIPED_V1 — a player kept for a swipe back: no more downloading than a preload, and
-    // a back buffer from the keyframe so the resync seek on its return stays inside the buffer.
+    // NOSLOP_KEEP_SWIPED_V1 — a player kept for a swipe back: no more downloading than a preload. Its
+    // back buffer is the foreground one (NOSLOP_WARM_BACK_BUFFER_V1), as ExoPlayer reads it only at build.
     private val isKept: () -> Boolean = { false }
 ) : androidx.media3.exoplayer.LoadControl {
     private val foregroundControl = DefaultLoadControl.Builder()
@@ -903,11 +937,16 @@ class AdaptiveTorLoadControl(
     override fun getAllocator(playerId: androidx.media3.exoplayer.analytics.PlayerId): androidx.media3.exoplayer.upstream.Allocator =
         activeControl.getAllocator(playerId)
 
+    // NOSLOP_WARM_BACK_BUFFER_V1 — ExoPlayer reads the back buffer once, when the player is built, and a
+    // warm player is built as a preload. Asking activeControl gave every warm player the background
+    // control's 0 s with no keyframe, so on the screen and when kept it had no back buffer at all: a
+    // double-tap rewind and every resync seek downloaded again over Tor. Always answer with the
+    // foreground values. A preload that hasn't played has nothing behind it, so this costs it nothing.
     override fun getBackBufferDurationUs(playerId: androidx.media3.exoplayer.analytics.PlayerId): Long =
-        activeControl.getBackBufferDurationUs(playerId)
+        foregroundControl.getBackBufferDurationUs(playerId)
 
     override fun retainBackBufferFromKeyframe(playerId: androidx.media3.exoplayer.analytics.PlayerId): Boolean =
-        activeControl.retainBackBufferFromKeyframe(playerId)
+        foregroundControl.retainBackBufferFromKeyframe(playerId)
 
     override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
         activeControl.shouldContinueLoading(parameters)

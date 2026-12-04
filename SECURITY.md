@@ -9,7 +9,7 @@ NoSlop is a one-person, alpha-stage project. Reports are read and taken seriousl
 * Email **[noslop.me@proton.me](mailto:noslop.me@proton.me)**, or
 * use the **Report a vulnerability** button on the repository's *Security* tab, if it is shown.
 
-Don't use **Settings › Report an Issue** in the app for this: it creates a public GitHub issue.
+Don't use **Settings › Report an Issue** in the app for this. It is private by default, but a report there can be made public by mistake, and it has no way to reply to you securely.
 
 Useful things to include: the app version (Settings), the build you used (GitHub APK, Play build, or from source), what you did, what you expected, and what happened. For a protocol or crypto problem, the packet type or code path is more useful than a screenshot. If you are sending a log, read it first: it can hold onion addresses and peer keys.
 
