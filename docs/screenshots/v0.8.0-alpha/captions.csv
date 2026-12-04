@@ -1,0 +1,11 @@
+# file,title,description (see docs/screenshots/README.md)
+Onboarding-Welcome,"Welcome","No accounts, no e-mail, no central servers. Your keys, database and media stay encrypted on your device. Or restore everything from a backup archive."
+Onboarding-Language,"App language","Pick one of 21 languages for the interface."
+Onboarding-Identity,"Your identity card","Choose a handle. Your identity is a keypair generated on your phone, with a 12-word Word Cloud to back it up."
+Onboarding-Preferences-1,"What interests you?","Pick categories so NoSlop can suggest feeds to start with. No algorithm learns from you; these are just your own choices."
+Onboarding-Preferences-2,"Who do you follow?","Add creators, channels and outlets you like, from suggestions or by name."
+Onboarding-Preferences-3,"Refine your taste","Choose the video genres for your media streams."
+Onboarding-Preferences-4,"Suggested clearnet feeds","Sources suggested from your interests. Keep the ones you want; you can change them any time in Settings."
+Onboarding-Preferences-5,"Content mix","Set how much of your feed is video, audio, images and articles. The sliders always add up to 100%."
+Main-Feed,"Your feed","Swipe through the open web with no trackers and no algorithm. React, save, share or chat about anything, and it moves the conversation onto the mesh."
+Backup-Popup,"Protect your identity","There is no server to recover your account, so NoSlop asks you to export an encrypted backup and keep it somewhere safe."

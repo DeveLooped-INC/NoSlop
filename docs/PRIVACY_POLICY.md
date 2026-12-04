@@ -10,7 +10,7 @@
 
 ## The short version
 
-NoSlop has no accounts and no analytics. Your identity, messages, contacts and feed choices stay on your phone, and nobody can recover them for you. One small server run by the developer is involved, and only if you use it: a relay for bug reports you choose to send, which stay private unless you make them public. This policy says exactly what it sees. Everything else goes between you and your peers over Tor, or between you and the sites you read.
+NoSlop has no accounts and no analytics. Your identity, messages, contacts and feed choices stay on your phone, and nobody can recover them for you. One small server run by the developer is involved, and only if you use it: a relay for bug reports you choose to send, which stay private unless you make them public. If you sign up to help test on noslop.me, the website keeps the name, e-mail address and GitHub handle you give. This policy says exactly what it sees. Everything else goes between you and your peers over Tor, or between you and the sites you read.
 
 ---
 
@@ -58,6 +58,10 @@ The official builds use no API proxy: YouTube, Reddit and Jamendo requests go st
 
 **Settings › Report an Issue** sends your report to a relay at `noslop.me`. A report is **private by default**: the relay files it in a private GitHub repository that only the developer can read. If you choose "Public GitHub issue" and confirm, it is posted as a **public** issue on the NoSlop GitHub repository instead. A report holds what you type and the name you give (if any). Only if you turn those switches on (they are off by default) does it also hold your phone model, Android version and app version, and the last 25 warnings and errors from the app's log, with onion addresses, keys, IP addresses, logins, file names and web addresses removed. "Show what will be sent" shows the exact text first. Nothing is sent unless you press send. The relay passes the report to GitHub without storing or logging it, and uses your IP address (a Tor exit if you route clearnet over Tor) only for a rate limit kept in memory for an hour. If the relay can't be reached, a public report opens GitHub in your browser, and a private one opens your e-mail app addressed to the developer; a private report is never posted publicly. Versions up to 0.8.3-alpha sent every report as a public issue, with both switches on by default. Don't use it for security problems; email [noslop.me@proton.me](mailto:noslop.me@proton.me).
 
+### Tester sign-up on noslop.me (run by the developer)
+
+The "Help us test!" form on noslop.me asks for a name, an e-mail address and, if you want, a GitHub handle. They are written to a file on the website's server with the time you signed up, and are used only to invite you to the Google Play test and the GitHub repository and to contact you about testing. Only the developer can read them; they are not shared, sold or used for marketing. The server uses your IP address only for a rate limit kept in memory for an hour, and does not store it. To have your details deleted, e-mail noslop.me@proton.me. The website's screenshots are loaded from the public GitHub repository by the server, so your browser doesn't contact GitHub to show them.
+
 ### The Official Creator Node
 
 A fresh install lists the official NoSlop node so there is somewhere to discover creators. It is an ordinary NoSlop node run by the developer, and it is untrusted. Connecting to it is your choice. If you do, it sees what any peer sees: your secondary identity's public key and onion address.
@@ -84,7 +88,8 @@ NoSlop includes no analytics SDK, automatic crash-reporting service, advertising
 
 ## Data we collect
 
-- **Bug reports you send**, published as public GitHub issues.
+- **Bug reports you send**: private ones in a private repository only the developer can read, and public ones as public GitHub issues.
+- **The name, e-mail address and GitHub handle you give** if you sign up to help test on noslop.me.
 - **Messages you send to the official node**, if you connect to it, as with any peer.
 
 Nothing else. We have no account system, no user database and no copy of your identity.
@@ -118,7 +123,7 @@ NoSlop is fully open source, including the optional proxy Worker. You don't need
 
 If we change this policy, we will update the effective date above and note the change in the repository.
 
-**2026-12-04 (v0.8.4-alpha):** bug reports are private by default and go to a private repository unless you choose a public issue; device information and logs are off by default and more is removed from the logs; says what the relay keeps (nothing) and what it uses your IP address for.
+**2026-12-04 (v0.8.4-alpha):** bug reports are private by default and go to a private repository unless you choose a public issue; device information and logs are off by default and more is removed from the logs; says what the relay keeps (nothing) and what it uses your IP address for. The tester sign-up form on noslop.me and what it keeps.
 
 **2026-11-15:** reflects v0.8.0-alpha: the database is now encrypted by NoSlop (SQLCipher) and mesh media is encrypted file by file, both under Keystore-protected keys, with the cases where this can't happen listed under *Content you create*; diagnostic logs stay unencrypted but mask onion addresses and key-like strings. The 2026-11-11 entry below describes 0.7.x.
 

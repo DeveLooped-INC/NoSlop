@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img alt="Status" src="https://img.shields.io/badge/Status-v0.8.4--alpha-orange?style=for-the-badge">
+  <img alt="Status" src="https://img.shields.io/badge/Status-v0.8.5--alpha-orange?style=for-the-badge">
   <img alt="Privacy" src="https://img.shields.io/badge/Privacy-Tor_Default_(Toggleable)-blueviolet?style=for-the-badge&logo=torproject">
   <img alt="Network" src="https://img.shields.io/badge/Network-HAI--Net_/_HUBs-blue?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/License-AGPL--3.0-purple?style=for-the-badge">
@@ -29,8 +29,8 @@ There are **no accounts**, **no emails**, **no phone numbers**, and **zero algor
 ## 📸 Screenshots
 
 <table>
-<tr><td align="center"><img src="docs/screenshots/v0.6.3-alpha/01_Welcome.png" width="190" alt="Welcome"><br><sub>Welcome</sub></td><td align="center"><img src="docs/screenshots/v0.6.3-alpha/03_Identity.png" width="190" alt="Identity"><br><sub>Identity</sub></td><td align="center"><img src="docs/screenshots/v0.6.3-alpha/04_Onboarding_ContentMix.png" width="190" alt="Content mix"><br><sub>Content mix</sub></td><td align="center"><img src="docs/screenshots/v0.6.3-alpha/05_Feed.png" width="190" alt="Feed"><br><sub>Feed</sub></td></tr>
-<tr><td align="center"><img src="docs/screenshots/v0.6.3-alpha/06_SearchFilter.png" width="190" alt="Search filters"><br><sub>Search filters</sub></td><td align="center"><img src="docs/screenshots/v0.6.3-alpha/07_DirectMessaging.png" width="190" alt="Direct messages"><br><sub>Direct messages</sub></td><td align="center"><img src="docs/screenshots/v0.6.3-alpha/08_Settings_Content.png" width="190" alt="Content settings"><br><sub>Content settings</sub></td><td align="center"><img src="docs/screenshots/v0.6.3-alpha/08_Settings_Network.png" width="190" alt="Network settings"><br><sub>Network settings</sub></td></tr>
+<tr><td align="center"><img src="docs/screenshots/v0.8.5-alpha/001.jpg" width="190" alt="Welcome"><br><sub>Welcome</sub></td><td align="center"><img src="docs/screenshots/v0.8.5-alpha/003.jpg" width="190" alt="Identity"><br><sub>Identity</sub></td><td align="center"><img src="docs/screenshots/v0.8.5-alpha/007.jpg" width="190" alt="Content mix"><br><sub>Content mix</sub></td><td align="center"><img src="docs/screenshots/v0.8.5-alpha/009.jpg" width="190" alt="Feed"><br><sub>Feed</sub></td></tr>
+<tr><td align="center"><img src="docs/screenshots/v0.8.5-alpha/011.jpg" width="190" alt="Search and filter"><br><sub>Search and filter</sub></td><td align="center"><img src="docs/screenshots/v0.8.5-alpha/012.jpg" width="190" alt="DMs and contacts"><br><sub>DMs and contacts</sub></td><td align="center"><img src="docs/screenshots/v0.8.5-alpha/015.jpg" width="190" alt="Network settings"><br><sub>Network settings</sub></td><td align="center"><img src="docs/screenshots/v0.8.5-alpha/017.jpg" width="190" alt="Content settings"><br><sub>Content settings</sub></td></tr>
 </table>
 <!-- screenshots:end -->
 

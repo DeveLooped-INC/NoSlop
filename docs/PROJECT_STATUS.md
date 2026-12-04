@@ -145,6 +145,14 @@ Closed on 2026-11-03 from the old backlog after checking the code: `FOLLOW`/`UNF
 
 ---
 
+## Completed Changes (2026-12-04) — Screenshots and the Website Gallery (v0.8.5-alpha)
+
+* **New screenshots** in `docs/screenshots/v0.8.5-alpha/` (19, numbered `001.jpg`–`019.jpg`), with titles and descriptions in its `captions.csv`. The README's screenshot table uses them.
+* **The noslop.me gallery reads the newest `docs/screenshots/<version>/` folder** of the public repository, with its `captions.csv` for titles, descriptions and order (format in `docs/screenshots/README.md`). The website's server fetches and caches the images, so visitors' browsers don't contact GitHub. Publishing a new folder updates the gallery within an hour.
+* **"Help us test!" sign-up on noslop.me**: name, e-mail and an optional GitHub handle, kept in a file on the website's server. `docs/PRIVACY_POLICY.md` and the website's copy describe it.
+* No change to the app's code, packets, Room schema or archive format.
+* **Version 0.8.5-alpha** (`versionCode` 85), released so the new screenshots reach the public repository under their own tag.
+
 ## Completed Changes (2026-12-04) — Private Bug Reports, Warm-Player Back Buffer and Resync (v0.8.4-alpha)
 
 * **Bug reports are private by default** (`NOSLOP_PRIVATE_REPORTS_V1`). Report an Issue asks who can see the report: private (the default) or a public GitHub issue, which needs a confirmation. Device information and logs are off by default, each with a warning when turned on, and "Show what will be sent" shows the exact text.
