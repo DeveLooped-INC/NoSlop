@@ -24,9 +24,21 @@ class DmPacketHandler(
     private val messageDao = db.messageDao()
     private val notificationDao = db.notificationDao()
     private val lastAutoConnRequests = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    // NOSLOP_DM_SYNC_ANSWER_COOLDOWN_V1: per contact, the ids last re-sent for a DM sync request, and when.
+    private val lastSyncAnswers = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    /** Time source for the DM sync answer cooldown; replaced only by tests. */
+    internal var syncAnswerClock: () -> Long = { System.currentTimeMillis() }
+    // NOSLOP_DM_CLOCK_ORDER_V1: when a DM or DM_ACK reached us (our clock); replaced in tests.
+    internal var receiveClock: () -> Long = { System.currentTimeMillis() }
 
     companion object {
         private const val MAX_SEEN_CACHE = 5000
+        /**
+         * NOSLOP_DM_SYNC_ANSWER_COOLDOWN_V1: the same messages are re-sent to the same contact at most this
+         * often. A contact that keeps asking (one ask per announcement, or a backlog of asks in a Hub's
+         * inbox) got them re-sent every time, seconds per message, which held up everything behind it.
+         */
+        internal const val DM_SYNC_ANSWER_COOLDOWN_MS = 5 * 60_000L
         private val seenV2Messages: MutableSet<String> = java.util.Collections.synchronizedSet(
             java.util.Collections.newSetFromMap(
                 object : java.util.LinkedHashMap<String, Boolean>(100, 0.75f, true) {
@@ -82,6 +94,7 @@ class DmPacketHandler(
     }
 
     suspend fun handleDirectMessage(packet: NetworkPacket, localKeys: CryptoService.IdentityKeys): Boolean {
+        val receivedAt = receiveClock()
         val burnableKeys = repo.getBurnableIdentity()
         var myKeys = if (packet.targetUserId == localKeys.publicKeyB64) {
             localKeys
@@ -332,6 +345,9 @@ class DmPacketHandler(
                 isLegacy = isLegacy,
                 deliveryStatus = "DELIVERED"
             )
+            // NOSLOP_DM_CLOCK_ORDER_V1: an authenticated DM bounds how far the sender's clock is from ours.
+            // Recorded before the insert, so the chat's first refresh already places it right.
+            msgPay.timestamp?.let { repo.recordPeerClockSample(packet.senderId, com.noslop.app.data.PeerClock.fromIncoming(it, receivedAt)) }
             messageDao.insertMessage(msg)
             repo.triggerDmSync()
 
@@ -495,6 +511,14 @@ class DmPacketHandler(
             return true
         }
 
+        val answerKey = missedMessages.joinToString(",") { it.id }
+        val answeredAt = syncAnswerClock()
+        val previous = lastSyncAnswers[peerPub]
+        if (previous != null && previous.first == answerKey && answeredAt - previous.second < DM_SYNC_ANSWER_COOLDOWN_MS) {
+            Logger.debug(TAG, "DM_SYNC_REQUEST from ${peer.handle}: the same ${missedMessages.size} message(s) were re-sent ${(answeredAt - previous.second) / 1000} s ago; not again yet")
+            return true
+        }
+        lastSyncAnswers[peerPub] = answerKey to answeredAt
         Logger.info(TAG, "DM_SYNC_REQUEST from ${peer.handle}: catching up ${missedMessages.size} missed message(s)")
         for (msg in missedMessages) {
             val (resendCiphertext, resendNonce) = resendableCiphertext(msg, me, peer)
@@ -629,6 +653,7 @@ class DmPacketHandler(
     }
 
     suspend fun handleDmAck(packet: NetworkPacket, localKeys: CryptoService.IdentityKeys): Boolean {
+        val receivedAt = receiveClock()
         val ackPay = packet.getDmAckPayload() ?: return false
         val burnableKeys = repo.getBurnableIdentity()
         val myKeys = if (packet.targetUserId == localKeys.publicKeyB64) {
@@ -697,6 +722,12 @@ class DmPacketHandler(
         }
 
         Logger.info(TAG, "Authenticated DM_ACK received for ${ackPay.msgId} from ${packet.senderId}")
+        // NOSLOP_DM_CLOCK_ORDER_V1: the ACK's own time is sealed in its AAD, and it was made between our
+        // writing the message and the ACK reaching us, which bounds the sender's clock from both sides.
+        val ackedAt = ackPay.timestamp
+        if (acked != null && ackedAt != null) {
+            com.noslop.app.data.PeerClock.fromAck(acked.timestamp, ackedAt, receivedAt)?.let { repo.recordPeerClockSample(packet.senderId, it) }
+        }
         repo.onDmAckReceived(ackPay.msgId, packet.senderId)
         return true
     }

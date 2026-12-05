@@ -2,7 +2,7 @@
 
 **Scope**: This document is a purely technical reference for the NoSlop
 Android application as it exists in the codebase (`com.noslop.app`,
-versionName `0.8.5-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
+versionName `0.8.6-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
 targetSdk 36, minSdk 24). It is intended to complement — not replace — `README.md` and
 `docs/PROJECT_STATUS.md`. Where this document and those files overlap, this
 document goes deeper into implementation detail (file paths, function names,
@@ -1363,7 +1363,7 @@ Database migrations (`MIGRATION_1_2` through `MIGRATION_18_19`) safely preserve 
 | `applicationId` | `com.noslop.app` (`github` flavor) / `com.noslop.me.app` (`play` flavor) |
 | `compileSdk` / `targetSdk` | 37.1 (`release(37) { minorApiLevel = 1 }`, required by `tor-android` 0.4.9.13+) / 36 |
 | `minSdk` | 24 (`app/build.gradle.kts`) — matches [BUILD.md](BUILD.md), which previously stated 26; that doc has been corrected to 24. |
-| `versionCode` / `versionName` | 85 / `0.8.5-alpha` |
+| `versionCode` / `versionName` | 86 / `0.8.6-alpha` |
 | ABIs | `armeabi-v7a, arm64-v8a, x86, x86_64` (`useLegacyPackaging = true` for jniLibs — required by `tor-android`) |
 | Java/Kotlin target | 11 |
 | Compose | enabled, via Compose BOM |
@@ -1393,7 +1393,7 @@ Database migrations (`MIGRATION_1_2` through `MIGRATION_18_19`) safely preserve 
   Media3 1.9+ needs API 23; minSdk is 24. Tested (unit: `AdaptiveTorLoadControlE5Test`, `ReleaseBuildRulesE5Test`).
 - **Security**: `androidx.security.crypto` (alpha, per `libs.versions.toml`)
 - **Persistence**: Room (`runtime`, `ktx`, `ksp` compiler)
-- **QR**: `zxing:core` 3.5.3 (ML Kit removed, C12)
+- **QR**: `zxing:core` 3.5.3 (ML Kit removed, C12; its unused version-catalog entries went 2026-12-04, §16.74)
 - **Camera**: `androidx.camera.*` (`core`, `camera2`, `lifecycle`, `view`)
 - **Background**: `androidx.work.runtime.ktx`
 - **Testing**: JUnit, MockK, `kotlinx-coroutines-test`, Robolectric
@@ -1414,6 +1414,8 @@ whitelisted cleartext exceptions (milestone 8).
 ---
 
 ## 13. Future Architecture: HUBs / HAI-Net Hub Client
+
+> **Current state.** The Home HUB is [HAI-Net](https://github.com/DeveLooped-INC/hai) (crate `hainet-noslop`, its `docs/NOSLOP_HUB.md`). What is built and how the app talks to it: §16.40 (build switch; the GitHub APK includes it), §16.58–§16.66 and §16.70–§16.73. The text below is the original plan and is partly out of date.
 
 While NoSlop currently operates as a standalone, self-contained node running its own embedded Tor daemon, future iterations of the HAI-Net ecosystem conceptualize a "Local Hub" mesh (e.g., desktops or NAS devices acting as always-on master nodes).
 
@@ -3250,6 +3252,171 @@ conversation on your phone".
 ### 16.67 Build docs: no GitHub keys for issue reports (2026-11-28)
 
 The **File a Report** screen has posted to the relay (`https://noslop.me/api/relay/github-issue`, with GitHub's "New issue" page in the browser as the fallback; from 0.8.4-alpha private reports go to `/api/relay/private-report`, see `docs/BUILD.md` §6.1) since the token was taken out of the APK (`docs/archived/MustFixBeforeRelease.md`), but `docs/BUILD.md` §6.1 and the build table above still asked for `GITHUB_PAT` and `GITHUB_ASSIGNEE` in `local.properties` (with a real user name as the example). Neither is read by the build or the app; both are gone from the docs, and §6.1 now describes the relay and says to remove the old keys from `local.properties`. No code change.
+
+### 16.68 A new secondary identity reaches the screens (`NOSLOP_BURNABLE_FLOW_V1`)
+
+Built 2026-12-04. `NoSlopRepository.generateBurnableIdentity()` now emits on `identityUpdateFlow` after
+`IdentityRepository.generateBurnableIdentity()`, as every other identity change already did. Before, a creator followed in
+the same session (which creates the secondary identity) was messaged with it, but the chat screen's `burnableKeys`
+stayed null until a restart, so it tried the personal keys only and showed the ciphertext. Tests:
+`BurnableIdentityFlowArchitectureTest`.
+
+### 16.69 The mesh listener retries a held port, and the main screen says when messages can't reach you (`NOSLOP_MESH_LISTENER_RETRY_V1`, `NOSLOP_MESH_PROBLEM_BANNER_V1`)
+
+Built 2026-12-04. Follows §16.54 and §16.55.
+
+* **Listener retry.** `MeshTransport.startListening` binds in a job (`listenJob`). A `BindException` (another app holds
+  the port) or any other bind error sets `listenerBlocked` and retries every `bindRetryMs` (15 s; a constructor
+  parameter, so tests can shorten it) until the bind works or `stopListening` runs. `serverSocket` and `isRunning` are
+  `@Volatile`; `stopListening` clears the flag and cancels the job. Before, the `BindException` was logged once
+  (§16.55 follow-up) and nothing sent to this node arrived until NoSlop restarted with the port free.
+* **Main-screen notice.** `MeshProblemBanner` (in `UnifiedFeedTab`, above the feed) shows "Messages can't reach you:
+  another app is using NoSlop's message port {port}. Close that app or restart your phone. NoSlop keeps trying." while
+  `NoSlopViewModel.meshListenerBlocked` is true, and the Tor failure message with Retry when Tor is FAILED while Route
+  Clearnet via Tor is off (`torDownWithRoutingOff`). With routing on, the blocking Tor overlay already says so. One new
+  string, in all 21 languages.
+
+Tests: `MeshListenerRetryTest` (Robolectric: a held port, the retry, the flag), `MeshProblemBannerArchitectureTest`.
+
+### 16.70 The Hub inbox: newest repeat only, throttled DM sync (`NOSLOP_HUB_INBOX_FAST_V1`, `NOSLOP_DM_SYNC_THROTTLE_V1`, `NOSLOP_DM_SYNC_ANSWER_COOLDOWN_V1`, `NOSLOP_DM_DISPLAY_QUIET_V1`)
+
+Built 2026-12-04. Found on the owner's phone after a long time away: 1,260 items in the Hub inbox (§16.58), mostly
+`ANNOUNCE_PEER` and `DM_SYNC_REQUEST` repeats, handled one at a time in arrival order; a new follower's request waited
+behind them, and each repeat triggered more DM sync traffic.
+
+* **`data/HubInboxPlan.kt`.** Each page of the inbox (up to 200 items, `hub_inbox_pull`) is planned before it is
+  handled: for `ANNOUNCE_PEER`, `ANNOUNCE_DISCOVERABLE`, `DM_SYNC_REQUEST` and `TYPING` (`LATEST_ONLY`) only the newest
+  item per type and sender is handled; everything else (messages, handshakes, the Hub's
+  `creator_follower_accepted` notices) is handled first, in the Hub's order. Every item, skipped or not, is
+  acknowledged (`hub_inbox_ack`). Logged as `Hub inbox: skipped N older repeat(s) of announcements and DM sync
+  requests`.
+* **One round at a time.** `pullHubInbox()` starts the round in the repository scope and joins it; a call while a round
+  runs joins that round (`hubInboxLock`, `hubInboxRound`), so a slow page isn't pulled twice.
+* **DM sync throttle.** `requestDmSync(peer, minIntervalMs)` skips a request to the same contact within 10 s by
+  default. An `ANNOUNCE_PEER` asks for a DM sync at most every 10 minutes
+  (`MeshSocialRepository.DM_SYNC_ON_ANNOUNCE_MIN_MS`), or within 10 s when the contact had been offline.
+* **DM sync answer cooldown.** `DmPacketHandler.handleDmSyncRequest` doesn't send the same set of messages to the same
+  contact again within 5 minutes (`DM_SYNC_ANSWER_COOLDOWN_MS`); a set with a new message goes at once.
+* **Quiet display tries.** `CryptoService.decryptDMForDisplay` tries each identity quietly (debug level); the chat logs
+  one warning, "A message in this chat could not be decrypted with either identity", only when both fail. Before,
+  every message from a creator contact logged a failure for the personal key first.
+
+Device, 2026-12-04: the 1,260 items cleared in 97 s; a new follower was accepted 28 s after its request.
+Tests: `HubInboxPlanTest`, `DmSyncAnswerCooldownTest`.
+
+### 16.71 A removed contact stays removed with a Hub linked (`NOSLOP_HUB_CONTACT_REMOVE_V1`)
+
+Built 2026-12-05. The Hub learnt of a removal only at the next 60 s contact push and, until then, kept treating the
+contact as an accepted follower of the creator identity: it answered their probes and queued
+`creator_follower_accepted` notices, from which the phone re-added them (only BLOCKED was refused). The phone's own
+"recently deleted" guard (`GossipService.isPeerRecentlyDeleted`) lived in memory, so a restart forgot it.
+
+* **`MeshSocialRepository.deletePeer`** stores the removal time (`app_settings["deleted_peer_<key>"]`) and, with a Hub
+  linked, pushes the contact list at once (`syncPeersWithHub`, a full list; the Hub removes the contact and records
+  the time, HAI-Net `hub_contacts_push`).
+* **`NoSlopRepository.removedAfter(key, timestamp)`** is true when the contact was removed at or after `timestamp`,
+  within 7 days. A Hub follower notice (`recordHubAcceptedFollower`, for a contact not stored) and an unsolicited
+  `USER_HANDSHAKE` (`HandshakePacketHandler`, with the in-memory guard) made before the removal are ignored, across
+  restarts.
+* **A request made after the removal is a deliberate re-follow** and goes through, as on the Hub. Block is the way to
+  keep someone out.
+
+Device, 2026-12-05: removed at 19:00:03; contact list on the Hub at 19:00:07; the contact's phone removed us at
+19:00:08 (`PEER_REMOVED`); nothing came back over 5 minutes and a restart. Tests: `HubContactRemovalTest`.
+
+### 16.72 Chats keep the order they were written when a contact's clock is wrong (`NOSLOP_DM_CLOCK_ORDER_V1`)
+
+Built 2026-12-05. A DM carries its sender's clock time, sealed into the encryption (the v2 AAD binds it), so it can't
+be rewritten, and chats were sorted on it alone. With an emulator 3½ minutes behind, its messages and the phone's
+interleaved wrongly.
+
+* **`data/PeerClock.kt`** estimates, per contact, their clock minus ours from traffic that already flows. Each sample
+  is a bound that holds however late a packet arrived: a stored DM gives `offset >= sentAt - receivedAt`; an
+  authenticated `DM_ACK` (its timestamp is in its AAD), made between our writing the message (`sentAt`) and the ACK
+  reaching us (`receivedAt`), gives `ackedAt - receivedAt <= offset <= ackedAt - sentAt`. The estimate is the middle of
+  the tightest range of the recent samples; with no upper bound yet, the lower bound when it is positive, else 0.
+  Under 1 s counts as 0. A sample that contradicts the older ones (a clock was corrected) drops them.
+* **Stored** in `app_settings["dm_clock_<key>"]`: at most 20 samples, none older than 7 days.
+  `DmPacketHandler` records a sample before it stores a DM (so the chat's first refresh already places it) and after
+  an authenticated ACK; `receiveClock` can be replaced in tests.
+* **Shown.** `NoSlopViewModel.chatMessages` sorts the open chat with `PeerClock.sortForDisplay` (unchanged when no
+  contact has an offset) and publishes `chatClockOffsets`; `ChatThreadScreen` and `GroupChatThreadScreen` label each
+  message with `PeerClock.localTime`. Only the sender's own messages move. Decryption still uses the sealed time.
+* A contact can only move their own messages, as they already could by choosing the time. Nothing on the wire or in
+  `chat_messages` changed. Packets more than 1 hour off are still dropped (`EnvelopeAuth.MAX_SKEW_MS`).
+
+Device, 2026-12-05, clocks agreeing: −1 s, then 0 s on the phone; +10 s, then +5 s on the emulator (network delay).
+Tests: `PeerClockTest`, `DmClockOrderTest`.
+
+### 16.73 A removed contact's old DMs stay off the phone (`NOSLOP_HUB_DM_PULL_GUARD_V1`)
+
+Built 2026-12-05. Found in the §16.71 device test: after a restart and the contact's re-follow, the phone showed the
+whole old conversation as unreadable text and re-sent it in a DM sync answer, which the contact refused; the Hub's Web
+UI still showed it.
+
+* **Cause.** `syncPullHistoricalDataFromHub` runs once per process and stored every Hub DM the phone didn't have, for
+  anyone. Removing a contact never cleared the conversation on the Hub, so after the restart (the contact removed, no
+  X25519 key known) it was stored again, sealed with the contact's signing key in place of their encryption key.
+* **`NoSlopRepository.hubDmPeer(peer, timestamp)`** returns the contact a Hub DM may be stored under: a current contact
+  with an X25519 key, and only for a DM written after any removal (`deleted_peer_<key>`) and any Clear Chat
+  (`dm_cleared_before_<key>`). Both Hub pulls (the historical one and `syncPullIncrementalDMsFromHub`, which also
+  re-sends older Hubs' Web UI messages) skip anything else.
+* **`clearHubConversation`** (`hub_dms_clear`, as Clear Chat uses, §16.65) runs from `deletePeer` with a Hub linked:
+  the Hub drops the conversation from its Web UI and ignores older copies. If the Hub can't be reached then, its copy
+  stays (it no longer reaches the phone).
+
+Tests: `HubDmPullGuardTest`. Not yet verified on a device.
+
+### 16.74 16 KB memory pages, and the ML Kit leftovers (2026-12-04)
+
+* **16 KB pages.** Checked with `check_elf_alignment.sh` on the APK: every `arm64-v8a` and `x86_64` library is aligned
+  to 16 KB (`0x4000`). The 32-bit `libtor` copies are 4 KB aligned, which the rule doesn't cover (it applies to 64-bit
+  devices). The app ran on a 16 KB-page emulator image (`system-images;android-36;google_apis_ps16k;x86_64`,
+  `adb shell getconf PAGE_SIZE` = 16384): onboarding, Tor and DMs worked. Play Console's own check at upload is still
+  to be seen.
+* **ML Kit.** ML Kit was removed with C12 (QR scanning is ZXing); its unused entries in `gradle/libs.versions.toml` went
+  now.
+
+### 16.75 The article view blocks third-party scripts, iframes and trackers (`NOSLOP_ARTICLE_BLOCKING_V1`)
+
+Built 2026-12-06 (owner decision B, 2026-12-04). Applies only with Route Clearnet via Tor off: with it on,
+`ArticleWebViewDialog` shows no web view at all (C04).
+
+* **Before.** The article view had JavaScript off by default, no file or content access, no geolocation and no
+  third-party cookies, but a bare `WebViewClient()` that filtered no requests: third-party images, frames and (with
+  JavaScript on) scripts and trackers all loaded.
+* **`ui/ArticleRequestPolicy.kt`** (plain Kotlin, no Android types) decides each subresource. The page's own site is never
+  filtered. A host on `TRACKER_HOSTS` (about 55 ad and analytics hosts; an entry matches itself and its subdomains) is
+  blocked whatever the request is for, as long as it is a third party. Other third-party requests are sorted by
+  `kindOf`: `Sec-Fetch-Dest` when the engine passes it, else the `Accept` header (images, stylesheets and frames each send
+  their own), else the file extension. Images, stylesheets, fonts and audio/video load; scripts, frames and anything of
+  unknown kind (XHR, fetch, beacons, a script with no `.js` name) are blocked. Stylesheets and fonts are allowed beyond
+  the decision's "images" because most sites load them from a CDN on another domain and render unstyled without them.
+* **The site** is an approximation of the registrable domain: the last two labels, or three under a two-letter country
+  code whose second level is a common one (`co.uk`, `net.au`, `com.br`). IP literals stand for themselves. No public
+  suffix list is shipped; on shared hosts (`github.io`, `blogspot.com`) two sites can count as one.
+* **`MediaComponents.ArticleWebViewDialog`.** The client's `shouldInterceptRequest` (a WebView background thread) keeps the
+  page's site in an `AtomicReference`, set from each main-frame request, so following a link to another site moves it.
+  A blocked request gets an empty `403 Blocked by NoSlop`. One `ARTICLE_VIEW` INFO line when the view closes gives the
+  counts (trackers, third-party scripts, frames, other, allowed) with no hosts or URLs; each block is a DEBUG line with
+  its kind and reason only.
+* **Limits.** Redirects of a subresource are not intercepted again. A service worker started by a page with JavaScript on
+  is not filtered. Third-party images still load, so a tracking pixel on a host not in the list gets through. The
+  publisher sees the device's IP address, as with any direct request with Route Clearnet via Tor off.
+
+Tests: `ArticleRequestPolicyTest`, `ArticleBlockingArchitectureTest`. Not tried on a device: the owner left it for the
+public review (2026-12-06).
+
+### 16.76 The signing fingerprint is published; release notes hold no bare digest (`NOSLOP_RELEASE_NOTES_NO_DIGEST_V1`)
+
+* **Fingerprint.** The GitHub APK's signing certificate, SHA-256 `12:19:FE:23:D8:B7:39:3F:48:28:49:31:CD:44:AA:B7:10:3E:2F:F9:88:53:B9:0B:5B:4C:98:5B:FA:BE:2B:C1` (from `./gradlew signingReport`
+  on the release keystore), is in `README.md`, `SECURITY.md`, `docs/TESTER_GUIDE.md` and the release notes, so testers can
+  check who signed an APK and not only that the download is intact. The app itself stores no fingerprint: the updater
+  compares a download with the installed app's certificate (C23).
+* **Release notes.** `UpdateChecker` falls back to `UpdatePolicy.digestIn(release.body)`, the first 64-hex-digit string in
+  the release notes, when the `.sha256` asset can't be fetched. The fingerprint without colons would be taken as the
+  APK's checksum and every update refused, so the notes carry it with colons only. `ReleaseNotesDigestTest` fails if
+  `release-notes.md` holds a bare 64-hex-digit string.
 
 ## 17. Audit and Hardening Pass (2026-09-02)
 

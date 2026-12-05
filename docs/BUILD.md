@@ -60,6 +60,7 @@ only the *upload key*, and a separate keystore for it is recommended (§8.5).
     *   In Android Studio, open the **Device Manager** (Tools -> Device Manager).
     *   Click **Create Device**, select a modern phone (e.g., Pixel 7), and choose system image **API Level 34 (Upside Down Cake)**.
     *   Press finish and start the emulator by pressing the green play button.
+    *   To test 16 KB memory pages, use a `ps16k` system image (for example `system-images;android-36;google_apis_ps16k;x86_64`). `adb shell getconf PAGE_SIZE` should print `16384`.
 
 2.  **Compile and Launch the App**:
     *   Select the `app` run configuration in the top toolbar.
@@ -148,6 +149,8 @@ NOSLOP_ENABLE_HUB=true ./gradlew :app:assembleGithubDebug
 
 Without it there is no HUBs tab, the Alerts icon sits in the bottom menu on every page, and the app ignores any Hub it was linked to before (the link is kept for a later build with the HUB). The value is read at configuration time, so change it with a clean build or `--rerun-tasks` if Gradle reuses an old `BuildConfig`. See `docs/TECHNICAL_REFERENCE.md` §16.40.
 
+The GitHub release APK is built with the HUB (owner decision, 2026-12-04). The Hub itself is [HAI-Net](https://github.com/DeveLooped-INC/hai), which Deploy HUB clones and builds on your server.
+
 ### Option B: Build the New KMP App
 This is the new Kotlin Multiplatform application currently under development in the `mvp/` directory. Note that this requires the `NOSLOP_STORE_FILE` property to be configured in your `~/.gradle/gradle.properties` for release builds.
 
@@ -217,12 +220,18 @@ Here are the top 5 common build/runtime issues and how to resolve them:
 
 ### 8.1 Bump the version
 
-In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` (the current form is `0.8.5-alpha`; both flavours share these two values, and Play refuses a `versionCode` it has already seen, so never reuse one). Update the badge in `README.md` and the version in `docs/TECHNICAL_REFERENCE.md` (the header and §12).
+In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` (the current form is `0.8.6-alpha`; both flavours share these two values, and Play refuses a `versionCode` it has already seen, so never reuse one). Update the badge in `README.md` and the version in `docs/TECHNICAL_REFERENCE.md` (the header and §12).
 
 Then run the unit tests:
 
 ```bash
 ./gradlew testGithubDebugUnitTest testPlayDebugUnitTest --rerun-tasks
+```
+
+The GitHub APK is built with the HUB, so run the GitHub tests that way too:
+
+```bash
+NOSLOP_ENABLE_HUB=true ./gradlew testGithubDebugUnitTest --rerun-tasks
 ```
 
 ### 8.2 Smoke test the minified build
@@ -350,8 +359,8 @@ Releases are published on the public repository, [DeveLooped-INC/NoSlop](https:/
 Sign with the same keystore as every earlier release. Android refuses an update signed with another key, and so does the app's own certificate check.
 
 ```bash
-VERSION=0.8.5-alpha   # the versionName from app/build.gradle.kts
-./gradlew clean :app:assembleGithubRelease
+VERSION=0.8.6-alpha   # the versionName from app/build.gradle.kts
+NOSLOP_ENABLE_HUB=true ./gradlew clean :app:assembleGithubRelease
 cp app/build/outputs/apk/github/release/NoSlop-github-release.apk NoSlop-$VERSION.apk
 sha256sum NoSlop-$VERSION.apk > NoSlop-$VERSION.apk.sha256
 gh release create v$VERSION NoSlop-$VERSION.apk NoSlop-$VERSION.apk.sha256 --repo DeveLooped-INC/NoSlop --title "NoSlop $VERSION" --notes-file release-notes.md
@@ -361,6 +370,8 @@ gh release create v$VERSION NoSlop-$VERSION.apk NoSlop-$VERSION.apk.sha256 --rep
 * **Don't mark it as a pre-release or a draft.** The app asks GitHub for `/releases/latest`, which skips both.
 * **Upload one `.apk`.** The app takes the first one it finds.
 * **Upload the `.sha256`.** Any name ending in `.sha256` works, and a file named after the APK wins. The app can also read a digest from the release notes. Without a checksum, it refuses the download.
+* **No bare 64-hex-digit string in `release-notes.md`.** When the `.sha256` asset can't be fetched, the app takes the first such string in the notes as the checksum, so the signing fingerprint is written there with colons only. `ReleaseNotesDigestTest` checks this.
+* **Check the signature before publishing:** `apksigner verify --print-certs NoSlop-$VERSION.apk` must show `SHA-256 digest: 1219fe23d8b7393f48284931cd44aab7103e2ff98853b90b5b4c985bfabe2bc1`, the fingerprint in `README.md` and `SECURITY.md`.
 * Keep `app/build/outputs/mapping/githubRelease/mapping.txt` for this version.
 
 ### 8.4 noslop.me
@@ -468,7 +479,7 @@ There is no `REQUEST_INSTALL_PACKAGES` permission in either flavour, so the Play
 
 #### Check before you rely on the Play build
 
-* **16 KB memory pages.** Apps that target Android 15 or newer must support 16 KB page sizes on 64-bit devices, and Google's page gives 1 February 2027 as the date after which updates that don't can't be released. NoSlop ships native libraries (`tor-android`, SQLCipher), and nobody has checked them yet. Build `assemblePlayRelease`, check each `arm64-v8a` and `x86_64` `.so` with Google's `check_elf_alignment.sh` ([guide](https://developer.android.com/guide/practices/page-sizes)), and run the app on a 16 KB emulator image. Because `useLegacyPackaging = true` stores the libraries compressed, the ELF alignment is what matters. Play Console also warns at upload.
+* **16 KB memory pages.** Apps that target Android 15 or newer must support 16 KB page sizes on 64-bit devices, and Google's page gives 1 February 2027 as the date after which updates that don't can't be released. NoSlop ships native libraries (`tor-android`, SQLCipher). Checked on 2026-12-04: every 64-bit library is aligned and the app ran on a 16 KB emulator image (`docs/TECHNICAL_REFERENCE.md` §16.74). Repeat the check after a native dependency changes. Build `assemblePlayRelease`, check each `arm64-v8a` and `x86_64` `.so` with Google's `check_elf_alignment.sh` ([guide](https://developer.android.com/guide/practices/page-sizes)), and run the app on a 16 KB emulator image. Because `useLegacyPackaging = true` stores the libraries compressed, the ELF alignment is what matters. Play Console also warns at upload.
 * **Target API.** `targetSdk = 36` meets Google's current rule that new apps and updates target Android 16 (API 36). Check [Google's page](https://developer.android.com/google/play/requirements/target-sdk) each August.
 * **Upgrade on Play (0.7.9 to 0.8.0).** To test the database and media conversion through Play itself, first upload an older Play-flavour bundle to the internal track (build it from the `v0.7.9-alpha` tag with a `versionCode` of its own), install it from Play, add data, then upload the new bundle with a higher `versionCode` and update from Play. Then run the upgrade checklist in §8.2.
 * **Production access.** A personal Play Console account created after 13 November 2023 must run a **closed** test with at least 12 testers opted in for 14 continuous days before it can apply for production access. Internal testers don't count. The rule applies per app, and organisation accounts are exempt. Until then the Play build stays in testing by invitation, as the README says.

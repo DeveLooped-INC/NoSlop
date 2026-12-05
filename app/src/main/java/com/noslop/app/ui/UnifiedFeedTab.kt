@@ -197,6 +197,54 @@ private fun TorStatusOverlay(message: String, torFailed: Boolean, onRetry: () ->
     }
 }
 
+/**
+ * NOSLOP_MESH_PROBLEM_BANNER_V1: problems that stop the mesh but not the feed, as a non-blocking notice
+ * pinned to the top. [torMessage] is set when Tor failed while "Route Clearnet via Tor" is off (the
+ * blocking dialog above only shows while it is on); [listenerBlocked] when another app holds the mesh port.
+ */
+@Composable
+private fun MeshProblemBanner(torMessage: String?, listenerBlocked: Boolean, onRetryTor: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(10f),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(top = 72.dp, start = 16.dp, end = 16.dp)
+                .background(
+                    PrimaryBlack.copy(alpha = 0.9f),
+                    androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            if (torMessage != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = TemporaryAmber, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(torMessage, color = TextLight, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onRetryTor) {
+                        Text("Retry".tr, color = AccentGreen, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            if (listenerBlocked) {
+                if (torMessage != null) Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = TemporaryAmber, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        "Messages can't reach you: another app is using NoSlop's message port {port}. Close that app or restart your phone. NoSlop keeps trying.".tr.replace("{port}", com.noslop.app.util.Constants.MESH_LISTEN_PORT.toString()),
+                        color = TextLight,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun MainScreenContent(viewModel: NoSlopViewModel, initialRoute: String? = null) {
     var selectedTab by remember { mutableStateOf(0) }
@@ -645,6 +693,20 @@ fun MainScreenContent(viewModel: NoSlopViewModel, initialRoute: String? = null) 
                 )
             }
         }
+    }
+
+    // NOSLOP_MESH_PROBLEM_BANNER_V1: what stops the mesh without stopping the feed is said on screen too.
+    val meshListenerBlocked by viewModel.meshListenerBlocked.collectAsState()
+    val torDownWithRoutingOff = !useTorForClearnet && daemonState == com.noslop.app.tor.TorState.FAILED
+    if (meshListenerBlocked || torDownWithRoutingOff) {
+        MeshProblemBanner(
+            torMessage = if (torDownWithRoutingOff) (activeTorMessage ?: "Tor could not connect. Please retry connecting.".tr) else null,
+            listenerBlocked = meshListenerBlocked,
+            onRetryTor = {
+                com.noslop.app.tor.TorService.setTorStatusMessage(null)
+                viewModel.startTor(forceRestart = true)
+            }
+        )
     }
 
     // An update already in the Download folder has its own prompt (UpdateReadyPrompt).

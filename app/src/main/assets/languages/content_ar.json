@@ -1107,5 +1107,6 @@
   "Relay server is unreachable. We've opened GitHub in your browser instead so you don't lose your report.": "تعذّر الوصول إلى خادم الترحيل. فتحنا GitHub في متصفحك بدلًا من ذلك حتى لا تفقد بلاغك.",
   "Failed to submit and failed to open browser.": "فشل الإرسال وتعذّر فتح المتصفح.",
   "The private report service couldn't be reached. We've opened your e-mail app with the report instead. Nothing was posted publicly.": "تعذّر الوصول إلى خدمة البلاغات الخاصة. فتحنا تطبيق البريد لديك مع البلاغ بدلًا من ذلك. لم يُنشر أي شيء للعموم.",
-  "The private report service couldn't be reached and no e-mail app was found. The report is copied: paste it into an e-mail to noslop.me@proton.me. Nothing was posted publicly.": "تعذّر الوصول إلى خدمة البلاغات الخاصة ولم يُعثر على تطبيق بريد. نُسخ البلاغ: الصقه في رسالة بريد إلى noslop.me@proton.me. لم يُنشر أي شيء للعموم."
+  "The private report service couldn't be reached and no e-mail app was found. The report is copied: paste it into an e-mail to noslop.me@proton.me. Nothing was posted publicly.": "تعذّر الوصول إلى خدمة البلاغات الخاصة ولم يُعثر على تطبيق بريد. نُسخ البلاغ: الصقه في رسالة بريد إلى noslop.me@proton.me. لم يُنشر أي شيء للعموم.",
+  "Messages can't reach you: another app is using NoSlop's message port {port}. Close that app or restart your phone. NoSlop keeps trying.": "لا يمكن للرسائل الوصول إليك: تطبيق آخر يستخدم منفذ الرسائل الخاص بـ NoSlop ({port}). أغلق ذلك التطبيق أو أعد تشغيل هاتفك. يواصل NoSlop المحاولة."
 }

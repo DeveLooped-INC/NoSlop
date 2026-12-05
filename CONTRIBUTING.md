@@ -32,6 +32,7 @@ Logs can contain onion addresses and peer keys. Read them before pasting them in
 * **Logs must not carry what people search for or watch.** Use `Logger.redact(...)` for search terms, video ids and similar. The architecture tests (for example `CodeHygieneArchitectureTest`) fail on some of these patterns, such as `TypeToken` and unlisted silent catches.
 * **Network traffic respects the Tor setting.** Don't add a request that bypasses `HttpClientProvider`.
 * **Protocol and format changes are documented.** If you change a packet, a signature, the backup format or the Room schema, update [docs/WIRE_PROTOCOL_REFERENCE.md](docs/WIRE_PROTOCOL_REFERENCE.md) and [docs/TECHNICAL_REFERENCE.md](docs/TECHNICAL_REFERENCE.md), and expect questions: peers on older versions have to keep working or the break has to be deliberate.
+* **Hub changes come in pairs.** The Home HUB is [HAI-Net](https://github.com/DeveLooped-INC/hai) (`hainet-noslop`). A change to the Hub API, or to what the app expects from a Hub, needs the matching change there; phone and Hub are updated together (Update Hub Software).
 * **Record the change** in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md): what changed, what was tested, and what was *not* verified on a device. That file is the single source of truth for what is done and what is open.
 
 ### Add a source

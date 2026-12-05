@@ -15,6 +15,10 @@ Useful things to include: the app version (Settings), the build you used (GitHub
 
 I'll reply as soon as I can and will tell you when a fix ships. Please give me a reasonable chance to fix a problem before you publish it. If you want credit in the release notes, say so.
 
+## Checking an APK is genuine
+
+The GitHub APK is signed with the certificate whose SHA-256 fingerprint is `12:19:FE:23:D8:B7:39:3F:48:28:49:31:CD:44:AA:B7:10:3E:2F:F9:88:53:B9:0B:5B:4C:98:5B:FA:BE:2B:C1` (`apksigner verify --print-certs` prints it as `1219fe23d8b7393f48284931cd44aab7103e2ff98853b90b5b4c985bfabe2bc1`). An APK signed with anything else is not from this project. Steps are in the [Tester Guide](docs/TESTER_GUIDE.md#install-the-github-apk). The Play build is signed by Google Play.
+
 ## Which versions get fixes
 
 Only the latest release. These are alpha builds and the wire protocol has changed incompatibly before (versions older than v0.7.0-alpha can't connect to current ones), so older builds are not patched.
@@ -24,10 +28,10 @@ Only the latest release. These are alpha builds and the wire protocol has change
 * The Android app in `app/`: identity and key handling, DMs and group chats, the gossip and Tor transport, backups and the creator-identity file, media handling, and the update check and download.
 * The wire protocol in [docs/WIRE_PROTOCOL_REFERENCE.md](docs/WIRE_PROTOCOL_REFERENCE.md).
 * The optional proxy Worker in [`proxy/`](proxy/), which people can run for YouTube, Reddit and Jamendo search requests. Official builds don't use one.
+* The Home HUB, which the GitHub APK includes (a build from source needs `NOSLOP_ENABLE_HUB=true`): the app's Hub client, the owner-signed Hub API and what the app accepts from a Hub, and the Hub's NoSlop side in [HAI-Net](https://github.com/DeveLooped-INC/hai) (`hainet-noslop`). Report problems in either here.
 
 ## What is out of scope
 
-* The Home Hub. No Hub is deployed, its source is not in this repository, and builds leave it out unless made with `NOSLOP_ENABLE_HUB=true`.
 * The iOS and desktop port under `mvp/`, which is still being built.
 * Problems in Tor, Android, or the third-party sites NoSlop reads from.
 * Findings that need a rooted phone or an attacker who already has your unlocked device, unless NoSlop makes them worse than they have to be.
@@ -40,7 +44,8 @@ Several weaknesses are already known and written down, so you don't have to redi
 * `mesh.db` is encrypted with SQLCipher and stored mesh media files are encrypted per-file with AES-256-CTR (`MediaCrypto`) under Keystore-wrapped keys. On devices where the Android Keystore is unavailable, database and media storage fall back to unencrypted files (Settings shows the status). Log files remain plain.
 * If the Keystore-backed preferences can't be opened, secrets fall back to AES-GCM under a separate Keystore key, or, with no working Keystore, under a key derived from the device ID, which only obscures them. The app shows a warning when that happens.
 * Updates are checked against a SHA-256 checksum and the signing certificate, but there is no extra signature and no certificate pinning on the update check.
-* Packets pulled from a Hub skip the envelope signature check.
+* The in-app article view (only with Route Clearnet via Tor off) blocks third-party scripts, iframes and a short list of tracker hosts, but it is not a full content blocker: third-party images, styles and fonts load, the publisher sees your IP address, and a service worker started by a page with JavaScript on isn't filtered (`docs/TECHNICAL_REFERENCE.md` §16.75).
+* Packets pulled from your own Hub are envelope-checked by the Hub, not again by the phone, so a compromised Hub could hand the phone packets it never checked.
 * Rate limits are fixed per sender. A build made with a proxy secret (`NOSLOP_PROXY_SECRET`) carries it inside the APK, where anyone can extract it; official builds have none. The Worker in `proxy/` forwards only the app's own requests and rate-limits them.
 * **Never reviewed by a human professional.** The primitives are standard ones from Bouncy Castle, but the protocol built from them is NoSlop's own. It has had repeated AI-assisted code reviews (kept in `docs/archived/`) and a lot of device testing, but no human professional has ever reviewed it. Review by someone qualified is very welcome.
 

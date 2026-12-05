@@ -394,7 +394,9 @@ class HandshakePacketHandler(
 
         // C01: Reject unsolicited handshakes if we don't have a record
         if (peer == null) {
-            val isRecentlyDeleted = GossipService.isPeerRecentlyDeleted(handPay.fromUserId, handPay.timestamp)
+            // NOSLOP_HUB_CONTACT_REMOVE_V1: the in-memory record is lost on restart; the stored one is not.
+            val isRecentlyDeleted = GossipService.isPeerRecentlyDeleted(handPay.fromUserId, handPay.timestamp) ||
+                repo.removedAfter(handPay.fromUserId, handPay.timestamp)
             if (isRecentlyDeleted) {
                 Logger.warn(TAG, "Received USER_HANDSHAKE from recently deleted peer ${handPay.fromUserId}. Ignoring to prevent forced re-connection.")
                 return false
@@ -627,7 +629,11 @@ class HandshakePacketHandler(
                 // Instantly flush any pending outbox DMs and request missed messages
                 // R3: the peer just announced itself — retry now, not after the backoff.
                 repo.flushOutboxForPeer(peer.publicKeyB64, newOnion, force = true)
-                repo.requestDmSync(peer)
+                // NOSLOP_DM_SYNC_THROTTLE_V1: a contact that was already online asks at most every 10 min.
+                repo.requestDmSync(
+                    peer,
+                    minIntervalMs = if (wasOffline) 10_000L else com.noslop.app.data.MeshSocialRepository.DM_SYNC_ON_ANNOUNCE_MIN_MS
+                )
                 if (wasOffline) {
                     repo.requestInventorySync(peer)
                     resendGroupInvitesForPeer(peer.publicKeyB64, newOnion)

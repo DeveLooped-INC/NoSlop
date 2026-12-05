@@ -1107,5 +1107,6 @@
   "Relay server is unreachable. We've opened GitHub in your browser instead so you don't lose your report.": "无法连接中继服务器。我们已在你的浏览器中打开 GitHub，以免你的报告丢失。",
   "Failed to submit and failed to open browser.": "提交失败，且无法打开浏览器。",
   "The private report service couldn't be reached. We've opened your e-mail app with the report instead. Nothing was posted publicly.": "无法连接私密报告服务。我们已改为打开你的邮件应用并附上报告。没有任何内容被公开发布。",
-  "The private report service couldn't be reached and no e-mail app was found. The report is copied: paste it into an e-mail to noslop.me@proton.me. Nothing was posted publicly.": "无法连接私密报告服务，且未找到邮件应用。报告已复制：请将其粘贴到发送给 noslop.me@proton.me 的邮件中。没有任何内容被公开发布。"
+  "The private report service couldn't be reached and no e-mail app was found. The report is copied: paste it into an e-mail to noslop.me@proton.me. Nothing was posted publicly.": "无法连接私密报告服务，且未找到邮件应用。报告已复制：请将其粘贴到发送给 noslop.me@proton.me 的邮件中。没有任何内容被公开发布。",
+  "Messages can't reach you: another app is using NoSlop's message port {port}. Close that app or restart your phone. NoSlop keeps trying.": "消息无法送达你：另一个应用正在使用 NoSlop 的消息端口（{port}）。请关闭该应用或重启手机。NoSlop 会继续尝试。"
 }

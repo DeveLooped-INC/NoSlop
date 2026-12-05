@@ -60,6 +60,7 @@ fun GroupChatThreadScreen(
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+    val clockOffsets by viewModel.chatClockOffsets.collectAsState() // NOSLOP_DM_CLOCK_ORDER_V1
 
     val memberCount = remember(group.membersJson) {
         try {
@@ -671,7 +672,7 @@ fun GroupChatThreadScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestamp)),
+                                            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(com.noslop.app.data.PeerClock.localTime(msg, clockOffsets))),
                                             color = TextMuted,
                                             fontSize = 9.sp
                                         )

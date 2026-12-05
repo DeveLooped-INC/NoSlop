@@ -489,8 +489,9 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                     val sender = dm.optString("sender")
                     val peerPub = dm.optString("peer")
                     
-                    val peer = peerDao.getPeerByPublicKey(peerPub)
-                    val peerEncPub = peer?.encPublicKeyB64?.takeIf { it.isNotBlank() } ?: peerPub
+                    // NOSLOP_HUB_DM_PULL_GUARD_V1: only for a current contact, and nothing from before a removal or clear.
+                    val peer = hubDmPeer(peerPub, dm.optLong("timestamp", System.currentTimeMillis())) ?: continue
+                    val peerEncPub = peer.encPublicKeyB64
                     
                     val map = mutableMapOf<String, Any>("content" to contentStr)
                     // NOSLOP_HUB_WEBUI_SEND_V1: older Hubs sent "mediaId": null, which optString turns into "null".
@@ -670,8 +671,9 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                         else -> null
                     } ?: continue
                     
-                    val peer = peerDao.getPeerByPublicKey(peerPub)
-                    val peerEncPub = peer?.encPublicKeyB64?.takeIf { it.isNotBlank() } ?: peerPub
+                    // NOSLOP_HUB_DM_PULL_GUARD_V1: as the historical pull; such a message was also re-sent from here.
+                    val peer = hubDmPeer(peerPub, timestamp) ?: continue
+                    val peerEncPub = peer.encPublicKeyB64
                     
                     val map = mutableMapOf<String, Any>("content" to contentStr)
                     // Older Hubs sent "mediaId": null, which optString turns into the text "null".
@@ -769,8 +771,25 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
      * check (signature, freshness, replay). Items are removed (`hub_inbox_ack`) only after this phone
      * processed them, so a lost reply or a crash loses nothing; a repeat is dropped by the usual
      * duplicate checks. Up to 10 pages of 200 per round.
+     *
+     * NOSLOP_HUB_INBOX_FAST_V1: one round at a time, run in the repository's scope, so a caller that
+     * stops waiting (the chat refresh's time limit, the ViewModel loop ending with the screen) no longer
+     * cancels a page half-way; that left the page un-acked and the next round started it over. Each page
+     * is planned by [HubInboxPlan]: older repeats of announcements and DM sync requests are skipped, and
+     * everything else (requests, messages, ACKs, posts) goes first.
      */
-    private suspend fun pullHubInbox() = withContext(Dispatchers.IO) {
+    private val hubInboxLock = Any()
+    @Volatile private var hubInboxRound: kotlinx.coroutines.Job? = null
+
+    private suspend fun pullHubInbox() {
+        val round = synchronized(hubInboxLock) {
+            hubInboxRound?.takeIf { it.isActive }
+                ?: repositoryScope.launch { pullHubInboxPages() }.also { hubInboxRound = it }
+        }
+        round.join()
+    }
+
+    private suspend fun pullHubInboxPages() = withContext(Dispatchers.IO) {
         val gson = com.noslop.app.util.Json.gson
         for (page in 0 until 10) {
             val args = com.google.gson.JsonObject().apply { addProperty("after", 0); addProperty("limit", 200) }
@@ -778,14 +797,27 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
             val items = res.get("items")?.takeIf { it.isJsonArray }?.asJsonArray ?: return@withContext
             if (items.size() == 0) return@withContext
             var last = 0L
+            val entries = ArrayList<HubInboxPlan.Entry>(items.size())
             for (el in items) {
-                val item = el.asJsonObject
-                last = maxOf(last, item.get("seq")?.asLong ?: 0L)
                 try {
+                    val item = el.asJsonObject
+                    val seq = item.get("seq")?.asLong ?: 0L
+                    last = maxOf(last, seq)
                     val packet = gson.fromJson(item.get("packet").asString, com.noslop.app.mesh.NetworkPacket::class.java)
-                    when (item.get("kind")?.asString) {
-                        "creator_follower_accepted" -> recordHubAcceptedFollower(packet)
-                        else -> handleIncomingPacket(packet)
+                    entries.add(HubInboxPlan.Entry(seq, item.get("kind")?.asString, packet))
+                } catch (e: Exception) {
+                    Logger.error("HUB_SYNC", "Failed to read a Hub inbox item: ${e.message}")
+                }
+            }
+            val plan = HubInboxPlan.plan(entries)
+            if (plan.skipped > 0) {
+                Logger.info("HUB_SYNC", "Hub inbox: skipped ${plan.skipped} older repeat(s) of announcements and DM sync requests")
+            }
+            for (entry in plan.toProcess) {
+                try {
+                    when (entry.kind) {
+                        HubInboxPlan.KIND_FOLLOWER_ACCEPTED -> recordHubAcceptedFollower(entry.packet)
+                        else -> handleIncomingPacket(entry.packet)
                     }
                 } catch (e: Exception) {
                     Logger.error("HUB_SYNC", "Failed to process a Hub inbox item: ${e.message}")
@@ -803,12 +835,18 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
      * the creator's USER_HANDSHAKE). Record the follower exactly as acceptConnectionRequest would,
      * without answering again.
      */
-    private suspend fun recordHubAcceptedFollower(packet: com.noslop.app.mesh.NetworkPacket) {
+    internal suspend fun recordHubAcceptedFollower(packet: com.noslop.app.mesh.NetworkPacket) {
         val req = packet.getConnectionRequestPayload() ?: return
         val burnable = getBurnableIdentity() ?: return
         if ((req.targetUserId ?: packet.targetUserId) != burnable.publicKeyB64) return
         val existing = peerDao.getPeerByPublicKey(req.fromUserId)
         if (existing?.relationship == PeerRelationship.BLOCKED) return
+        // NOSLOP_HUB_CONTACT_REMOVE_V1: the Hub queued this before the owner removed the contact; a request made
+        // after the removal is a deliberate re-follow and goes through.
+        if (existing == null && removedAfter(req.fromUserId, req.timestamp)) {
+            Logger.info("HUB_SYNC", "Ignored a Hub follower notice for a contact removed after the request was made")
+            return
+        }
         val pubBytes = try { android.util.Base64.decode(req.fromUserId, android.util.Base64.DEFAULT) } catch (_: Exception) { return }
         val tripcode = CryptoService.deriveTripcode(pubBytes)
         val handle = CryptoService.stripIdentityTag(req.fromUsername.ifBlank { existing?.handle ?: "Unknown" }, pubBytes)
@@ -2011,6 +2049,72 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         com.noslop.app.mesh.MediaManager.downloadProgress
 
     // --- Identity Delegation ---
+    /**
+     * NOSLOP_HUB_CONTACT_REMOVE_V1: true when the user removed [publicKeyB64] at or after [packetTimestamp]
+     * (within 7 days), so a request, handshake or Hub notice made before the removal is stale. Unlike
+     * GossipService.isPeerRecentlyDeleted this survives a restart.
+     */
+    suspend fun removedAfter(publicKeyB64: String, packetTimestamp: Long): Boolean {
+        val at = appSettingDao.getSetting("deleted_peer_$publicKeyB64")?.toLongOrNull() ?: return false
+        return packetTimestamp <= at && System.currentTimeMillis() - at < 7L * 24 * 3_600_000
+    }
+
+    // NOSLOP_DM_CLOCK_ORDER_V1: per-contact clock samples (see PeerClock), one read-modify-write at a time.
+    private val peerClockLock = kotlinx.coroutines.sync.Mutex()
+
+    /** NOSLOP_DM_CLOCK_ORDER_V1: adds what one DM or DM_ACK showed about [peerPub]'s clock. */
+    suspend fun recordPeerClockSample(peerPub: String, sample: PeerClock.Sample) {
+        try {
+            peerClockLock.withLock {
+                val key = PeerClock.KEY_PREFIX + peerPub
+                val before = PeerClock.decode(appSettingDao.getSetting(key))
+                val after = PeerClock.add(before, sample, sample.at)
+                appSettingDao.insertSetting(AppSetting(key, PeerClock.encode(after)))
+                val was = PeerClock.offset(before)
+                val now = PeerClock.offset(after)
+                if (now != was) {
+                    Logger.info(TAG, "Clock of ${peerPub.take(12)} is ${now / 1000} s from ours (was ${was / 1000} s); their messages are ordered on our clock")
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.warn(TAG, "Could not record a clock sample for ${peerPub.take(12)}: ${e.message}")
+        }
+    }
+
+    /** NOSLOP_DM_CLOCK_ORDER_V1: each of [peerPubs]' clock minus ours, in ms (0 when unknown). */
+    suspend fun peerClockOffsets(peerPubs: Set<String>): Map<String, Long> =
+        peerPubs.associateWith { PeerClock.offset(PeerClock.decode(appSettingDao.getSetting(PeerClock.KEY_PREFIX + it))) }
+            .filterValues { it != 0L }
+
+    /**
+     * NOSLOP_HUB_DM_PULL_GUARD_V1: the contact a DM the Hub holds for [peerPub], written at [timestamp], may be
+     * stored under, or null to leave it on the Hub. Only a current contact with an X25519 key (sealing with
+     * their signing key instead gave rows no identity could open), and never a DM from before the contact was
+     * removed or the chat cleared. A restart re-pulled the whole Hub history, so a removed contact's old
+     * conversation came back, unreadable, once they followed again.
+     */
+    internal suspend fun hubDmPeer(peerPub: String, timestamp: Long): Peer? {
+        val peer = peerDao.getPeerByPublicKey(peerPub) ?: return null
+        if (peer.encPublicKeyB64.isBlank()) return null
+        val removedAt = appSettingDao.getSetting("deleted_peer_$peerPub")?.toLongOrNull() ?: 0L
+        if (removedAt > 0L && timestamp <= removedAt) return null
+        val clearedBefore = com.noslop.app.mesh.DmPacketHandler.dmClearedBefore(db, peerPub)
+        if (clearedBefore > 0L && timestamp <= clearedBefore) return null
+        return peer
+    }
+
+    /**
+     * NOSLOP_HUB_DM_PULL_GUARD_V1: a removed contact's conversation goes from the Hub too: its Web UI chat, and
+     * the history a restart pulls back. The Hub also ignores older copies from then on (`hub_dms_clear`, as
+     * Clear Chat uses). No-op without a linked Hub; an older Hub answers "unknown command" and keeps it.
+     */
+    suspend fun clearHubConversation(peerPubB64: String, before: Long) {
+        val res = invokeHubApi("hub_dms_clear", JSONObject().put("peer", peerPubB64).put("before", before))
+        if (res != null) Logger.info("HUB_SYNC", "Removed the conversation with ${peerPubB64.take(12)} from the Hub too (${res.optInt("deleted")} messages)")
+    }
+
     suspend fun putAppSetting(key: String, value: String) { appSettingDao.insertSetting(AppSetting(key, value)) }
     suspend fun getAppSetting(key: String): String? {
         // NOSLOP_HUB_BUILD_SWITCH_V1 — without the HUB built in, no Hub is linked. The stored value stays.
@@ -2026,7 +2130,15 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     suspend fun needsIdentityRecovery(): Boolean = identityRepository.needsIdentityRecovery()
     suspend fun getWordCloudMnemonic(): String = identityRepository.getMnemonic() ?: ""
     suspend fun getBurnableIdentity(): CryptoService.IdentityKeys? = identityRepository.getBurnableIdentity()
-    suspend fun generateBurnableIdentity(): CryptoService.IdentityKeys = identityRepository.generateBurnableIdentity()
+    /**
+     * NOSLOP_BURNABLE_FLOW_V1: a new secondary (creator) identity is announced on identityUpdateFlow, as
+     * clearing and restoring one already are. Without it the ViewModel's burnableKeys kept the value read
+     * at start (null on a fresh install) for the whole session, so the chat with a creator followed in that
+     * session (the official node, for a new user) showed every DM as ciphertext: the thread could only try
+     * the personal keys. Every caller that makes one goes through here.
+     */
+    suspend fun generateBurnableIdentity(): CryptoService.IdentityKeys =
+        identityRepository.generateBurnableIdentity().also { _identityUpdateFlow.emit(Unit) }
     suspend fun clearBurnableIdentity() {
         val burnable = identityRepository.getBurnableIdentity()
         if (burnable != null) {
@@ -2885,7 +2997,8 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
     suspend fun shareDiscoverableNodesWith(peer: Peer) = meshSocialRepository.shareDiscoverableNodesWith(peer)
 
-    suspend fun requestDmSync(peer: Peer) = meshSocialRepository.requestDmSync(peer)
+    suspend fun requestDmSync(peer: Peer, minIntervalMs: Long = 10_000L) =
+        meshSocialRepository.requestDmSync(peer, minIntervalMs)
     suspend fun requestAllPeersDmSync() = meshSocialRepository.requestAllPeersDmSync()
     fun flushOutboxForPeer(peerPub: String, onionAddress: String, force: Boolean = false) =
         meshSocialRepository.flushOutboxForPeer(peerPub, onionAddress, force)

@@ -518,6 +518,9 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     
+    /** NOSLOP_MESH_LISTENER_RETRY_V1: another app holds the mesh port (MainScreenContent shows a notice). */
+    val meshListenerBlocked: StateFlow<Boolean> = repository.meshTransport.listenerBlocked
+
     val useTorForClearnet: StateFlow<Boolean> = repository.useTorForClearnet
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
@@ -632,6 +635,10 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
     private val _selectedGroupChatId = MutableStateFlow<String?>(null)
     val selectedGroupChatId: StateFlow<String?> = _selectedGroupChatId.asStateFlow()
 
+    // NOSLOP_DM_CLOCK_ORDER_V1: the open chat's senders' clock offsets, so the screens label on our clock.
+    private val _chatClockOffsets = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val chatClockOffsets: StateFlow<Map<String, Long>> = _chatClockOffsets.asStateFlow()
+
     val chatMessages: StateFlow<List<ChatMessage>> = combine(_selectedPeerPub, _selectedGroupChatId) { peerPub, groupId ->
         peerPub to groupId
     }.flatMapLatest { (peerPub, groupId) ->
@@ -640,6 +647,11 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
             groupId != null -> repository.getMessagesWithPeer(groupId)
             else -> flowOf(emptyList())
         }
+    }.map { list ->
+        // NOSLOP_DM_CLOCK_ORDER_V1: stored in each sender's own time; shown in the order written, on our clock.
+        val offsets = repository.peerClockOffsets(list.mapTo(HashSet()) { it.senderPub })
+        _chatClockOffsets.value = offsets
+        com.noslop.app.data.PeerClock.sortForDisplay(list, offsets)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {

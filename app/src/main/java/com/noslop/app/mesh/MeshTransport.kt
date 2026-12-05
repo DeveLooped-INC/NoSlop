@@ -13,15 +13,17 @@ class MeshTransport(
     val repository: NoSlopRepository,
     private val listenPort: Int = Constants.MESH_LISTEN_PORT,
     private val socksHost: String = "127.0.0.1",
-    private val socksPort: Int = Constants.TOR_SOCKS_PORT
+    private val socksPort: Int = Constants.TOR_SOCKS_PORT,
+    /** NOSLOP_MESH_LISTENER_RETRY_V1: how long to wait before trying the mesh port again (tests shorten it). */
+    private val bindRetryMs: Long = 15_000L
 ) {
     private val TAG = "MESH_TRANSPORT"
-    private var serverSocket: ServerSocket? = null
+    @Volatile private var serverSocket: ServerSocket? = null
     private val coroutineExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Logger.error(TAG, "Uncaught coroutine exception in MeshTransport: ${throwable.message}", throwable.stackTraceToString())
     }
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + coroutineExceptionHandler)
-    private var isRunning = false
+    @Volatile private var isRunning = false
 
     @Volatile private var listening = false
     // Dedicated priority concurrency pools: DMs/groups, bulk feed, and media chunks each have isolated pools
@@ -46,43 +48,89 @@ class MeshTransport(
     internal val boundPort: Int get() = serverSocket?.localPort ?: -1
     internal val isListening: Boolean get() = listening
 
+    // NOSLOP_MESH_LISTENER_RETRY_V1: true while another app holds the mesh port. The listener keeps trying
+    // every [bindRetryMs] and binds as soon as the port is free; meanwhile nothing sent to this node can
+    // arrive, and the main screen says so (NOSLOP_MESH_PROBLEM_BANNER_V1).
+    private val _listenerBlocked = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val listenerBlocked: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _listenerBlocked
+    @Volatile private var listenJob: Job? = null
+
     fun startListening() {
-        if (isRunning && listening) return
+        if (listenJob?.isActive == true) return
         isRunning = true
-        scope.launch {
-            try {
-                Logger.info(TAG, "Starting TCP ServerSocket on port $listenPort")
-                serverSocket = ServerSocket().apply {
-                    reuseAddress = true
-                    bind(InetSocketAddress(java.net.InetAddress.getByName("127.0.0.1"), listenPort), 50)
-                }
-                listening = true
-                Logger.info(TAG, "TCP listener bound to 127.0.0.1:$listenPort (hidden service only)")
-                while (isActive && isRunning) {
-                    val clientSocket = serverSocket?.accept() ?: break
-                    scope.launch {
-                        handleIncomingConnection(clientSocket)
+        listenJob = scope.launch {
+            var failures = 0
+            Logger.info(TAG, "Starting TCP ServerSocket on port $listenPort")
+            while (isActive && isRunning) {
+                var socket: ServerSocket? = null
+                try {
+                    val s = ServerSocket()
+                    socket = s
+                    s.reuseAddress = true
+                    s.bind(InetSocketAddress(java.net.InetAddress.getByName("127.0.0.1"), listenPort), 50)
+                    serverSocket = s
+                    listening = true
+                    if (_listenerBlocked.value) {
+                        Logger.info(TAG, "Mesh port $listenPort is free again after $failures attempt(s): listening")
                     }
+                    _listenerBlocked.value = false
+                    failures = 0
+                    Logger.info(TAG, "TCP listener bound to 127.0.0.1:$listenPort (hidden service only)")
+                    while (isActive && isRunning) {
+                        val clientSocket = s.accept()
+                        scope.launch {
+                            handleIncomingConnection(clientSocket)
+                        }
+                    }
+                } catch (e: java.net.BindException) {
+                    // NOSLOP_TOR_OWN_PORTS_V1: another app holds this port, so this node's onion forwards to it
+                    // and nothing sent to this node can arrive until the port is free.
+                    listening = false
+                    closeListenerSocket(socket)
+                    if (!isRunning) break
+                    _listenerBlocked.value = true
+                    failures++
+                    if (failures == 1) {
+                        Logger.error(TAG, "Mesh listener could not bind 127.0.0.1:$listenPort (${e.message}): another app holds NoSlop's mesh port, so nothing sent to this node can arrive until it is free. Trying again every ${bindRetryMs / 1000} s")
+                    } else if (failures % 20 == 0) {
+                        Logger.warn(TAG, "Mesh port $listenPort is still held by another app ($failures attempts)")
+                    }
+                    delay(bindRetryMs)
+                } catch (e: CancellationException) {
+                    closeListenerSocket(socket)
+                    throw e
+                } catch (e: Exception) {
+                    listening = false
+                    closeListenerSocket(socket)
+                    if (!isRunning) break // stopListening closed the socket
+                    failures++
+                    Logger.error(TAG, "ServerSocket error: ${e.message}; listening again in ${bindRetryMs / 1000} s")
+                    delay(bindRetryMs)
                 }
-            } catch (e: java.net.BindException) {
-                // NOSLOP_TOR_OWN_PORTS_V1: another app holds this port, so this node's onion forwards to it
-                // and nothing sent to this node can arrive. The listener is not retried in this process.
-                listening = false
-                isRunning = false
-                Logger.error(TAG, "Mesh listener could not bind 127.0.0.1:$listenPort (${e.message}): another app holds NoSlop's mesh port, so nothing sent to this node can arrive until it is free and NoSlop restarts")
-            } catch (e: Exception) {
-                listening = false
-                isRunning = false
-                Logger.error(TAG, "ServerSocket error: ${e.message}")
             }
+            listening = false
         }
     }
 
     fun stopListening() {
         isRunning = false
         listening = false
+        _listenerBlocked.value = false
+        listenJob?.cancel()
+        listenJob = null
         try { serverSocket?.close() } catch (_: Exception) {}
         serverSocket = null
+    }
+
+    /** Closes a listener socket this loop made (bound or not); forgets it if it is the current one. */
+    private fun closeListenerSocket(socket: ServerSocket?) {
+        if (socket == null) return
+        try {
+            socket.close()
+        } catch (e: Exception) {
+            Logger.debug(TAG, "Closing a mesh listener socket failed: ${e.message}")
+        }
+        if (serverSocket === socket) serverSocket = null
     }
 
     private suspend fun handleIncomingConnection(socket: Socket) = withContext(Dispatchers.IO) {

@@ -608,7 +608,7 @@ object CryptoService {
             timestamp = timestamp
         )
         if (v2 != null) return v2
-        return decryptDM(ciphertextB64, nonceB64, theirEncPubB64, myEncPrivB64)
+        return decryptDM(ciphertextB64, nonceB64, theirEncPubB64, myEncPrivB64, quiet = true)
     }
 
     fun encryptDM(plaintext: String, theirEncPubB64: String, myEncPrivB64: String): Pair<String, String> {
@@ -630,7 +630,9 @@ object CryptoService {
 
     fun decryptDM(
         ciphertextB64: String, nonceB64: String,
-        theirEncPubB64: String, myEncPrivB64: String
+        theirEncPubB64: String, myEncPrivB64: String,
+        /** NOSLOP_DM_DISPLAY_QUIET_V1: a failure is expected (the chat tries both identities): debug, not warn. */
+        quiet: Boolean = false
     ): String? {
         return try {
             val sharedSecret = calculateX25519SharedSecret(myEncPrivB64, theirEncPubB64)
@@ -644,7 +646,8 @@ object CryptoService {
             val decrypted = chacha20Poly1305Decrypt(chachaKey, iv, Base64.decode(ciphertextB64, Base64.DEFAULT), null)
             String(decrypted, Charsets.UTF_8)
         } catch (e: Exception) {
-            Logger.warn(TAG, "DM decryption failed: ${e.message}")
+            if (quiet) Logger.debug(TAG, "DM decryption failed: ${e.message}")
+            else Logger.warn(TAG, "DM decryption failed: ${e.message}")
             null
         }
     }

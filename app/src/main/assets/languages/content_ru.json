@@ -1107,5 +1107,6 @@
   "Relay server is unreachable. We've opened GitHub in your browser instead so you don't lose your report.": "Сервер-ретранслятор недоступен. Мы открыли GitHub в браузере, чтобы ваш отчёт не потерялся.",
   "Failed to submit and failed to open browser.": "Не удалось отправить отчёт и открыть браузер.",
   "The private report service couldn't be reached. We've opened your e-mail app with the report instead. Nothing was posted publicly.": "Сервис закрытых отчётов недоступен. Мы открыли ваше почтовое приложение с отчётом. Ничего не опубликовано.",
-  "The private report service couldn't be reached and no e-mail app was found. The report is copied: paste it into an e-mail to noslop.me@proton.me. Nothing was posted publicly.": "Сервис закрытых отчётов недоступен, и почтовое приложение не найдено. Отчёт скопирован: вставьте его в письмо на noslop.me@proton.me. Ничего не опубликовано."
+  "The private report service couldn't be reached and no e-mail app was found. The report is copied: paste it into an e-mail to noslop.me@proton.me. Nothing was posted publicly.": "Сервис закрытых отчётов недоступен, и почтовое приложение не найдено. Отчёт скопирован: вставьте его в письмо на noslop.me@proton.me. Ничего не опубликовано.",
+  "Messages can't reach you: another app is using NoSlop's message port {port}. Close that app or restart your phone. NoSlop keeps trying.": "Сообщения не могут до вас дойти: другое приложение использует порт сообщений NoSlop ({port}). Закройте это приложение или перезагрузите телефон. NoSlop продолжает попытки."
 }

@@ -104,6 +104,9 @@ class MeshSocialRepository(
     internal var outboxClock: () -> Long = { System.currentTimeMillis() }
 
     companion object {
+        /** NOSLOP_DM_SYNC_THROTTLE_V1: how often an announcement from an online contact may ask for a DM sync. */
+        const val DM_SYNC_ON_ANNOUNCE_MIN_MS = 10 * 60_000L
+
         /**
          * D10b fix 2: whether the inactive-discoverable clean-up may delete this row: only a node we
          * merely saw announce itself. A pending request (either way) or a followed creator stays; the
@@ -1597,14 +1600,20 @@ class MeshSocialRepository(
 
     private val lastDmSyncRequests = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    suspend fun requestDmSync(peer: Peer) = withContext(Dispatchers.IO) {
+    /**
+     * NOSLOP_DM_SYNC_THROTTLE_V1: a request to this contact within [minIntervalMs] makes this one
+     * redundant. 10 s for coming online, Tor ready and an explicit refresh; an announcement from a
+     * contact who was already online asks at most every [DM_SYNC_ON_ANNOUNCE_MIN_MS]. It used to ask on
+     * every announcement (about once a minute per contact), and those requests piled up in a Hub's inbox.
+     */
+    suspend fun requestDmSync(peer: Peer, minIntervalMs: Long = 10_000L) = withContext(Dispatchers.IO) {
         val myKeys = getIdentityForPeer(peer.publicKeyB64) ?: return@withContext
         if (!peer.isTrusted || peer.onionAddress.isBlank()) return@withContext
 
         val now = System.currentTimeMillis()
         var shouldSkip = false
         lastDmSyncRequests.compute(peer.publicKeyB64) { _, lastReq ->
-            if (lastReq != null && now - lastReq < 10_000L) {
+            if (lastReq != null && now - lastReq < minIntervalMs) {
                 shouldSkip = true
                 lastReq
             } else {
@@ -1612,7 +1621,7 @@ class MeshSocialRepository(
             }
         }
         if (shouldSkip) {
-            Logger.debug(TAG, "Skipping duplicate DM sync request to ${peer.handle} within 10s window")
+            Logger.debug(TAG, "Skipping duplicate DM sync request to ${peer.handle} within ${minIntervalMs / 1000} s")
             return@withContext
         }
 
@@ -1780,6 +1789,9 @@ class MeshSocialRepository(
         }
 
         com.noslop.app.mesh.GossipService.recordDeletedPeer(targetPub)
+        // NOSLOP_HUB_CONTACT_REMOVE_V1: kept across restarts (NoSlopRepository.removedAfter), so a request or
+        // notice made before this removal cannot bring the contact back.
+        db.appSettingDao().insertSetting(AppSetting("deleted_peer_$targetPub", System.currentTimeMillis().toString()))
 
         // Collect all media IDs associated with this peer to delete from disk
         val mediaIdsToDelete = mutableListOf<String>()
@@ -1858,6 +1870,19 @@ class MeshSocialRepository(
         savePersistedOutbox()
 
         Logger.info(TAG, "Deleted peer and all of their content & media: $targetHandle ($targetPub)")
+
+        // NOSLOP_HUB_CONTACT_REMOVE_V1: the Home HUB learns of the removal now, not at the next 60 s contact push;
+        // until then its copy kept answering the removed contact as an accepted follower.
+        if (!db.appSettingDao().getSetting("hub_deployment_status").isNullOrBlank()) {
+            try {
+                meshTransport.repository.syncPeersWithHub()
+                // NOSLOP_HUB_DM_PULL_GUARD_V1: and their conversation, which the Hub kept and a restart pulled back.
+                val removedAt = db.appSettingDao().getSetting("deleted_peer_$targetPub")?.toLongOrNull() ?: System.currentTimeMillis()
+                meshTransport.repository.clearHubConversation(targetPub, removedAt)
+            } catch (e: Exception) {
+                Logger.warn(TAG, "Could not update the Hub's contacts after removing $targetHandle: ${e.message}")
+            }
+        }
     }
 
     fun clearOutbox() {

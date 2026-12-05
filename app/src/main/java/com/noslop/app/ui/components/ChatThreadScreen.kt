@@ -63,6 +63,7 @@ fun ChatThreadScreen(
     onBack: () -> Unit
 ) {
     val burnableKeys by viewModel.burnableKeys.collectAsState()
+    val clockOffsets by viewModel.chatClockOffsets.collectAsState() // NOSLOP_DM_CLOCK_ORDER_V1
     var replyingToMessageId by remember { mutableStateOf<String?>(null) }
     var selectedMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val isSelectionMode = selectedMessageIds.isNotEmpty()
@@ -445,7 +446,11 @@ fun ChatThreadScreen(
                                 timestamp = msg.timestamp
                             )
                         }
-                            ?: msg.ciphertext
+                            ?: run {
+                                // NOSLOP_DM_DISPLAY_QUIET_V1: the tries above are quiet; say once that neither identity opened it.
+                                com.noslop.app.debug.Logger.warn("CHAT", "A message in this chat could not be decrypted with either identity: ${msg.id.take(8)}")
+                                msg.ciphertext
+                            }
                         try {
                             val obj = com.noslop.app.util.Json.gson.fromJson(plaintext, com.google.gson.JsonObject::class.java)
                             if (obj.has("media")) meta = com.noslop.app.util.Json.gson.fromJson(obj.get("media"), MediaMetadata::class.java)
@@ -701,7 +706,7 @@ fun ChatThreadScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestamp)),
+                                            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(com.noslop.app.data.PeerClock.localTime(msg, clockOffsets))),
                                             color = if (isSelf) PrimaryBlack.copy(alpha = 0.6f) else TextMuted,
                                             fontSize = 9.sp,
                                         )

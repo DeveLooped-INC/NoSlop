@@ -12,7 +12,8 @@ Android app in this repository (`app/`), not the iOS and desktop port under `mvp
   for anything where a mistake could put you or someone else in danger. See the [FAQ](FAQ.md).
 * **Android 7.0 or newer** (`minSdk` 24).
 * **Your phone's clock must be within an hour of the real time.** Packets from a device with a wrong
-  clock are dropped.
+  clock are dropped. Keep automatic time on. A clock a few minutes off still works: chats stay in the
+  order they were written.
 * **Both sides must be current.** Versions before v0.7.0-alpha can't connect to this one.
 
 ## 1. Install
@@ -50,6 +51,13 @@ the GitHub APK.
    * macOS: `shasum -a 256 -c NoSlop-<version>.apk.sha256` should print `OK`.
    * Windows (PowerShell): `certutil -hashfile NoSlop-<version>.apk SHA256`, then compare the result
      with the text in the `.sha256` file.
+   * **The signing certificate (recommended).** The checksum file comes from the same page as the APK,
+     so it only shows the download is intact. The certificate shows who signed it. With the Android SDK
+     build-tools, run `apksigner verify --print-certs NoSlop-<version>.apk`: the `SHA-256 digest` must be
+     `1219fe23d8b7393f48284931cd44aab7103e2ff98853b90b5b4c985bfabe2bc1`
+     (written with colons: `12:19:FE:23:D8:B7:39:3F:48:28:49:31:CD:44:AA:B7:10:3E:2F:F9:88:53:B9:0B:5B:4C:98:5B:FA:BE:2B:C1`).
+     On the phone, an app such as AppVerifier can check the installed NoSlop against the same value.
+     Android itself refuses an update signed with a different key, and so does NoSlop's updater.
 3. Copy the APK to your phone and open it from your Files app.
 4. **Allow installing unknown apps.** Android asks for this once, for the app you opened the APK from.
    * **Android 8 and newer:** tap **Settings** in the prompt and allow it for that app (Files, a browser,
@@ -71,10 +79,11 @@ Google is rolling out **developer verification** on certified Android devices: a
 anywhere, including a file you downloaded yourself, is expected to come from a developer who has
 registered with Google. This is not a ban on sideloading, and you can still install unverified apps, but
 it takes extra steps. Per Google's announced plan, it applies since 30 September 2026 in Brazil,
-Indonesia, Singapore and Thailand, and worldwide from 2027. Dates and details can change, so check
+Indonesia, Singapore and Thailand, and worldwide from January 2027 (announced 19 November 2026). Dates
+and details can change, so check
 [Google's page](https://support.google.com/android-developer-console/answer/16561738) for the current
-picture. Whether NoSlop's own package names are registered is tracked in
-[PROJECT_STATUS.md](PROJECT_STATUS.md).
+picture. The Play build comes from a verified developer account. The GitHub APK (`com.noslop.app`) is
+not registered with Google, so where the rules apply it needs one of the two routes below.
 
 If your phone refuses an app from an unregistered developer, you have two options:
 
@@ -176,4 +185,5 @@ How to send it:
 The full list of open work is under "Work Remaining" in [PROJECT_STATUS.md](PROJECT_STATUS.md), and
 [SUPPORT.md](SUPPORT.md) has troubleshooting for an empty feed, video playback and notifications. Two
 things worth knowing up front: direct messages have no forward secrecy yet, and updates are checked
-but not authenticated (see [SECURITY.md](../SECURITY.md)).
+but not authenticated (see [SECURITY.md](../SECURITY.md)). The Home HUB page is in the GitHub APK and
+is experimental; the Hub itself is [HAI-Net](https://github.com/DeveLooped-INC/hai).

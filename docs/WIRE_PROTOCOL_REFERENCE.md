@@ -44,6 +44,15 @@ to look up any packet's shape.
 > `GROUP_UPDATE` and `GROUP_SYNC` are no longer broadcast, gossiped or relayed
 > (§3 GROUP_SYNC). Formats are unchanged, and older builds still read them.
 >
+> **2026-12-05: receiver behaviour only, no format change.** A contact the user
+> removed is remembered across restarts: a handshake or a Hub follower notice
+> made before the removal is ignored for 7 days, and one made after it is a
+> deliberate re-follow (§3, receiver rules). The same set of messages is
+> re-sent in answer to a `DM_SYNC_REQUEST` at most every 5 minutes per contact.
+> Chats are shown in the order written on the receiver's clock, using a
+> per-contact offset learned from `MESSAGE` and `DM_ACK` timestamps
+> (TECHNICAL_REFERENCE §16.71, §16.70, §16.72); the sealed `timestamp` is unchanged.
+>
 > **2026-10-07/08 additions** (no other envelope or payload changes):
 > the handshake reply path (§3.1), `media_metadata` on `CommentSyncData`
 > and v2 (media-hash) signature acceptance in `SYNC_RESPONSE` (§3, §4.3),
@@ -394,7 +403,7 @@ are recognised only to report "peer must update"; they are never accepted.
 **Receiver rules (`HandshakePacketHandler`).** Requests older than 1 hour from
 unknown peers are ignored, as are requests from a peer deleted within the last
 7 days unless the request was created after the deletion (a deliberate
-reconnect). A
+reconnect; remembered across restarts since 2026-12-05, `deleted_peer_<key>`). A
 `BLOCKED` peer's request is ignored. A request crossing our own
 `OUTGOING_PENDING` request is treated as mutual consent. A request from an
 `ACCEPTED` friend re-sends our handshake echoing their nonce. A changed

@@ -1107,5 +1107,6 @@
   "Relay server is unreachable. We've opened GitHub in your browser instead so you don't lose your report.": "중계 서버에 연결할 수 없습니다. 보고서를 잃지 않도록 대신 브라우저에서 GitHub를 열었습니다.",
   "Failed to submit and failed to open browser.": "전송에 실패했고 브라우저도 열 수 없습니다.",
   "The private report service couldn't be reached. We've opened your e-mail app with the report instead. Nothing was posted publicly.": "비공개 보고서 서비스에 연결할 수 없습니다. 대신 보고서가 담긴 이메일 앱을 열었습니다. 공개적으로 게시된 내용은 없습니다.",
-  "The private report service couldn't be reached and no e-mail app was found. The report is copied: paste it into an e-mail to noslop.me@proton.me. Nothing was posted publicly.": "비공개 보고서 서비스에 연결할 수 없고 이메일 앱도 찾을 수 없습니다. 보고서를 복사했습니다. noslop.me@proton.me로 보내는 이메일에 붙여 넣으세요. 공개적으로 게시된 내용은 없습니다."
+  "The private report service couldn't be reached and no e-mail app was found. The report is copied: paste it into an e-mail to noslop.me@proton.me. Nothing was posted publicly.": "비공개 보고서 서비스에 연결할 수 없고 이메일 앱도 찾을 수 없습니다. 보고서를 복사했습니다. noslop.me@proton.me로 보내는 이메일에 붙여 넣으세요. 공개적으로 게시된 내용은 없습니다.",
+  "Messages can't reach you: another app is using NoSlop's message port {port}. Close that app or restart your phone. NoSlop keeps trying.": "메시지를 받을 수 없습니다: 다른 앱이 NoSlop의 메시지 포트({port})를 사용하고 있습니다. 그 앱을 닫거나 휴대폰을 다시 시작하세요. NoSlop은 계속 다시 시도합니다."
 }

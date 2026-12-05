@@ -731,6 +731,16 @@ fun ArticleWebViewDialog(url: String, title: String, onDismiss: () -> Unit) {
     }
     val isTorBrowserInstalled = torBrowserPackage != null
 
+    // NOSLOP_ARTICLE_BLOCKING_V1: what the article view blocked, logged once when it closes (counts only).
+    val blockStats = remember(url) { ArticleRequestPolicy.Stats() }
+    DisposableEffect(url) {
+        onDispose {
+            if (!isTorActive) {
+                com.noslop.app.debug.Logger.info("ARTICLE_VIEW", "Article view closed: ${blockStats.summary()}")
+            }
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -876,7 +886,35 @@ fun ArticleWebViewDialog(url: String, title: String, onDismiss: () -> Unit) {
                                 } catch (e: Exception) {
                                     com.noslop.app.debug.Logger.warn("ARTICLE_VIEW", "Could not block third-party cookies in the article view: ${e.message}")
                                 }
-                                webViewClient = android.webkit.WebViewClient()
+                                // NOSLOP_ARTICLE_BLOCKING_V1 (owner decision B, 2026-12-04): third-party
+                                // scripts, iframes and requests of unknown kind are blocked, as is a small
+                                // list of tracker hosts; third-party images, styles, fonts and media load.
+                                // shouldInterceptRequest runs on a background thread, so the page's site
+                                // lives in an AtomicReference and moves with each main-frame navigation.
+                                val pageSite = java.util.concurrent.atomic.AtomicReference(ArticleRequestPolicy.siteOf(url))
+                                webViewClient = object : android.webkit.WebViewClient() {
+                                    override fun shouldInterceptRequest(
+                                        view: android.webkit.WebView?,
+                                        request: android.webkit.WebResourceRequest?
+                                    ): android.webkit.WebResourceResponse? {
+                                        val req = request ?: return null
+                                        val requestUrl = req.url?.toString() ?: return null
+                                        if (req.isForMainFrame) {
+                                            pageSite.set(ArticleRequestPolicy.siteOf(requestUrl))
+                                            return null
+                                        }
+                                        val verdict = ArticleRequestPolicy.decide(pageSite.get(), requestUrl, req.requestHeaders ?: emptyMap())
+                                        blockStats.record(verdict)
+                                        if (verdict.blocked) {
+                                            com.noslop.app.debug.Logger.debug("ARTICLE_VIEW", "Blocked a ${verdict.kind} request (${verdict.reason})")
+                                            return android.webkit.WebResourceResponse(
+                                                "text/plain", "utf-8", 403, "Blocked by NoSlop",
+                                                emptyMap(), java.io.ByteArrayInputStream(ByteArray(0))
+                                            )
+                                        }
+                                        return null
+                                    }
+                                }
                                 loadUrl(url)
                             }
                         },

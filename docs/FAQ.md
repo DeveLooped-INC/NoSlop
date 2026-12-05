@@ -4,11 +4,11 @@ Straight answers to the questions people ask first. If something here is wrong o
 
 ## What is NoSlop, in a paragraph?
 
-An Android app for peer-to-peer chat and social sharing over Tor: end-to-end encrypted direct messages and group chats, friends-only sharing, and public broadcasts from creators on the mesh. Alongside it is a built-in, **tracker-free clearnet aggregator** that pulls in content from the open web, with no algorithm choosing for you. It is there so you can read the open web in the same app, privately, and bring it to your friends. You can turn it off.
+An Android app for peer-to-peer chat and social sharing over Tor: end-to-end encrypted direct messages and group chats, friends-only sharing, and public broadcasts from creators on the mesh. Alongside it is a built-in **clearnet aggregator** that pulls in content from the open web, with no trackers of its own and no algorithm choosing for you. It is there so you can read the open web in the same app, privately, and bring it to your friends. You can turn it off.
 
 ## Why does NoSlop have a clearnet aggregator at all?
 
-Because I wanted to read my own content without juggling other apps and without being tracked or profiled. The aggregator pulls from the open web with no trackers and no algorithm, and its requests go over Tor by default, the same as the mesh. It also gives a new install, or a small circle of friends, something worth opening on day one: liking, commenting or sharing clearnet content moves that conversation onto the mesh. The mesh is where I hope creators and readers will end up, in direct, unaltered contact. As it grows, the aggregator may be off by default and stay for public open sources. You can switch it off at any time, and anyone can add sources.
+Because I wanted to read my own content without juggling other apps and without being tracked or profiled. The aggregator pulls from the open web with no trackers or algorithm of its own, and its requests go over Tor by default, the same as the mesh. It also gives a new install, or a small circle of friends, something worth opening on day one: liking, commenting or sharing clearnet content moves that conversation onto the mesh. The mesh is where I hope creators and readers will end up, in direct, unaltered contact. As it grows, the aggregator may be off by default and stay for public open sources. You can switch it off at any time, and anyone can add sources.
 
 ## Is it really serverless?
 
@@ -16,6 +16,7 @@ No server holds your identity (a keypair that lives on your phone), your message
 
 * **Tor relays** carry traffic between peers and, by default, your clearnet requests. They are run by volunteers and don't hold your identity, data or choices.
 * **The Official Creator Node** is optional and untrusted. It exists so a fresh install has somewhere to discover creators. It is an ordinary NoSlop node.
+* **Your own Home HUB, if you set one up.** An always-on computer of yours running [HAI-Net](https://github.com/DeveLooped-INC/hai), which the app can install over SSH. It holds what your phone gives it: a copy of your DMs for its Web UI, a daily encrypted backup and, in creator mode, your creator identity and public posts, so followers reach you while your phone is off. It is experimental, and nobody else runs it for you.
 * **No API proxy, unless you set one up.** The app talks to YouTube, Reddit and Jamendo directly, over Tor by default. Those sites sometimes refuse a Tor exit; if that happens to you a lot, you can run the Cloudflare Worker in [`proxy/`](../proxy/) and enter its address and secret in Settings. A proxy you set up sees your search terms, which come from your interests, but over Tor not your IP address. Video and audio bytes never go through it.
 * **A bug-report relay** at noslop.me, which I also run. Settings › Report an Issue sends what you write there, and, only if you turn them on, your phone model, Android and app version, and the last 25 warnings and errors from the app's log (with onion addresses, keys, IP addresses, logins, file names and web addresses removed). Reports are **private** by default: the relay files them in a private repository only I can read. If you choose a public GitHub issue, it is posted publicly instead. The relay doesn't store or log reports. If it can't be reached, a private report opens your e-mail app and a public one opens GitHub in your browser.
 * **GitHub**, for update checks, in the GitHub build only.
@@ -72,9 +73,17 @@ The GitHub build is an APK you install yourself, not from the Play Store, and An
 
 It is the same app, built for Google Play, with a different app ID (`com.noslop.me.app`, against `com.noslop.app` for the GitHub build). It is in testing by invitation only for now. Google Play updates it, so it has no in-app update check. The two builds install side by side and share no data (since v0.8.1-alpha they also use separate network ports, so both work at the same time), so moving between them means exporting a backup in one and restoring it in the other with your Word Cloud. Don't run the same identity in both at once.
 
+## Is the aggregator really tracker-free?
+
+The app is: it has no analytics, ad or telemetry SDKs, and feeds and APIs are read by the app itself, so no site's scripts run when you scroll the feed. The sites are another matter. Each source sees the requests made to it (which feed, which search, which video), from a Tor exit by default; turn Route Clearnet via Tor off and they see your IP address. Playing a YouTube video fetches it from Google's servers. Opening an article is where a site's own trackers could reach you:
+
+* **Route Clearnet via Tor on** (the default): the article doesn't open inside NoSlop. You can open it in Tor Browser, or, after a warning, in your normal browser.
+* **Route Clearnet via Tor off:** the in-app article view opens with JavaScript off and third-party cookies blocked. Since 0.8.6-alpha it also blocks third-party scripts, iframes and a built-in list of tracker hosts. Images, styles and fonts from other sites still load, so a tracking pixel not on the list gets through, and the publisher sees your IP address. It is not a full content blocker.
+* **Open in Browser:** whatever that browser does.
+
 ## What is Android's developer verification, and will it block NoSlop?
 
-Google is requiring apps installed on certified Android devices to come from developers who have registered with Google, including apps installed from a file. It is not a ban on sideloading: you can still install an unverified app through Android's advanced flow (which includes a 24-hour wait) or with `adb install`. Google's plan is for it to be in force since 30 September 2026 in Brazil, Indonesia, Singapore and Thailand, and worldwide from 2027, and dates can change, so check [Google's page](https://support.google.com/android-developer-console/answer/16561738). Where it applies, the GitHub APK may need those extra steps, and the Play build comes through Google Play. The steps are in the [Tester Guide](TESTER_GUIDE.md#androids-new-limits-on-sideloading), and the project's own registration status is tracked in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Google is requiring apps installed on certified Android devices to come from developers who have registered with Google, including apps installed from a file. It is not a ban on sideloading: you can still install an unverified app through Android's advanced flow (which includes a 24-hour wait) or with `adb install`. Google's plan is for it to be in force since 30 September 2026 in Brazil, Indonesia, Singapore and Thailand, and worldwide from January 2027, and dates can change, so check [Google's page](https://support.google.com/android-developer-console/answer/16561738). The Play build comes from a verified developer account and installs through Google Play. The GitHub APK (`com.noslop.app`) is not registered with Google, so where the rules apply it needs those extra steps. They are in the [Tester Guide](TESTER_GUIDE.md#androids-new-limits-on-sideloading).
 
 ## Was NoSlop written by AI?
 
