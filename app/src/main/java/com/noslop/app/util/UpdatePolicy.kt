@@ -44,4 +44,27 @@ internal object UpdatePolicy {
 
     /** Handles a bare digest, `sha256sum` output and release notes that quote a digest. */
     fun digestIn(text: String): String? = SHA256_REGEX.find(text)?.value?.lowercase()
+
+    /**
+     * --- NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1 ---
+     * C23: is the downloaded APK signed by the installed app's key? Until 0.8.7 an empty list on either
+     * side (certificates that couldn't be read) was logged as "Skipping cert check" and the update went
+     * through. Now that is [CertCheck.UNREADABLE] and the update is refused like a mismatch: the check
+     * is the only thing tying a download to this app's developer, so it must not pass by failing.
+     */
+    fun certCheck(installed: List<ByteArray>, archive: List<ByteArray>): CertCheck = when {
+        installed.isEmpty() || archive.isEmpty() -> CertCheck.UNREADABLE
+        archive.any { a -> installed.any { i -> java.security.MessageDigest.isEqual(a, i) } } -> CertCheck.MATCH
+        else -> CertCheck.MISMATCH
+    }
+
+    /**
+     * NOSLOP_UPDATE_DOWNLOAD_DIR_V1: the file on disk must still be the whole download before it is checked.
+     * (Android may empty an app's cache folder at any time; the download was kept there until 0.8.7 and
+     * vanished mid-download on a phone short of space, 2026-12-06.)
+     */
+    fun downloadStillIntact(exists: Boolean, lengthOnDisk: Long, bytesWritten: Long): Boolean =
+        exists && bytesWritten > 0 && lengthOnDisk == bytesWritten
 }
+
+internal enum class CertCheck { MATCH, MISMATCH, UNREADABLE }

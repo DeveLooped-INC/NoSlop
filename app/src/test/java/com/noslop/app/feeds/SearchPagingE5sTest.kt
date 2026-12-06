@@ -2,7 +2,6 @@ package com.noslop.app.feeds
 
 import com.google.gson.JsonParser
 import com.noslop.app.data.userSearchCategory
-import com.noslop.app.feeds.api.RedditApiClient
 import com.noslop.app.feeds.api.YouTubeInternalClient
 import com.noslop.app.ui.SearchPaging
 import org.junit.Assert.assertEquals
@@ -21,12 +20,12 @@ import java.io.File
  * as the user swipes, instead of searching again with a random extra word.
  *
  *  - YouTube: continuation tokens (first page and continuation responses).
- *  - Reddit: listing cursors (`after`), sort=new, and no search terms in the log.
  *  - PublicApiService.SearchCursor: where each source has got to, and when a search is exhausted.
  *  - "All" has its own search category.
  *  - SearchPaging: result order, the paging limits, and the stored downvotes.
  *
- * Robolectric because Reddit posts are decoded with android.text.Html.
+ * Runs under Robolectric, as it did when Reddit posts (decoded with android.text.Html) were tested here.
+ * Reddit's client went with NOSLOP_REDDIT_RETIRED_V1.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -97,121 +96,6 @@ class SearchPagingE5sTest {
         assertTrue(YouTubeInternalClient.parseSearchPage(json(youTubeLastPage), isContinuation = false).items.isEmpty())
     }
 
-    // ------------------------------------------------------------------ Reddit
-
-    private val redditListing = """
-        {"kind":"Listing","data":{"after":"t3_next","children":[
-          {"kind":"t3","data":{"name":"t3_abc","title":"A picture","author":"bob","permalink":"/r/pics/comments/abc/a_picture/",
-            "created_utc":1700000000.0,"url":"https://i.redd.it/pic.jpg","is_video":false,"subreddit":"pics","selftext":""}},
-          {"kind":"t3","data":{"name":"t3_def","title":"A link","author":"amy","permalink":"/r/news/comments/def/a_link/",
-            "created_utc":1700000100.0,"url":"https://example.org/story","is_video":false,"subreddit":"news","selftext":""}}
-        ]}}
-    """.trimIndent()
-
-    @Test
-    fun redditListing_readsThePostsAndTheNextPageCursor() {
-        val page = RedditApiClient.parseListing(redditListing, "api-reddit-hot")
-        assertNotNull(page)
-        assertEquals(listOf("reddit_t3_abc", "reddit_t3_def"), page!!.items.map { it.id })
-        assertEquals("t3_next", page.after)
-        assertEquals(1_700_000_000_000L, page.items[0].publishedAt)
-        assertEquals("image", page.items[0].mediaType)
-        assertEquals("no stand-in text (NOSLOP_FEED_TYPES_V1)", "", page.items[1].excerpt)
-        assertEquals(listOf("reddit_t3_abc"), RedditApiClient.filterByMediaType(page.items, "image").map { it.id })
-        assertEquals(listOf("reddit_t3_def"), RedditApiClient.filterByMediaType(page.items, "article").map { it.id })
-        assertEquals(2, RedditApiClient.filterByMediaType(page.items, null).size)
-    }
-
-    @Test
-    fun redditListing_theLastPageHasNoCursor_andAnythingElseIsAFailure() {
-        val last = RedditApiClient.parseListing("""{"kind":"Listing","data":{"after":null,"children":[]}}""", "api-reddit-hot")
-        assertNotNull(last)
-        assertTrue(last!!.items.isEmpty())
-        assertNull(last.after)
-        assertNull(RedditApiClient.parseListing("[]", "api-reddit-hot"))
-        assertNull(RedditApiClient.parseListing("<html>blocked</html>", "api-reddit-hot"))
-    }
-
-    @Test
-    fun redditSearchUrl_isNewestFirst_everyDate_andCarriesTheCursor() {
-        val first = RedditApiClient.searchPageUrl("gabor mate", after = null, newestFirst = true)
-        assertTrue(first, first.startsWith("https://www.reddit.com/search.json?q=gabor+mate&sort=new&"))
-        assertFalse("no date limit", first.contains("&t="))
-        assertFalse(first.contains("after="))
-        val next = RedditApiClient.searchPageUrl("gabor mate", after = "t3_next", newestFirst = true)
-        assertTrue(next, next.endsWith("&after=t3_next"))
-        assertTrue(RedditApiClient.searchPageUrl("x", null, newestFirst = false).contains("&sort=relevance&"))
-    }
-
-    // ------------------------------------------------------------------ Reddit RSS
-
-    private val redditRss = """
-        <?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
-        <category term="technology" label="r/technology"/><id>/r/technology.rss</id><title>technology</title>
-        <entry><author><name>/u/amy</name><uri>https://www.reddit.com/user/amy</uri></author>
-        <category term="technology" label="r/technology"/>
-        <content type="html">&#32; submitted by &#32; &lt;a href=&quot;https://www.reddit.com/user/amy&quot;&gt; /u/amy &lt;/a&gt; &lt;br/&gt; &lt;span&gt;&lt;a href=&quot;https://example.org/story?a=1&amp;amp;b=2&quot;&gt;[link]&lt;/a&gt;&lt;/span&gt; &lt;span&gt;&lt;a href=&quot;https://www.reddit.com/r/technology/comments/def/a_link/&quot;&gt;[comments]&lt;/a&gt;&lt;/span&gt;</content>
-        <id>t3_def</id><media:thumbnail url="https://preview.redd.it/thumb.jpg?width=140&amp;s=1"/>
-        <link href="https://www.reddit.com/r/technology/comments/def/a_link/" />
-        <updated>2026-11-06T01:02:03+00:00</updated><published>2026-11-06T01:02:03+00:00</published>
-        <title>A link &amp; more</title></entry>
-        <entry><author><name>/u/bob</name></author><category term="pics" label="r/pics"/>
-        <content type="html">&lt;span&gt;&lt;a href=&quot;https://i.redd.it/pic.jpg&quot;&gt;[link]&lt;/a&gt;&lt;/span&gt;</content>
-        <id>t3_abc</id><link href="https://www.reddit.com/r/pics/comments/abc/a_picture/" />
-        <published>2026-11-06T01:00:00+00:00</published><title>A picture</title></entry>
-        <entry><author><name>/u/cid</name></author><category term="selfhosted" label="r/selfhosted"/>
-        <content type="html">&lt;div class=&quot;md&quot;&gt;&lt;p&gt;My words&lt;/p&gt;&lt;/div&gt; &lt;span&gt;&lt;a href=&quot;https://www.reddit.com/r/selfhosted/comments/ghi/words/&quot;&gt;[link]&lt;/a&gt;&lt;/span&gt;</content>
-        <id>t3_ghi</id><link href="https://www.reddit.com/r/selfhosted/comments/ghi/words/" />
-        <published>2026-11-06T00:00:00+00:00</published><title>Words</title></entry>
-        </feed>
-    """.trimIndent()
-
-    @Test
-    fun redditRss_readsPostsLinksAndImages() {
-        val page = RedditApiClient.parseRssListing(redditRss, "api-reddit-hot")
-        assertNotNull(page)
-        assertEquals(listOf("reddit_t3_def", "reddit_t3_abc", "reddit_t3_ghi"), page!!.items.map { it.id })
-        assertEquals("t3_ghi", page.after)
-
-        val link = page.items[0]
-        assertEquals("A link & more", link.title)
-        assertEquals("https://example.org/story?a=1&b=2", link.url)
-        assertEquals("u/amy", link.author)
-        assertEquals("a link post has no text of its own (NOSLOP_FEED_TYPES_V1)", "", link.excerpt)
-        assertEquals("https://preview.redd.it/thumb.jpg?width=140&s=1", link.thumbnailUrl)
-        assertNull(link.mediaType)
-        assertEquals("reddit", link.apiSource)
-
-        val picture = page.items[1]
-        assertEquals("image", picture.mediaType)
-        assertEquals("https://i.redd.it/pic.jpg", picture.mediaUrl)
-        assertEquals("https://i.redd.it/pic.jpg", picture.thumbnailUrl)
-
-        val words = page.items[2]
-        assertEquals("a post on Reddit links to its own page", "https://www.reddit.com/r/selfhosted/comments/ghi/words/", words.url)
-        assertEquals("My words", words.excerpt)
-    }
-
-    @Test
-    fun redditRss_aPageThatDoesNotMoveOnEndsTheListing_andAnythingElseIsAFailure() {
-        assertNull(RedditApiClient.parseRssListing(redditRss, "api-reddit-hot", requestedAfter = "t3_ghi")!!.after)
-        assertNull(RedditApiClient.parseRssListing("""<feed xmlns="http://www.w3.org/2005/Atom"></feed>""", "x")!!.after)
-        assertNull(RedditApiClient.parseRssListing("<html>blocked</html>", "x"))
-    }
-
-    @Test
-    fun redditRss_addressFollowsTheJsonAddress() {
-        assertEquals(
-            "https://www.reddit.com/r/technology/hot.rss?limit=25",
-            RedditApiClient.rssUrlOf("https://www.reddit.com/r/technology/hot.json?limit=25&raw_json=1")
-        )
-        val search = RedditApiClient.searchPageUrl("gabor mate", after = "t3_next", newestFirst = true)
-        assertEquals(
-            "https://www.reddit.com/search.rss?q=gabor+mate&sort=new&limit=100&after=t3_next",
-            RedditApiClient.rssUrlOf(search)
-        )
-    }
-
     // ------------------------------------------------------------------ SearchCursor
 
     @Test
@@ -234,15 +118,10 @@ class SearchPagingE5sTest {
     }
 
     @Test
-    fun cursor_redditFollowsItsCursor_andHasMoreDependsOnTheFilter() {
+    fun cursor_hasMoreDependsOnTheFilter() {
         val c = PublicApiService.SearchCursor()
-        c.onRedditPage("t3_a", failed = false)
-        assertEquals("t3_a", c.redditAfter)
-        assertTrue(c.hasMore("Search Images"))
-        c.onRedditPage(null, failed = false)
-        assertTrue(c.redditDone)
-        // E5s2: the other sources of each filter page too, so the filter has more until they end.
-        assertTrue("Openverse, Wikimedia, Pexels and NASA still have pages", c.hasMore("Search Images"))
+        // E5s2: each filter has more until every source it pages through has ended.
+        assertTrue("Openverse, Wikimedia, Pexels and NASA have pages", c.hasMore("Search Images"))
         for (category in listOf("Search Images", "Search Audio", "Search Articles", "Search All")) {
             PublicApiService.SearchCursor.NUMBERED_SOURCES.getValue(category).forEach { c.markDone(it) }
         }
@@ -314,14 +193,8 @@ class SearchPagingE5sTest {
     }
 
     @Test
-    fun redditAndYouTubeLogsCarryNoSearchTerms() {
+    fun youTubeLogsCarryNoResponseBodies() {
         val logLine = Regex("""Logger\.(info|warn|error|debug)\(.*""")
-        val reddit = source("feeds/api/RedditApiClient.kt")
-        val redditLogs = logLine.findAll(reddit).map { it.value }.toList()
-        assertTrue(redditLogs.isNotEmpty())
-        for (line in redditLogs) {
-            assertFalse("Reddit logs a full URL (with the search terms): $line", Regex("""\$\{?url\b(?!\))""").containsMatchIn(line))
-        }
         val youTube = source("feeds/api/YouTubeInternalClient.kt")
         for (line in logLine.findAll(youTube).map { it.value }) {
             assertFalse("YouTube logs a response body: $line", line.contains("\$bodyStr") || line.contains("bodyStr.take("))

@@ -45,8 +45,8 @@ This is the full list of open work on the legacy app as of 2026-11-03, with ever
 * **A warm neighbour can hide a stall.** `bytesDelta` in the stall sampler adds `PreloadManager.networkBytesReceivedInSession`, which counts every warm player. A neighbour preloading can make a stalled stream look alive. The same split means `bytesRecv` in `PLAYBACK_DIAG` samples stays at 0 for a claimed warm player.
 * **`NO PROGRESS for 10s` can be wrong.** It also fires when the buffer is creeping forward, as it did in the capture of 2026-11-03 at 12:39. Read `delta` in the samples rather than this line.
 * **Log noise.** Repeated send failures to offline mesh peers.
-* **Reddit's RSS answers 404 over Tor** (seen 2026-12-04), so the Reddit category stays empty. Not investigated yet.
-* **Reddit gives no video.** Its RSS has no stream, so Reddit adds nothing to video search unless a proxy is configured. Reddit has also flagged RSS as a scraping target, so it could close.
+* ~~**Reddit's RSS answers 404 over Tor**~~ and ~~**Reddit gives no video**~~. Closed 2026-12-06: Reddit ended RSS for everyone on 2026-11-13 and closed its other public routes, so Reddit was removed (`NOSLOP_REDDIT_RETIRED_V1`, `docs/TECHNICAL_REFERENCE.md` §16.77).
+* **Lemmy as an open replacement for Reddit** (suggested 2026-12-06, not decided): every Lemmy community has an RSS feed. First check on a device that the big instances answer over Tor.
 * **Why Internet Archive returned 0 isn't proven.** The counter fix may not be all of it. Read the first `fetched N of M results` line.
 * **Vimeo's playback route isn't checked against its terms.** `VideoPlayer` asks Vimeo's player config for a direct stream and falls back to the embedded player. Vimeo's current API terms couldn't be read while this was written.
 * **The Guardian's terms aren't confirmed.** The access page couldn't be read while this was written. The sheet states the limit found earlier, 500 requests a day.
@@ -66,6 +66,7 @@ This is the full list of open work on the legacy app as of 2026-11-03, with ever
 
 **Updater**
 
+* **The in-app update from 0.8.5/0.8.6 can fail** on a phone short of space (2026-12-06, fixed in 0.8.7-alpha, §16.78). Those versions keep the download in `cacheDir`, which Android may empty mid-download. Anyone who sees "Download failed: … ENOENT" installs 0.8.7-alpha by hand once; after that, updates use the fixed path. Not yet seen working on a device: the first real test is the update from 0.8.7 to the next version.
 * **No unit tests cover the new updater paths** (`NOSLOP_SAVE_AS_PICKER_V1`, `NOSLOP_FRESH_CHECKSUM_V1`, `NOSLOP_STALE_UPDATE_INFO_V1`). `UpdatePolicyTest` covers the older rules only. The "still newer than the running version" rule could move into `UpdatePolicy` and be tested.
 * **Cancelling the Save-as picker cancels the update.** That is by design. Android 9 and older still use the app folder, a path these changes did not touch and nobody has rechecked.
 * **A forced check on every download means every download needs GitHub reachable.** Over Tor that is up to three tries on separate circuits, then the update is cancelled with a message rather than using the cached values.
@@ -150,6 +151,19 @@ Closed on 2026-11-03 from the old backlog after checking the code: `FOLLOW`/`UNF
 
 ---
 
+## Completed Changes (2026-12-06) — Getting Ready for the Reddit Debut, Round 3: Reddit Retired (v0.8.7-alpha)
+
+* **The request** (`isues.txt`): continue getting NoSlop ready for its debut on Reddit groups. Round 3 was to find why Reddit's RSS answered 404 over Tor (Work Remaining, 2026-12-04).
+* **Cause: Reddit closed every route the app used, for everyone.** Reddit announced on 2026-09-30 that RSS would end on 2026-11-13, and feed readers report every kind of Reddit feed failing since. Its `.json` listings answer only signed-in users, it took no new requests for public API access after 2026-10-31, and its remaining public API access ends in March 2027, so a user's own key isn't possible either. Owner decision (2026-12-06): retire Reddit.
+* **Reddit retired** (`NOSLOP_REDDIT_RETIRED_V1`, `docs/TECHNICAL_REFERENCE.md` §16.77): `RedditApiClient` deleted; the Reddit category, its six subreddit feeds and `api-reddit-hot` removed (saved rows are deleted at the next sync); every Reddit call in the category and search pipeline removed; the channel search no longer falls back to Reddit; the proxy Worker's `/reddit` route removed. A saved "Reddit" selection is ignored, so it can't turn into a search for the word "Reddit". Reddit posts already stored stay until retention removes them.
+* **Self-Hosting kept its feeds:** selfh.st and Jeff Geerling's blog replace r/selfhosted and r/homelab, and an existing install gets them in place of the old rows (`SourceLibrary.replacedSourceIds`, `savedSourceChanges`), switched on or off as the old rows were.
+* **Text:** one sentence changed in all 21 languages ("… or search YouTube."). Docs: README, FAQ (new entry "What happened to Reddit?"), SOURCES, PRIVACY_POLICY, SECURITY, SUPPORT and `proxy/README.md`.
+* **Tests:** `RedditRetiredTest` (new); Reddit parts removed from `SearchPagingE5sTest`, `SearchPagingE5s2Test`, `FeedTypeRulesTest`, `HonestUserAgentArchitectureTest` and `CodeHygieneArchitectureTest`; `proxy/test_worker.mjs` updated (all 22 checks pass). The library, replacement and code checks of `RedditRetiredTest` and `SavedSourcesTest` were compiled and run with `kotlinc` while this was written; the full Gradle run is the owner's.
+* **Forward secrecy for DMs** (asked 2026-12-06): not before the debut. It changes the wire protocol (and the iOS port's), how chats are stored (they are decrypted at display from the ciphertext that arrived), DM sync (which re-sends stored ciphertext), backups, and the Home HUB, which sends DMs from the user's identity in its Web UI. Planned next: a design document comparing a Double Ratchet with weekly-rotated signed keys, for review before any code.
+* No packet, Room schema or archive format change.
+* **The in-app updater failed on the owner's phone** (0.8.5-alpha to 0.8.6-alpha, 2026-12-06; `docs/TECHNICAL_REFERENCE.md` §16.78). The 26 MB download, kept in `cacheDir`, was removed mid-download both times (most likely by Android clearing app caches for space). The open stream kept writing, so the checksum (taken from the stream) passed. The certificate check read the path, found nothing, logged "Skipping cert check" and let the file through, and the copy to Download then failed with ENOENT. Fixed: the download is kept in `noBackupFilesDir` (`NOSLOP_UPDATE_DOWNLOAD_DIR_V1`), the file must still be whole before it is checked, one download runs at a time, and a certificate that can't be read now refuses the update (`NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1`, one new message in 21 languages); Android 9+ also tries the older signatures call before giving up. Tests: `UpdatePolicyTest` (new cases), `UpdateDownloadArchitectureTest` (new). Phones on 0.8.5/0.8.6 that hit this install 0.8.7-alpha by hand once (release notes say so).
+* **Version 0.8.7-alpha** (`versionCode` 87).
+
 ## Completed Changes (2026-12-06) — Getting Ready for the Reddit Debut, Round 2: Article View Blocking, Signing Fingerprint, Honest Tracker Wording (v0.8.6-alpha)
 
 * **The request** (`isues.txt`): continue getting NoSlop ready for its debut on Reddit groups. The legacy Android app only. The owner asked what is critical before inviting testers and reviewers.
@@ -174,7 +188,7 @@ Closed on 2026-11-03 from the old backlog after checking the code: `FOLLOW`/`UNF
 * **Leftover ML Kit entries** removed from `gradle/libs.versions.toml` (ML Kit itself went with C12; nothing used them).
 * **Unit tests:** the full `NOSLOP_ENABLE_HUB=true ./gradlew testGithubDebugUnitTest` run passed on the owner's machine after the patches of this round.
 * No packet, Room schema or archive format change. Released in 0.8.6-alpha (`versionCode` 86), with round 2.
-* **Still open from this round** (also under Work Remaining): Reddit's RSS answers 404 over Tor, so the Reddit category is empty; Gabby's phone never stored two DMs from the official node (her phone's log is needed); the article WebView blocking (decision B, done in round 2); the updater tests; the two new notices and an upgrade over 0.8.5-alpha on real phones.
+* **Still open from this round** (also under Work Remaining): Reddit's RSS answers 404 over Tor, so the Reddit category is empty (closed in round 3: Reddit retired); Gabby's phone never stored two DMs from the official node (her phone's log is needed); the article WebView blocking (decision B, done in round 2); the updater tests; the two new notices and an upgrade over 0.8.5-alpha on real phones.
 
 ## Completed Changes (2026-12-04) — Screenshots and the Website Gallery (v0.8.5-alpha)
 

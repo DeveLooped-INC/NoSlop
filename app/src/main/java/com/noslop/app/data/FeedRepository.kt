@@ -249,12 +249,18 @@ class FeedRepository(
         val changes = savedSourceChanges(
             feedDao.getAllSourcesList(),
             com.noslop.app.feeds.SourceLibrary.sources,
-            com.noslop.app.feeds.SourceLibrary.retiredSourceIds
+            com.noslop.app.feeds.SourceLibrary.retiredSourceIds,
+            com.noslop.app.feeds.SourceLibrary.replacedSourceIds
         )
         changes.updated.forEach { feedDao.updateSource(it) }
         changes.retired.forEach { feedDao.deleteSource(it) }
-        if (changes.updated.isNotEmpty() || changes.retired.isNotEmpty()) {
-            Logger.info(TAG, "Saved sources: ${changes.updated.size} updated from the library, ${changes.retired.size} retired")
+        changes.added.forEach { feedDao.insertSource(it) }
+        if (changes.updated.isNotEmpty() || changes.retired.isNotEmpty() || changes.added.isNotEmpty()) {
+            Logger.info(
+                TAG,
+                "Saved sources: ${changes.updated.size} updated from the library, ${changes.retired.size} retired, " +
+                    "${changes.added.size} added in their place"
+            )
         }
     }
 

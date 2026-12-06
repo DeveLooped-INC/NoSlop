@@ -45,9 +45,18 @@ object SourceLibrary {
         "Automotive",
         "Art",
         "Photography",
-        "Music",
-        "Reddit"
+        "Music"
     )
+
+    /**
+     * --- NOSLOP_REDDIT_RETIRED_V1 ---
+     * Categories this library no longer has. Reddit closed its RSS feeds on 13 November 2026, its
+     * .json listings answer only signed-in users, and its public API takes no new apps; there is no
+     * route left for NoSlop. A saved selection of one of these is ignored
+     * (PreferencesRepository.getUserSelectedCategories), so it can't reach the API pipeline's
+     * catch-all branch and become a search for the category's name.
+     */
+    val retiredCategories = setOf("Reddit")
 
     /** Categories shown to the user for selection (excludes always-included source categories). */
     val selectableCategories = categories.filter { it !in hiddenFromPicker }
@@ -66,8 +75,9 @@ object SourceLibrary {
         BuiltInSource("eff-rss", "EFF Deeplinks", "https://www.eff.org/rss/updates.xml", "rss", "Privacy & Security"),
 
         // Self-Hosting
-        BuiltInSource("r-selfhosted", "r/selfhosted", "https://www.reddit.com/r/selfhosted.rss", "rss", "Self-Hosting"),
-        BuiltInSource("r-homelab", "r/homelab", "https://www.reddit.com/r/homelab.rss", "rss", "Self-Hosting"),
+        // NOSLOP_REDDIT_RETIRED_V1: r/selfhosted and r/homelab went with Reddit's RSS (2026-11-13).
+        BuiltInSource("selfhst-rss", "selfh.st", "https://selfh.st/rss/", "rss", "Self-Hosting"),
+        BuiltInSource("jeffgeerling-rss", "Jeff Geerling", "https://www.jeffgeerling.com/blog.xml", "rss", "Self-Hosting"),
 
         // Science
         BuiltInSource("nasa-news", "NASA News", "https://www.nasa.gov/news-release/feed/", "rss", "Science"),
@@ -98,12 +108,6 @@ object SourceLibrary {
         BuiltInSource("hackaday", "Hackaday", "https://hackaday.com/blog/feed/", "rss", "Social Clearnet"),
         BuiltInSource("wired", "Wired", "https://www.wired.com/feed/rss", "rss", "Social Clearnet"),
         BuiltInSource("slashdot", "Slashdot", "https://rss.slashdot.org/Slashdot/slashdotMain", "rss", "Social Clearnet"),
-
-        // Reddit
-        BuiltInSource("r-technology", "r/technology", "https://www.reddit.com/r/technology.rss", "rss", "Reddit"),
-        BuiltInSource("r-worldnews", "r/worldnews", "https://www.reddit.com/r/worldnews.rss", "rss", "Reddit"),
-        BuiltInSource("r-futurism", "r/futurism", "https://www.reddit.com/r/futurism.rss", "rss", "Reddit"),
-        BuiltInSource("r-android", "r/android", "https://www.reddit.com/r/android.rss", "rss", "Reddit"),
 
         // Lifestyle
         BuiltInSource("lifehacker", "Lifehacker", "https://lifehacker.com/rss", "rss", "Lifestyle"),
@@ -142,10 +146,9 @@ object SourceLibrary {
 
         // ──── API-backed sources (feedType = "api") ────
         // url field = API service identifier, not a URL
-        // No-auth: Reddit, Internet Archive, NASA (work immediately)
+        // No-auth: Internet Archive, NASA, Openverse, Wikipedia (work immediately)
         // With the user's own key: Pexels, Guardian, Vimeo, Podcast Index, Jamendo
         BuiltInSource("api-yt-search", "YouTube Search", "youtube:search", "api", "Video Platforms"),
-        BuiltInSource("api-reddit-hot", "Reddit Hot Posts", "reddit:multi", "api", "Reddit"),
         BuiltInSource("api-pexels-photo", "Pexels Photos", "pexels:photos", "api", "Art"),
         BuiltInSource("api-pexels-video", "Pexels Videos", "pexels:videos", "api", "Video Platforms"),
         BuiltInSource("api-archive-video", "Internet Archive Video", "archive:video", "api", "Video Platforms"),
@@ -181,11 +184,22 @@ object SourceLibrary {
         "threatpost", "tt-khaby", "tt-mrbeast", "tt-zachking", "webmd", "yt-kurzgesagt", "yt-mkbhd",
         "yt-smartereveryday", "yt-veritasium",
         "foss-post", "healthline", "mayo-clinic", "top-gear", "motor-trend", "juxtapoz", "500px-popular",
-        "api-yt-trending", "api-invidious-search", "api-tiktok", "api-instagram", "api-newsapi-headlines"
+        "api-yt-trending", "api-invidious-search", "api-tiktok", "api-instagram", "api-newsapi-headlines",
+        // NOSLOP_REDDIT_RETIRED_V1 (2026-12-06)
+        "r-selfhosted", "r-homelab", "r-technology", "r-worldnews", "r-futurism", "r-android", "api-reddit-hot"
     )
 
     /**
-     * Curated list of well-known creators, channels, YouTubers, podcasters, subreddits,
+     * NOSLOP_REDDIT_RETIRED_V1: retired sources and the library sources that take their place on an
+     * existing install (savedSourceChanges). Self-Hosting's only feeds were two subreddits.
+     */
+    val replacedSourceIds: Map<String, List<String>> = mapOf(
+        "r-selfhosted" to listOf("selfhst-rss", "jeffgeerling-rss"),
+        "r-homelab" to listOf("selfhst-rss", "jeffgeerling-rss")
+    )
+
+    /**
+     * Curated list of well-known creators, channels, YouTubers, podcasters,
      * and content personalities per category. Used to seed the word-cloud suggestion UI
      * on the onboarding "Creator Filter" step and in the Settings preferences screen.
      *
@@ -268,11 +282,6 @@ object SourceLibrary {
             "Rick Beato", "Adam Neely", "Nahre Sol", "12tone",
             "David Bennett Piano", "Charles Cornell", "Adam Ragusea",
             "Sideways", "Set Yourself On Fire", "Classical MPR"
-        ),
-        "Reddit" to listOf(
-            "r/technology", "r/worldnews", "r/science", "r/programming",
-            "r/linux", "r/privacy", "r/selfhosted", "r/gaming",
-            "r/photography", "r/music", "r/videos"
         )
     )
 

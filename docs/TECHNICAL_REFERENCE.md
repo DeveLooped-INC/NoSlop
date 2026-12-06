@@ -2,7 +2,7 @@
 
 **Scope**: This document is a purely technical reference for the NoSlop
 Android application as it exists in the codebase (`com.noslop.app`,
-versionName `0.8.6-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
+versionName `0.8.7-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
 targetSdk 36, minSdk 24). It is intended to complement — not replace — `README.md` and
 `docs/PROJECT_STATUS.md`. Where this document and those files overlap, this
 document goes deeper into implementation detail (file paths, function names,
@@ -989,18 +989,21 @@ Per the `01-clearnet-aggregator.md` architecture proposal (now implemented):
 - `torClient: OkHttpClient` — SOCKS5 proxy `127.0.0.1:TOR_SOCKS_PORT` (one port per build variant, §16.54), used by `MeshTransport` and mesh data paths.
 - `activeClearnetClient: OkHttpClient` — dynamic proxy client. Returns `torClient` if the user has enabled "Use Tor for Clearnet" (default: true), otherwise returns `rawClearnetClient`. Used by `FeedParser` and `feeds/api/*Client` classes.
 
-*Note on the optional API proxy:* YouTube, Reddit and Jamendo sometimes refuse Tor exits. When a proxy URL and secret are set (Settings, or `NOSLOP_PROXY_URL` and `NOSLOP_PROXY_SECRET` at build time), `YouTubeInternalClient` search, `RedditApiClient` and `JamendoApiClient` try it first and fall back to a direct request. Official builds set neither, so they always go direct (`NOSLOP_OPTIONAL_PROXY_V1`). The Worker is in `proxy/`; see §15.1.
+*Note on the optional API proxy:* YouTube and Jamendo sometimes refuse Tor exits. When a proxy URL and secret are set (Settings, or `NOSLOP_PROXY_URL` and `NOSLOP_PROXY_SECRET` at build time), `YouTubeInternalClient` search and `JamendoApiClient` try it first and fall back to a direct request. Official builds set neither, so they always go direct (`NOSLOP_OPTIONAL_PROXY_V1`). The Worker is in `proxy/`; see §15.1.
 
 ### 7.2 Source Library (`SourceLibrary.kt`)
 
-16 categories: Technology, Privacy & Security, Self-Hosting, Science, World
+15 categories: Technology, Privacy & Security, Self-Hosting, Science, World
 News, Open Source, Video Platforms, Social Clearnet, Lifestyle, Gaming,
-Health, Automotive, Art, Photography, Music, Reddit.
+Health, Automotive, Art, Photography, Music. ("Reddit" was the sixteenth until
+§16.77; `retiredCategories` keeps a saved selection of it out of the pipeline.)
 
-~50 hardcoded RSS/Atom sources (`feedType ∈ {"rss","atom"}`) plus 14
+44 hardcoded RSS/Atom sources (`feedType ∈ {"rss","atom"}`) plus 17
 API-backed virtual sources (`feedType = "api"`, `url` field is a service
-identifier like `"youtube:trending"`, `"reddit:multi"`, `"nasa:apod"` —
-**not** an actual URL).
+identifier like `"youtube:search"`, `"nasa:apod"` — **not** an actual URL).
+Removed sources are listed in `retiredSourceIds` (their saved rows are deleted at the
+next sync), and `replacedSourceIds` names the library sources that take a retired
+row's place on an existing install (§16.77).
 
 ### 7.3 API Client Roster (`feeds/api/`)
 
@@ -1015,7 +1018,7 @@ exceptions so one client failure doesn't block the others. Results are
 (`Search Videos`, `Search Audio`, `Search Images`, `Search Articles`, and
 the `else` fallback) pass `recentOnly = true` to their respective API
 clients, applying native date filters (YouTube: this year via protobuf
-`params`; Reddit: `t=year`; Guardian: last 3 months via date
+`params`; Guardian: last 3 months via date
 params). Category-based feeds (Technology, Science, etc.) are unaffected
 and continue using natural trending/hot sorting.
 
@@ -1023,7 +1026,6 @@ and continue using natural trending/hot sorting.
 |---|---|---|
 | `YouTubeInternalClient` | none | Primary YouTube integration via InnerTube API. Marked `requiresUserKey = false` in `ApiKeyRepository.SERVICES` (InnerTube proxy & direct fallbacks). Bypasses PoToken using TVHTML5 and native Android/iOS client spoofing. Prioritizes HLS streams for native ExoPlayer playback. |
 | `InvidiousApiClient` | none | Last-resort stream resolver on a direct connection: `resolveStreamUrl` races Piped and Invidious instances when YouTube's own clients could not play a video. Not used over Tor. Searches through it were removed on 2026-11-06, because no public instance answered them. |
-| `RedditApiClient` | none | `fetchSubreddit(sub, sort)`, `searchReddit(query, recentOnly)`, `searchRedditPage`. Reddit refuses its JSON listings on direct and Tor connections, so `fetchRss` reads the same listing's RSS address (`rssUrlOf`, `parseRssListing`): posts, links, images and thumbnails, no video stream. JSON, with HLS video, is used only through a configured proxy. Reddit has flagged RSS as a scraping target, so this may need revisiting. |
 | `InternetArchiveClient` | none | `getPopularVideos()`, `getPopularAudio()`, `searchAudio(query)` — supports keyless MP3/FLAC music and podcast browsing. Each fetch has its own limit of 10 metadata lookups, and logs one INFO line: `fetched N of M results (dropped: reason count, ...)`. |
 | `OpenverseApiClient` | none | `searchAudio(query)`, `searchImages(query)` — CC-licensed audio and photography, 5 min rate-limit cooldown |
 | `NasaApiClient` | optional | `fetchAPOD()`, `searchImageLibrary(query)`. The image library needs no key. APOD uses the user's key, or `DEMO_KEY` on a direct connection; `DEMO_KEY` is blocked over Tor, so APOD is skipped there without a key. |
@@ -1363,7 +1365,7 @@ Database migrations (`MIGRATION_1_2` through `MIGRATION_18_19`) safely preserve 
 | `applicationId` | `com.noslop.app` (`github` flavor) / `com.noslop.me.app` (`play` flavor) |
 | `compileSdk` / `targetSdk` | 37.1 (`release(37) { minorApiLevel = 1 }`, required by `tor-android` 0.4.9.13+) / 36 |
 | `minSdk` | 24 (`app/build.gradle.kts`) — matches [BUILD.md](BUILD.md), which previously stated 26; that doc has been corrected to 24. |
-| `versionCode` / `versionName` | 86 / `0.8.6-alpha` |
+| `versionCode` / `versionName` | 87 / `0.8.7-alpha` |
 | ABIs | `armeabi-v7a, arm64-v8a, x86, x86_64` (`useLegacyPackaging = true` for jniLibs — required by `tor-android`) |
 | Java/Kotlin target | 11 |
 | Compose | enabled, via Compose BOM |
@@ -1507,7 +1509,7 @@ is traceable rather than silently disappearing:
 An architectural audit of the legacy Android app codebase (`app/`) evaluated the privacy and security guarantees of key components, resulting in comprehensive security hardening implementations across the framework:
 
 ### 15.1 Optional Cloudflare Worker API Proxy (`proxy/`)
-- **Purpose**: When a proxy URL and secret are set, API clients (`YouTubeInternalClient` search, `RedditApiClient`, `JamendoApiClient`) send search requests to it, so API providers don't see a Tor exit. `ProxyAuth.isConfigured` needs both; official builds set neither and go direct (`NOSLOP_OPTIONAL_PROXY_V1`). The Worker's allow list, rate limits and key rotation are described in `proxy/README.md`. The owner's own Worker (`yt-proxy.megadreamland.workers.dev`) was deleted on 2026-11-11.
+- **Purpose**: When a proxy URL and secret are set, API clients (`YouTubeInternalClient` search, `JamendoApiClient`) send search requests to it, so API providers don't see a Tor exit. `ProxyAuth.isConfigured` needs both; official builds set neither and go direct (`NOSLOP_OPTIONAL_PROXY_V1`). The Worker's allow list, rate limits and key rotation are described in `proxy/README.md`. The owner's own Worker (`yt-proxy.megadreamland.workers.dev`) was deleted on 2026-11-11.
 - **Dynamic HMAC Request Signing**: Standard requests generate dynamic HTTP headers `X-Proxy-Timestamp` and `X-Proxy-Signature` (`HMAC-SHA256(timestamp:payload, PROXY_SECRET)`), eliminating reliance on raw static secrets.
 - **Tor Circuit Cycling & Fallbacks**: If proxy requests return HTTP 403 or 429 rate limit responses over Tor, `YouTubeInternalClient` moves to a new circuit by bumping the video's stream nonce (§18.3). No process-wide `SIGNAL NEWNYM` is sent. When `useTorForClearnet = true`, all direct fallbacks strictly execute through `activeClearnetClient` (routed over Tor SOCKS5).
 - **API Metadata vs. Media Stream Bytes**: Cloudflare Worker only proxies API JSON queries. Actual video/audio stream playback bytes (`googlevideo.com`, `jamendo.com`, `v.redd.it`) bypass `yt-proxy` and are fetched directly via `activeMediaClient` (`activeClearnetClient`).
@@ -2512,6 +2514,9 @@ Tests: `FeedPositionRestoreTest`, `FeedSmoothnessArchitectureTest`.
 
 ### 16.37 Photo streams, Reddit and article text (`NOSLOP_FEED_TYPES_V1`, `NOSLOP_ARTICLE_DESCRIPTION_V1`)
 
+*The Reddit parts of this section (the Reddit parser, `isRedditFeedUrl`) were removed with Reddit itself on
+2026-12-06 (§16.77). The repair queries stay for rows stored before.*
+
 * `feeds/FeedTypeRules.kt`: `isPhotoStreamFeed(sourceId, feedUrl)` (the ids in
   `PHOTO_STREAM_SOURCE_IDS`, or any `flickr.com/services/feeds/` address) and
   `isRedditFeedUrl`.
@@ -2636,12 +2641,12 @@ Tests: `TypeFilterRefillTest`, `TypeFilterRefillArchitectureTest`.
 * `net/NoSlopUserAgent`: `value` is `NoSlop-Android/<version> (+<repository>; noslop.me@proton.me)`.
   `FeedParser.fetchAndParse` and `InternetArchiveClient.fetchAndParsePage` send it and, on HTTP 403
   or 406 only, retry once with `BROWSER`, adding the host to an in-memory set (`needsBrowser`) so the
-  next refresh goes straight to the browser User-Agent. Reddit feed URLs keep the browser
-  User-Agent, and so do media downloads: images from general CDNs (`MediaComponents`; Wikimedia and Art
+  next refresh goes straight to the browser User-Agent. Media downloads keep the browser
+  User-Agent (Reddit feed URLs did too, until §16.77): images from general CDNs (`MediaComponents`; Wikimedia and Art
   Institute images send `value`), streams (`VideoPlayer`), and any request that names no User-Agent
   (`HttpClientProvider`'s default). Jamendo, Guardian and Vimeo API calls, which named none, now send
   `value`. `HonestUserAgentArchitectureTest` allows a browser literal only in those files and
-  `YouTubeInternalClient`, `InvidiousApiClient`, `RedditApiClient` and `NoSlopUserAgent`.
+  `YouTubeInternalClient`, `InvidiousApiClient` and `NoSlopUserAgent`.
 * `FeedCard` media overlay: the source badge opens `item.url` in `ArticleWebViewDialog` (which blocks
   the WebView under Tor and offers the browser). `SourceCredit.licenceLine` shows the Openverse
   excerpt, or the licence at the start of a Wikimedia excerpt (`LicenseShortName`).
@@ -3417,6 +3422,74 @@ public review (2026-12-06).
   the release notes, when the `.sha256` asset can't be fetched. The fingerprint without colons would be taken as the
   APK's checksum and every update refused, so the notes carry it with colons only. `ReleaseNotesDigestTest` fails if
   `release-notes.md` holds a bare 64-hex-digit string.
+
+### 16.77 Reddit retired (`NOSLOP_REDDIT_RETIRED_V1`)
+
+Built 2026-12-06. Reddit announced on 2026-09-30 that it would end RSS on 2026-11-13; its feeds answered 404 from then
+on (seen on the owner's phone over Tor on 2026-12-04, and reported by feed readers for every kind of Reddit feed). Its
+`.json` listings answer "blocked by network security" without a sign-in, it took no new requests for public API access
+after 2026-10-31, and its remaining public API access ends in March 2027. No route was left, with or without a user's
+own key, so every Reddit request NoSlop made could only fail.
+
+* **Removed:** `feeds/api/RedditApiClient.kt`; the six subreddit feeds and `api-reddit-hot` (now in `retiredSourceIds`);
+  the "Reddit" category and its creator suggestions; every Reddit call in `PublicApiService` (the category branches and all
+  four user searches); `SearchCursor`'s Reddit cursor (`hasMore` now follows YouTube and the numbered-page sources);
+  `FeedParser`'s Reddit branch and `isRedditFeedUrl`; Reddit's host in `SourceHealthRules`; the Reddit fallback of the
+  channel search in onboarding and Content Preferences (a failed YouTube channel search now shows nothing, with one WARN
+  line); the proxy Worker's `/reddit` route.
+* **A saved Reddit selection.** `SourceLibrary.retiredCategories` holds "Reddit", and
+  `PreferencesRepository.getUserSelectedCategories` drops it from the saved list and from the active-source fallback.
+  Without that, the refresh loop would pass "Reddit" to `PublicApiService`, whose `else` branch searches YouTube and others
+  for the category's name. `PublicApiService` also lists "Reddit" in a branch that does nothing, in case anything else
+  passes it.
+* **Self-Hosting kept its feeds.** Its only RSS sources were r/selfhosted and r/homelab. They are replaced by selfh.st
+  (`selfhst-rss`, `https://selfh.st/rss/`) and Jeff Geerling's blog (`jeffgeerling-rss`, `https://www.jeffgeerling.com/blog.xml`),
+  both checked as valid RSS 2.0 on 2026-12-06. New library sources are otherwise saved only during onboarding, so
+  `savedSourceChanges` takes a `replacedBy` map (`SourceLibrary.replacedSourceIds`): a retired row hands its place to its
+  replacements that aren't saved yet, switched on if any row they replace was on. `FeedRepository.syncSavedSources` inserts
+  them (`changes.added`) at the start of the next sync.
+* **Privacy & Security, Social Clearnet, Lifestyle, Gaming, Automotive, World News, Technology:** they lose their Reddit
+  API calls; their RSS feeds and other API sources are unchanged.
+* **Kept on purpose:** Reddit posts already stored stay until retention removes them (the "Reddit" label in `FeedCard`,
+  the `reddit_` canonical ids in `EngagementRepository`, and the one-off repair queries in `FeedDao` serve them).
+* **Text:** "Select creator channels grouped by category or search across YouTube & Reddit." became "… or search
+  YouTube." in all 21 languages.
+
+Tests: `RedditRetiredTest` (library, replacements, the saved category, the code and the Worker); `SearchPagingE5sTest`,
+`SearchPagingE5s2Test`, `FeedTypeRulesTest`, `HonestUserAgentArchitectureTest` and `CodeHygieneArchitectureTest` lost their
+Reddit parts; `proxy/test_worker.mjs` runs its authentication checks on the Jamendo route and checks that `/reddit` is 404.
+No packet, Room schema or archive format change.
+
+### 16.78 The update download survives a cache clear; an unread certificate refuses the update (`NOSLOP_UPDATE_DOWNLOAD_DIR_V1`, `NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1`)
+
+Seen 2026-12-06 on the owner's phone, updating 0.8.5-alpha to 0.8.6-alpha, twice: `Download complete (26283541 bytes)`,
+`APK checksum verified`, `Skipping cert check (installed=1, archive=0)`, then
+`… cache/updates/NoSlop_0.8.6-alpha.apk: open failed: ENOENT`.
+
+* **Cause.** `UpdateManager` downloaded into `cacheDir/updates`. Android may delete cache files at any time when it needs
+  space, starting with apps over their cache quota, and the download takes a minute or more over Tor. The file was
+  unlinked mid-download: the open `FileOutputStream` kept writing to it, so the streamed SHA-256 matched, but
+  `getPackageArchiveInfo` (which reads the path) found no package, and the copy to Download failed. Nothing in the app
+  deleted it (`MediaManager.deleteAllMediaFiles` clears `cacheDir` but did not run). Two downloads at once would have
+  done the same, since each deletes the file first.
+* **Download folder.** `noBackupFilesDir/updates`: never cleared by the system and left out of backups. Other files there
+  and the old `cacheDir/updates` are deleted when a download starts.
+* **Intact before checking.** `UpdatePolicy.downloadStillIntact(exists, length, bytesWritten)` must hold after the
+  download, so the certificate check and the copy read the bytes the checksum saw; otherwise "Download incomplete. Try
+  again."
+* **One at a time.** An `AtomicBoolean` refuses a second download while one runs (logged; the Save-as placeholder is
+  removed); it is cleared in the coroutine's `finally`.
+* **Fail closed.** `checkApkCertificate` returns `UpdatePolicy.certCheck(installed, archive)`: `MATCH` only if an archive
+  certificate equals one the installed app was signed with (its history, for a rotated key), `MISMATCH` otherwise, and
+  `UNREADABLE` when either list is empty or reading throws. Only `MATCH` continues. `UNREADABLE` was a pass until now
+  ("Skipping cert check"; the system installer would still have refused a different signer, but the check exists to stop
+  such a file before it reaches the Download folder). The new message: "Update REJECTED: NoSlop could not check who signed
+  the downloaded file. It has been deleted. Download it from GitHub instead." On Android 9+, an archive with no
+  `signingInfo` is read again with `GET_SIGNATURES`.
+* **Older versions.** 0.8.5 and 0.8.6 keep the old code, so on a phone short of space their update to 0.8.7 can fail the
+  same way; the release notes ask for a manual install once.
+
+Tests: `UpdatePolicyTest` (`certCheck`, `downloadStillIntact`), `UpdateDownloadArchitectureTest`.
 
 ## 17. Audit and Hardening Pass (2026-09-02)
 

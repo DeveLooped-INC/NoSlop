@@ -14,7 +14,7 @@ namespace_id = "1001"
   limit = 120
   period = 60
 
-# Per route (youtube, reddit, jamendo): 600 requests a minute in each Cloudflare
+# Per route (youtube, jamendo): 600 requests a minute in each Cloudflare
 # location, so one route can't use up the account's daily requests.
 [[ratelimits]]
 name = "ROUTE_LIMITER"

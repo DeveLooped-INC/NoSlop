@@ -1,11 +1,9 @@
-This version gets NoSlop ready for wider testing:
-- Messages with a creator you followed in the same session no longer show as scrambled text
-- If another app holds NoSlop's message port, or Tor fails, the main screen now says so, and NoSlop keeps retrying the port by itself
-- With a Home HUB linked: new contacts are accepted within seconds even after a long time away, a contact you remove stays removed, and their old messages don't come back
-- Chats stay in the order they were written when a contact's phone clock is a few minutes off
-- With Route Clearnet via Tor off, the in-app article view blocks third-party scripts, iframes and known trackers
-- Checked on Android's 16 KB memory pages
-- The Home HUB is part of the GitHub APK; the Hub itself is HAI-Net: https://github.com/DeveLooped-INC/hai
+This version:
+- Reddit has closed its feeds and public access to apps like NoSlop, so NoSlop no longer asks it for anything: the Reddit category and the subreddit sources are gone. Reddit posts already on your phone stay until they age out
+- Self-Hosting now reads selfh.st and Jeff Geerling's blog in place of r/selfhosted and r/homelab, added for you if you follow Self-Hosting
+- The in-app updater no longer loses the download on a phone short of space, and refuses an update whose signature it can't check
+
+If the in-app update failed with "Download failed: … ENOENT", download this version from https://github.com/DeveLooped-INC/NoSlop/releases and install it by hand once; later updates use the fixed updater.
 
 If you are on 0.8.2-alpha or older, your app can't find this update by itself: download it from https://github.com/DeveLooped-INC/NoSlop/releases and install it by hand once.
 

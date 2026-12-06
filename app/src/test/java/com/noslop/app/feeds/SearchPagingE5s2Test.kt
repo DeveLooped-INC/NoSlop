@@ -65,7 +65,6 @@ class SearchPagingE5s2Test {
     @Test
     fun hasMore_followsEverySourceOfTheFilter() {
         val c = cursor
-        c.onRedditPage(null, failed = false)
         val images = PublicApiService.SearchCursor.NUMBERED_SOURCES.getValue("Search Images")
         assertEquals(
             listOf(

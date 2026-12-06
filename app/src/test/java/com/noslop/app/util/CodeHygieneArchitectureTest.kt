@@ -158,7 +158,6 @@ class CodeHygieneArchitectureTest {
         "com/noslop/app/data/FeedRepository.kt|} catch (_: Exception) {}" to 1,
         "com/noslop/app/data/NoSlopRepository.kt|} catch (e: Exception) {}" to 1,
         "com/noslop/app/feeds/FeedParser.kt|} catch (e: Exception) {" to 1,
-        "com/noslop/app/feeds/api/RedditApiClient.kt|} catch (_: Exception) {}" to 1,
         "com/noslop/app/feeds/api/VimeoApiClient.kt|} catch (_: Exception) {}" to 1,
         "com/noslop/app/feeds/api/WikipediaApiClient.kt|} catch (_: Exception) {}" to 1,
         "com/noslop/app/feeds/api/YouTubeInternalClient.kt|} catch (e: Exception) {}" to 1,

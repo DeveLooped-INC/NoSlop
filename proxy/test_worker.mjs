@@ -44,23 +44,23 @@ async function expect(name, request, status, check = () => true, e = shared) {
 const shared = env();
 const ip = (n) => ({ 'CF-Connecting-IP': `198.51.100.${n}` });
 
-const reddit = `${BASE}/reddit/r/technology/hot.json?limit=25&raw_json=1`;
-await expect('Reddit listing, signed', new Request(reddit, { headers: { ...sign(reddit), ...ip(1) } }), 200,
+// Authentication, the cache and the allow list, checked on the Jamendo route (a GET, signed by URL).
+const jam = `${BASE}/jamendo/v3.0/tracks/?client_id=c&format=json&search=ambient`;
+await expect('Signed GET', new Request(jam, { headers: { ...sign(jam), ...ip(1) } }), 200,
   (r) => r.headers.get('X-Proxy-Cache') === 'MISS' && !r.headers.get('Set-Cookie'));
-await expect('Reddit listing again is served from the cache', new Request(reddit, { headers: { ...sign(reddit), ...ip(2) } }), 200,
+await expect('The same GET again is served from the cache', new Request(jam, { headers: { ...sign(jam), ...ip(2) } }), 200,
   (r) => r.headers.get('X-Proxy-Cache') === 'HIT');
-const search = `${BASE}/reddit/search.json?q=privacy&sort=new&limit=25&raw_json=1`;
-await expect('Reddit search, signed with the previous secret', new Request(search, { headers: { ...sign(search, PREVIOUS), ...ip(3) } }), 200);
-const multi = `${BASE}/reddit/r/privacy+netsec/new.json`;
-await expect('Multireddit', new Request(multi, { headers: { ...sign(multi), ...ip(4) } }), 200);
-await expect('Wrong secret', new Request(reddit, { headers: { ...sign(reddit, 'wrong'), ...ip(5) } }), 401,
+const jamPrev = `${BASE}/jamendo/v3.0/tracks?client_id=c&format=json&search=folk`;
+await expect('Signed with the previous secret', new Request(jamPrev, { headers: { ...sign(jamPrev, PREVIOUS), ...ip(3) } }), 200);
+await expect('Wrong secret', new Request(jam, { headers: { ...sign(jam, 'wrong'), ...ip(5) } }), 401,
   (r) => r.headers.get('X-Proxy-Auth-Reason') === 'bad signature');
-await expect('Stale timestamp', new Request(reddit, { headers: { ...sign(reddit, SECRET, 1000), ...ip(6) } }), 401,
+await expect('Stale timestamp', new Request(jam, { headers: { ...sign(jam, SECRET, 1000), ...ip(6) } }), 401,
   (r) => r.headers.get('X-Proxy-Auth-Reason') === 'stale request');
-await expect('Unsigned', new Request(reddit, { headers: ip(7) }), 401);
-const other = `${BASE}/reddit/api/v1/me.json`;
-await expect('Reddit path the app never uses', new Request(other, { headers: sign(other) }), 404);
-await expect('Reddit POST', new Request(reddit, { method: 'POST', body: 'x', headers: sign('x') }), 405);
+await expect('Unsigned', new Request(jam, { headers: ip(7) }), 401);
+await expect('Jamendo POST', new Request(jam, { method: 'POST', body: 'x', headers: sign('x') }), 405);
+// NOSLOP_REDDIT_RETIRED_V1: Reddit closed its RSS and unauthenticated .json listings, and the route went.
+const reddit = `${BASE}/reddit/r/technology/hot.json?limit=25&raw_json=1`;
+await expect('The old Reddit route is gone', new Request(reddit, { headers: { ...sign(reddit), ...ip(4) } }), 404);
 
 const body = JSON.stringify({ context: { client: { clientName: 'WEB' } }, query: 'cats' });
 const yt = `${BASE}/youtubei/v1/search?key=k&prettyPrint=false`;
@@ -82,14 +82,13 @@ await expect('Client over its limit', new Request(jamendo, { headers: { ...sign(
   (r) => r.headers.get('Retry-After') === '60');
 await expect('No secret configured: refuses, no built-in fallback', new Request(jamendo, { headers: sign(jamendo) }), 401,
   (r) => r.headers.get('X-Proxy-Auth-Reason') === 'proxy misconfigured', {});
-await expect('Runs without rate limit bindings', new Request(search, { headers: sign(search) }), 200, () => true,
+await expect('Runs without rate limit bindings', new Request(jamPrev, { headers: sign(jamPrev) }), 200, () => true,
   { PROXY_SECRET: SECRET });
 await expect('Health', new Request(`${BASE}/health`), 200);
 
 const expectedUpstream = [
-  'https://old.reddit.com/r/technology/hot.json?limit=25&raw_json=1',
-  'https://old.reddit.com/search.json?q=privacy&sort=new&limit=25&raw_json=1',
-  'https://old.reddit.com/r/privacy+netsec/new.json',
+  'https://api.jamendo.com/v3.0/tracks/?client_id=c&format=json&search=ambient',
+  'https://api.jamendo.com/v3.0/tracks?client_id=c&format=json&search=folk',
   'https://www.youtube.com/youtubei/v1/search?key=k&prettyPrint=false',
   'https://api.jamendo.com/v3.0/tracks/?client_id=c&format=json&search=jazz',
 ];

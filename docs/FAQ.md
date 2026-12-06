@@ -17,7 +17,7 @@ No server holds your identity (a keypair that lives on your phone), your message
 * **Tor relays** carry traffic between peers and, by default, your clearnet requests. They are run by volunteers and don't hold your identity, data or choices.
 * **The Official Creator Node** is optional and untrusted. It exists so a fresh install has somewhere to discover creators. It is an ordinary NoSlop node.
 * **Your own Home HUB, if you set one up.** An always-on computer of yours running [HAI-Net](https://github.com/DeveLooped-INC/hai), which the app can install over SSH. It holds what your phone gives it: a copy of your DMs for its Web UI, a daily encrypted backup and, in creator mode, your creator identity and public posts, so followers reach you while your phone is off. It is experimental, and nobody else runs it for you.
-* **No API proxy, unless you set one up.** The app talks to YouTube, Reddit and Jamendo directly, over Tor by default. Those sites sometimes refuse a Tor exit; if that happens to you a lot, you can run the Cloudflare Worker in [`proxy/`](../proxy/) and enter its address and secret in Settings. A proxy you set up sees your search terms, which come from your interests, but over Tor not your IP address. Video and audio bytes never go through it.
+* **No API proxy, unless you set one up.** The app talks to YouTube and Jamendo directly, over Tor by default. Those sites sometimes refuse a Tor exit; if that happens to you a lot, you can run the Cloudflare Worker in [`proxy/`](../proxy/) and enter its address and secret in Settings. A proxy you set up sees your search terms, which come from your interests, but over Tor not your IP address. Video and audio bytes never go through it.
 * **A bug-report relay** at noslop.me, which I also run. Settings › Report an Issue sends what you write there, and, only if you turn them on, your phone model, Android and app version, and the last 25 warnings and errors from the app's log (with onion addresses, keys, IP addresses, logins, file names and web addresses removed). Reports are **private** by default: the relay files them in a private repository only I can read. If you choose a public GitHub issue, it is posted publicly instead. The relay doesn't store or log reports. If it can't be reached, a private report opens your e-mail app and a public one opens GitHub in your browser.
 * **GitHub**, for update checks, in the GitHub build only.
 * **The sites you read**, when the aggregator is on.
@@ -80,6 +80,10 @@ The app is: it has no analytics, ad or telemetry SDKs, and feeds and APIs are re
 * **Route Clearnet via Tor on** (the default): the article doesn't open inside NoSlop. You can open it in Tor Browser, or, after a warning, in your normal browser.
 * **Route Clearnet via Tor off:** the in-app article view opens with JavaScript off and third-party cookies blocked. Since 0.8.6-alpha it also blocks third-party scripts, iframes and a built-in list of tracker hosts. Images, styles and fonts from other sites still load, so a tracking pixel not on the list gets through, and the publisher sees your IP address. It is not a full content blocker.
 * **Open in Browser:** whatever that browser does.
+
+## What happened to Reddit?
+
+Reddit closed its RSS feeds on 13 November 2026, its `.json` listings now answer only signed-in users, and its public API takes no new apps, so there is no way left for NoSlop to read it, with or without an API key. Since 0.8.7-alpha the Reddit category, the subreddit sources and Reddit in search are gone. Posts already on your phone stay until they age out. Self-Hosting, whose feeds were two subreddits, now reads selfh.st and Jeff Geerling's blog. Suggestions for other open sources are welcome (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
 
 ## What is Android's developer verification, and will it block NoSlop?
 

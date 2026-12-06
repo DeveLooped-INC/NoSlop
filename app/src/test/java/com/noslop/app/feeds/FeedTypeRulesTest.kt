@@ -23,16 +23,6 @@ class FeedTypeRulesTest {
     }
 
     @Test
-    fun aRedditFeed_isAnyRedditAddress() {
-        assertTrue(isRedditFeedUrl("https://www.reddit.com/r/worldnews.rss"))
-        assertTrue(isRedditFeedUrl("https://reddit.com/r/selfhosted.rss"))
-        assertTrue(isRedditFeedUrl("http://old.reddit.com/r/homelab.rss"))
-        assertFalse(isRedditFeedUrl("https://www.notreddit.com/r/x.rss"))
-        assertFalse(isRedditFeedUrl("https://example.org/?u=https://www.reddit.com/r/x.rss"))
-        assertFalse(isRedditFeedUrl(null))
-    }
-
-    @Test
     fun aPageDescription_prefersOpenGraph_inEitherAttributeOrder() {
         val html = """<html><head>
             <meta name="description" content="The plain description of this page, long enough.">

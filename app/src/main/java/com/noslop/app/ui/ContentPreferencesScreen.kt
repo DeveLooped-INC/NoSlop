@@ -430,21 +430,9 @@ fun ContentPreferencesScreen(
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        com.noslop.app.debug.Logger.error("CONTENT_PREFS", "Channel search failed: ${e.message}, trying fallback")
-                        try {
-                            val fallback = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                com.noslop.app.feeds.api.RedditApiClient.searchReddit(channelSearchQuery, "relevance")
-                                    .mapNotNull { it.author }
-                                    .distinct()
-                                    .take(10)
-                            }
-                            searchedChannels = fallback
-                        } catch (e2: kotlinx.coroutines.CancellationException) {
-                            throw e2
-                        } catch (e2: Exception) {
-                            com.noslop.app.debug.Logger.error("CONTENT_PREFS", "Fallback search failed: ${e2.message}")
-                            searchedChannels = emptyList()
-                        }
+                        // NOSLOP_REDDIT_RETIRED_V1: there is no second channel search since Reddit closed its feeds.
+                        com.noslop.app.debug.Logger.warn("CONTENT_PREFS", "Channel search failed: ${e.message}")
+                        searchedChannels = emptyList()
                     }
                     isSearchingChannels = false
                 }
@@ -485,7 +473,7 @@ fun ContentPreferencesScreen(
                         if (isCreatorSectionExpanded) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Select creator channels grouped by category or search across YouTube & Reddit.".tr,
+                                text = "Select creator channels grouped by category or search YouTube.".tr,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextMuted
                             )

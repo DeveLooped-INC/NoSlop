@@ -89,7 +89,7 @@ interface FeedDao {
     // --- NOSLOP_FEED_TYPES_V1 --- one-off repair of rows stored before the feed type rules
     // (FeedTypeRules). Saved items and anything in viewing history are kept.
 
-    /** Reddit posts stored by the generic feed parser; RedditApiClient's copies (reddit_...) stay. */
+    /** Reddit posts stored by the generic feed parser; the Reddit client's copies (reddit_...) stay. (Kept: rows saved before NOSLOP_REDDIT_RETIRED_V1.) */
     @Query(
         "DELETE FROM feed_items WHERE isSaved = 0 AND id NOT LIKE 'reddit!_%' ESCAPE '!' " +
         "AND url LIKE '%://www.reddit.com/r/%' " +

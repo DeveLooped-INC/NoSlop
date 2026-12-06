@@ -46,9 +46,9 @@ object FeedParser {
         return try {
             Logger.info(TAG, "Fetching feed contents from: $feedUrl")
             // NOSLOP_HONEST_USER_AGENT_V1 — NoSlop names itself. A site that refuses that gets one retry
-            // as a browser, and is remembered for this run. Reddit RSS stays as it was (owner, 2026-11-12).
+            // as a browser, and is remembered for this run.
             val host = com.noslop.app.net.NoSlopUserAgent.hostOf(feedUrl)
-            val asBrowser = isRedditFeedUrl(feedUrl) || com.noslop.app.net.NoSlopUserAgent.needsBrowser(host)
+            val asBrowser = com.noslop.app.net.NoSlopUserAgent.needsBrowser(host)
             var response = fetchFeed(feedUrl, if (asBrowser) com.noslop.app.net.NoSlopUserAgent.BROWSER else com.noslop.app.net.NoSlopUserAgent.value)
             if (!asBrowser && com.noslop.app.net.NoSlopUserAgent.shouldRetryAsBrowser(response.code)) {
                 Logger.warn(TAG, "$host refused NoSlop's User-Agent (HTTP ${response.code}); retrying as a browser")
@@ -60,16 +60,8 @@ object FeedParser {
             response.use { response ->
                 if (response.isSuccessful && response.body != null) {
                     Logger.info(TAG, "Successfully fetched feed: $feedUrl (HTTP ${response.code})")
-                    if (isRedditFeedUrl(feedUrl)) {
-                        // NOSLOP_FEED_TYPES_V1 — the same posts reach the Reddit API categories, read by
-                        // RedditApiClient. One parser keeps one id per post, and one set of rules.
-                        val page = com.noslop.app.feeds.api.RedditApiClient.parseRssListing(response.body!!.string(), sourceId)
-                        if (page == null) Logger.warn(TAG, "Reddit feed for $sourceId was not a feed")
-                        page?.items ?: emptyList()
-                    } else {
-                        response.body!!.byteStream().use { stream ->
-                            parseStream(stream, sourceId, feedUrl)
-                        }
+                    response.body!!.byteStream().use { stream ->
+                        parseStream(stream, sourceId, feedUrl)
                     }
                 } else {
                     Logger.warn(TAG, "Server returned HTTP ${response.code} for $feedUrl. Response: ${response.message}")

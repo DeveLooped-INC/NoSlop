@@ -42,16 +42,19 @@ class PreferencesRepository(
      * Falls back to deriving from active feed sources if not explicitly stored.
      */
     suspend fun getUserSelectedCategories(): List<String> = withContext(Dispatchers.IO) {
+        // NOSLOP_REDDIT_RETIRED_V1: a retired category (Reddit) saved before it went is ignored, so it
+        // never reaches the API pipeline, where an unknown category becomes a search for its name.
+        val retired = com.noslop.app.feeds.SourceLibrary.retiredCategories
         val json = appSettingDao.getSetting("selected_categories")
         if (!json.isNullOrBlank()) {
             try {
-                parseStringList(json)?.let { return@withContext it }
+                parseStringList(json)?.let { list -> return@withContext list.filterNot { it in retired } }
             } catch (e: Exception) {
                 com.noslop.app.debug.Logger.warn("PREFERENCES", "Stored setting 'selected_categories' is unreadable; using the default: ${e.message}")
             }
         }
         // Fallback: derive from active sources
-        feedDao.getActiveSourcesList().mapNotNull { it.category }.distinct()
+        feedDao.getActiveSourcesList().mapNotNull { it.category }.distinct().filterNot { it in retired }
     }
 
     // --- Per-category keywords ---

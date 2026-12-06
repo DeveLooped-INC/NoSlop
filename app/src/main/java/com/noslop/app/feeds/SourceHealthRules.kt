@@ -27,7 +27,6 @@ object SourceHealthRules {
     /** API services (the part of a SourceLibrary api url before ":") and the hosts their requests go to. */
     val SERVICE_HOSTS: Map<String, List<String>> = mapOf(
         "youtube" to listOf("www.youtube.com"),
-        "reddit" to listOf("www.reddit.com", "old.reddit.com"),
         "pexels" to listOf("api.pexels.com"),
         "archive" to listOf("archive.org"),
         "jamendo" to listOf("api.jamendo.com"),
@@ -43,7 +42,7 @@ object SourceHealthRules {
     )
 
     val SERVICE_NAMES: Map<String, String> = mapOf(
-        "youtube" to "YouTube", "reddit" to "Reddit", "pexels" to "Pexels", "archive" to "Internet Archive",
+        "youtube" to "YouTube", "pexels" to "Pexels", "archive" to "Internet Archive",
         "jamendo" to "Jamendo", "openverse" to "Openverse", "wikipedia" to "Wikipedia", "hackernews" to "Hacker News",
         "podcastindex" to "Podcast Index", "guardian" to "The Guardian", "nasa" to "NASA", "vimeo" to "Vimeo",
         "wikimedia" to "Wikimedia Commons", "artic" to "Art Institute of Chicago"

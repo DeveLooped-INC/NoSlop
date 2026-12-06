@@ -822,21 +822,9 @@ fun Step5Creators(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            com.noslop.app.debug.Logger.error("ONBOARDING", "Channel search failed: ${e.message}, trying fallback")
-            try {
-                val fallback = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    com.noslop.app.feeds.api.RedditApiClient.searchReddit(channelSearchQuery, "relevance")
-                        .mapNotNull { it.author }
-                        .distinct()
-                        .take(10)
-                }
-                searchedChannels = fallback
-            } catch (e2: kotlinx.coroutines.CancellationException) {
-                throw e2
-            } catch (e2: Exception) {
-                com.noslop.app.debug.Logger.error("ONBOARDING", "Fallback search failed: ${e2.message}")
-                searchedChannels = emptyList()
-            }
+            // NOSLOP_REDDIT_RETIRED_V1: there is no second channel search since Reddit closed its feeds.
+            com.noslop.app.debug.Logger.warn("ONBOARDING", "Channel search failed: ${e.message}")
+            searchedChannels = emptyList()
         }
         // Only clear the spinner if we weren't cancelled
         isSearchingChannels = false

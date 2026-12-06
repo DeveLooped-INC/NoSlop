@@ -27,7 +27,7 @@ Only the latest release. These are alpha builds and the wire protocol has change
 
 * The Android app in `app/`: identity and key handling, DMs and group chats, the gossip and Tor transport, backups and the creator-identity file, media handling, and the update check and download.
 * The wire protocol in [docs/WIRE_PROTOCOL_REFERENCE.md](docs/WIRE_PROTOCOL_REFERENCE.md).
-* The optional proxy Worker in [`proxy/`](proxy/), which people can run for YouTube, Reddit and Jamendo search requests. Official builds don't use one.
+* The optional proxy Worker in [`proxy/`](proxy/), which people can run for YouTube and Jamendo search requests. Official builds don't use one.
 * The Home HUB, which the GitHub APK includes (a build from source needs `NOSLOP_ENABLE_HUB=true`): the app's Hub client, the owner-signed Hub API and what the app accepts from a Hub, and the Hub's NoSlop side in [HAI-Net](https://github.com/DeveLooped-INC/hai) (`hainet-noslop`). Report problems in either here.
 
 ## What is out of scope
@@ -43,7 +43,7 @@ Several weaknesses are already known and written down, so you don't have to redi
 * DMs use static X25519 keys and have no forward secrecy yet.
 * `mesh.db` is encrypted with SQLCipher and stored mesh media files are encrypted per-file with AES-256-CTR (`MediaCrypto`) under Keystore-wrapped keys. On devices where the Android Keystore is unavailable, database and media storage fall back to unencrypted files (Settings shows the status). Log files remain plain.
 * If the Keystore-backed preferences can't be opened, secrets fall back to AES-GCM under a separate Keystore key, or, with no working Keystore, under a key derived from the device ID, which only obscures them. The app shows a warning when that happens.
-* Updates are checked against a SHA-256 checksum and the signing certificate, but there is no extra signature and no certificate pinning on the update check.
+* Updates are checked against a SHA-256 checksum and the signing certificate (since 0.8.7-alpha a certificate that can't be read refuses the update; before, it was skipped), but there is no extra signature and no certificate pinning on the update check.
 * The in-app article view (only with Route Clearnet via Tor off) blocks third-party scripts, iframes and a short list of tracker hosts, but it is not a full content blocker: third-party images, styles and fonts load, the publisher sees your IP address, and a service worker started by a page with JavaScript on isn't filtered (`docs/TECHNICAL_REFERENCE.md` §16.75).
 * Packets pulled from your own Hub are envelope-checked by the Hub, not again by the phone, so a compromised Hub could hand the phone packets it never checked.
 * Rate limits are fixed per sender. A build made with a proxy secret (`NOSLOP_PROXY_SECRET`) carries it inside the APK, where anyone can extract it; official builds have none. The Worker in `proxy/` forwards only the app's own requests and rate-limits them.

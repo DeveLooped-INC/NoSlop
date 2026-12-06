@@ -54,7 +54,8 @@ import java.security.MessageDigest
  * update channel said, not AUTHENTICITY. An attacker who controls the GitHub
  * release can publish a matching pair. The certificate check
  * below narrows that (the APK must be signed by the installed app's key, and
- * Android's installer enforces the same), but the fix is an Ed25519 signature
+ * Android's installer enforces the same; since 0.8.7 a certificate that can't be
+ * read refuses the update, NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1), but the fix is an Ed25519 signature
  * over the APK verified against a public key compiled into the app — §2 of
  * docs/archived/PRIVACY_AND_SECURITY_PROPOSAL.md. Do not describe OTA as
  * MITM-resistant until that lands.
@@ -67,6 +68,9 @@ object UpdateManager {
     private const val MIN_APK_BYTES = 2L * 1024 * 1024
 
     private const val APK_MIME = "application/vnd.android.package-archive"
+
+    /** NOSLOP_UPDATE_DOWNLOAD_DIR_V1 — one download at a time: a second would delete the first one's file. */
+    private val downloading = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Android 9 and older save to the app's own folder, which the Downloads screen doesn't show. */
     val canOpenDownloads: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -162,9 +166,21 @@ object UpdateManager {
 
         val normalisedExpected = expectedSha256?.trim()?.lowercase()
 
+        if (!downloading.compareAndSet(false, true)) {
+            Logger.info(TAG, "An update download is already running; not starting another for $version")
+            discardDestination(appContext, destination)
+            return
+        }
+
         val fileName = "NoSlop_$version.apk"
-        // Download into private cache first; only a verified file is copied out.
-        val tmpDir = File(appContext.cacheDir, "updates").apply { mkdirs() }
+        // Download into a private folder first; only a verified file is copied out.
+        // --- NOSLOP_UPDATE_DOWNLOAD_DIR_V1 ---
+        // Not cacheDir: Android may empty it whenever it needs space, apps over their cache quota first,
+        // and a 26 MB download over Tor takes a minute or more. On 2026-12-06 the file vanished mid-download
+        // on the owner's phone: the open stream kept writing to the deleted file, the checksum (taken from
+        // the stream) passed, the certificate read from the path found nothing, and the copy failed with
+        // ENOENT. noBackupFilesDir is never cleared by the system and is left out of backups.
+        val tmpDir = File(appContext.noBackupFilesDir, "updates").apply { mkdirs() }
         val tmpFile = File(tmpDir, fileName)
 
         Toast.makeText(context, LanguageManager.translate("Downloading update..."), Toast.LENGTH_SHORT).show()
@@ -174,6 +190,10 @@ object UpdateManager {
             // NOSLOP_SAVE_AS_PICKER_V1 — the picker has already created an empty file; it goes if we don't fill it.
             var saved = false
             try {
+                // Leftovers: older versions' files here, and the cache folder used before 0.8.7.
+                tmpDir.listFiles()?.filter { it.name != fileName }?.forEach { it.delete() }
+                File(appContext.cacheDir, "updates").deleteRecursively()
+
                 if (com.noslop.app.net.HttpClientProvider.useTorForClearnet) {
                     Logger.info(TAG, "Waiting for Tor bootstrap before downloading update...")
                     val ready = com.noslop.app.net.HttpClientProvider.awaitNetworkReady(15_000L)
@@ -268,6 +288,17 @@ object UpdateManager {
                     return@launch
                 }
 
+                // NOSLOP_UPDATE_DOWNLOAD_DIR_V1 — the checksum below comes from the stream; the certificate
+                // check and the copy read the file. They must be the same bytes.
+                if (!UpdatePolicy.downloadStillIntact(tmpFile.isFile, tmpFile.length(), totalBytesRead)) {
+                    Logger.error(TAG, "The downloaded file was removed or changed before it could be checked (${tmpFile.length()} of $totalBytesRead bytes on disk)")
+                    tmpFile.delete()
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(appContext, LanguageManager.translate("Download incomplete. Try again."), Toast.LENGTH_LONG).show()
+                    }
+                    return@launch
+                }
+
                 val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
 
                 if (normalisedExpected != null) {
@@ -293,16 +324,19 @@ object UpdateManager {
                 }
 
                 // C23: the downloaded APK must be signed by the same key as the installed app.
-                val certMatches = verifyApkCertificate(appContext, tmpFile)
-                if (!certMatches) {
-                    Logger.error(TAG, "CERTIFICATE MISMATCH — refusing downloaded APK signed with a conflicting key")
+                // NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1: a certificate that can't be read refuses the update too.
+                val certCheck = checkApkCertificate(appContext, tmpFile)
+                if (certCheck != CertCheck.MATCH) {
+                    val message = if (certCheck == CertCheck.MISMATCH) {
+                        Logger.error(TAG, "CERTIFICATE MISMATCH — refusing downloaded APK signed with a conflicting key")
+                        LanguageManager.translate("Update REJECTED: the downloaded file certificate does not match the installed application.")
+                    } else {
+                        Logger.error(TAG, "CERTIFICATE UNREADABLE — refusing the downloaded APK, its signer can't be checked")
+                        LanguageManager.translate("Update REJECTED: NoSlop could not check who signed the downloaded file. It has been deleted. Download it from GitHub instead.")
+                    }
                     tmpFile.delete()
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            appContext,
-                            LanguageManager.translate("Update REJECTED: the downloaded file certificate does not match the installed application."),
-                            Toast.LENGTH_LONG
-                        ).show()
+                        Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
                     }
                     return@launch
                 }
@@ -336,6 +370,7 @@ object UpdateManager {
                 }
             } finally {
                 if (!saved) discardDestination(appContext, destination)
+                downloading.set(false)
             }
         }
     }
@@ -412,33 +447,23 @@ object UpdateManager {
 
     /**
      * C23: APK signing certificate verification against the currently installed app.
-     * Guarantees that a downloaded update was signed by the exact same author key
-     * before it is offered to the user.
+     * A downloaded update is offered to the user only if it was signed by the same key.
+     *
+     * NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1 — anything other than [CertCheck.MATCH] refuses the update,
+     * including certificates that can't be read (see [UpdatePolicy.certCheck]).
      */
-    fun verifyApkCertificate(context: Context, apkFile: File): Boolean {
+    internal fun checkApkCertificate(context: Context, apkFile: File): CertCheck {
         return try {
             val installedCerts = getInstalledCertificates(context)
             val archiveCerts = getArchiveCertificates(context.packageManager, apkFile)
-
-            if (installedCerts.isEmpty() || archiveCerts.isEmpty()) {
-                // If certificates cannot be extracted (e.g. test harness), the system installer still enforces this.
-                Logger.warn(TAG, "Skipping cert check (installed=${installedCerts.size}, archive=${archiveCerts.size})")
-                return true
+            val result = UpdatePolicy.certCheck(installedCerts, archiveCerts)
+            if (result == CertCheck.UNREADABLE) {
+                Logger.warn(TAG, "Could not read signing certificates (installed=${installedCerts.size}, archive=${archiveCerts.size})")
             }
-
-            val matches = archiveCerts.any { apkCert ->
-                installedCerts.any { instCert ->
-                    MessageDigest.isEqual(apkCert, instCert)
-                }
-            }
-
-            if (!matches) {
-                Logger.error(TAG, "CERTIFICATE MISMATCH: The downloaded APK is signed with a conflicting key!")
-            }
-            matches
+            result
         } catch (e: Exception) {
             Logger.warn(TAG, "Error checking APK certificate: ${e.message}")
-            true
+            CertCheck.UNREADABLE
         }
     }
 
@@ -466,21 +491,30 @@ object UpdateManager {
     }
 
     private fun getArchiveCertificates(pm: PackageManager, apkFile: File): List<ByteArray> {
-        return try {
+        val fromSigningInfo = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
-                val signingInfo = archiveInfo?.signingInfo ?: return emptyList()
-                if (signingInfo.hasMultipleSigners()) {
-                    signingInfo.apkContentsSigners.map { it.toByteArray() }
-                } else {
-                    signingInfo.signingCertificateHistory.map { it.toByteArray() }
+                val signingInfo = archiveInfo?.signingInfo
+                when {
+                    signingInfo == null -> emptyList()
+                    signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners.map { it.toByteArray() }
+                    else -> signingInfo.signingCertificateHistory.map { it.toByteArray() }
                 }
             } else {
-                @Suppress("DEPRECATION")
-                val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
-                @Suppress("DEPRECATION")
-                archiveInfo?.signatures?.map { it.toByteArray() } ?: emptyList()
+                emptyList()
             }
+        } catch (e: Exception) {
+            Logger.warn(TAG, "Failed reading archive signing info: ${e.message}")
+            emptyList()
+        }
+        if (fromSigningInfo.isNotEmpty()) return fromSigningInfo
+        // NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1 — Android 8 and older, and any version that returns no signing
+        // info for an archive: the older call reads the same signer.
+        return try {
+            @Suppress("DEPRECATION")
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+            @Suppress("DEPRECATION")
+            archiveInfo?.signatures?.map { it.toByteArray() } ?: emptyList()
         } catch (e: Exception) {
             Logger.warn(TAG, "Failed reading archive certificates: ${e.message}")
             emptyList()

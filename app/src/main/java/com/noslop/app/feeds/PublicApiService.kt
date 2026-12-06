@@ -15,7 +15,7 @@ import kotlinx.coroutines.Dispatchers
  * Sits alongside the existing RSS pipeline — called after RSS sync.
  *
  * All API calls within a category are executed concurrently via async/awaitAll.
- * No-auth APIs (Reddit, Internet Archive, NASA) work out of the box.
+ * No-auth APIs (Internet Archive, NASA, Openverse, Wikipedia) work out of the box.
  * Key-requiring APIs are optional — skipped silently if the user hasn't configured a key.
  */
 object PublicApiService {
@@ -29,8 +29,8 @@ object PublicApiService {
         activeApiSourceIds: List<String>,
         language: String = "en",
         /**
-         * E5s: set for a user search from the search modal. The sources that can page (YouTube,
-         * Reddit) then fetch newest first, with no date limit, and record in the cursor where
+         * E5s: set for a user search from the search modal. The sources that can page (YouTube and
+         * the numbered-page sources) then fetch newest first where they can, and record in the cursor where
          * they got to. Null for every other caller, which get exactly what they always got.
          */
         searchCursor: SearchCursor? = null,
@@ -104,12 +104,10 @@ object PublicApiService {
                     // searches below deliberately stay unfiltered.
                     fetchAsync("api-yt-search") { YouTubeInternalClient.searchVideos(query, recentOnly = true) }
                     fetchAsync("api-guardian") { GuardianApiClient.searchArticles(query, "technology", apiKeyRepo) }
-                    fetchAsync("api-reddit-hot") { RedditApiClient.fetchSubreddit("technology", "hot") }
                 }
-                "Privacy & Security" -> {
-                    fetchAsync("api-reddit-hot") { RedditApiClient.fetchSubreddit("privacy", "hot") }
-                    fetchAsync("api-reddit-hot") { RedditApiClient.fetchSubreddit("netsec", "hot") }
-                }
+                // NOSLOP_REDDIT_RETIRED_V1: these had Reddit as their only API source; their RSS feeds stay.
+                // "Reddit" itself is listed so a stale selection can never reach the catch-all branch below.
+                "Privacy & Security", "Social Clearnet", "Reddit" -> Unit
                 "Science" -> {
                     fetchAsync("api-nasa-apod") { NasaApiClient.fetchAPOD(apiKeyRepo) }
                     fetchAsync("api-nasa-library") { NasaApiClient.searchImageLibrary(query) }
@@ -118,7 +116,6 @@ object PublicApiService {
                 }
                 "World News" -> {
                     fetchAsync("api-guardian") { GuardianApiClient.searchSection("world", apiKeyRepo) }
-                    fetchAsync("api-reddit-hot") { RedditApiClient.fetchSubreddit("worldnews", "hot") }
                 }
                 "Video Platforms" -> {
                     if (query.isNotBlank() && !query.equals("Video Platforms", ignoreCase = true)) {
@@ -161,33 +158,22 @@ object PublicApiService {
                 }
                 "Gaming" -> {
                     fetchAsync("api-yt-search") { YouTubeInternalClient.searchVideos("$query gaming", recentOnly = true) }
-                    fetchAsync("api-reddit-hot") { RedditApiClient.fetchSubreddit("gaming", "hot") }
                 }
                 "Lifestyle" -> {
                     fetchAsync("api-pexels-photo") { PexelsApiClient.getCuratedPhotos(apiKeyRepo) }
-                    fetchAsync("api-reddit-hot") { RedditApiClient.fetchSubreddit("LifeProTips", "hot") }
                 }
                 "Automotive" -> {
                     fetchAsync("api-yt-search") { YouTubeInternalClient.searchVideos("$query cars automotive", recentOnly = true) }
-                    fetchAsync("api-reddit-hot") { RedditApiClient.fetchSubreddit("cars", "hot") }
-                }
-                "Reddit" -> {
-                    fetchAsync("api-reddit-hot") { RedditApiClient.fetchSubreddit("popular", "hot") }
-                }
-                "Social Clearnet" -> {
-                    fetchAsync("api-reddit-hot") { RedditApiClient.fetchSubreddit("technology", "new") }
                 }
                 "Search Videos" -> {
                     if (!nextPagesOnly) addLocal(mediaType = "video")  // NOSLOP_LOCAL_SEARCH_V1
                     if (searchCursor == null) {
                         fetchAsync("api-yt-search") { YouTubeInternalClient.searchVideos(query) }
                         fetchAsync("api-pexels-video") { PexelsApiClient.searchVideos(query, apiKeyRepo) }
-                        fetchAsync("api-reddit-hot") { RedditApiClient.searchReddit(query, requiredMediaType = "video") }
                     } else {
                         // E5s: paged, newest first, every date (see SearchCursor).
                         fetchAsync("api-yt-search") { youTubeSearchPage(query, searchCursor) }
                         if (!nextPagesOnly) fetchAsync("api-pexels-video") { PexelsApiClient.searchVideos(query, apiKeyRepo) }
-                        fetchAsync("api-reddit-hot") { redditSearchPage(query, searchCursor, "video") }
                     }
                 }
                 "Search Audio" -> {
@@ -202,7 +188,6 @@ object PublicApiService {
                         fetchAsync("api-openverse-audio") { OpenverseApiClient.searchAudio(query) }
                         fetchAsync("api-podcast-trending") { PodcastIndexClient.searchEpisodes(query, apiKeyRepo, language = language) }
                         fetchAsync("api-archive-audio") { InternetArchiveClient.searchAudio(query) }
-                        fetchAsync("api-reddit-hot") { RedditApiClient.searchReddit(query) }
                     } else {
                         // E5s2: every source here pages except Podcast Index, which has no pages and
                         // answers the first page only.
@@ -212,7 +197,6 @@ object PublicApiService {
                             fetchAsync("api-podcast-trending") { PodcastIndexClient.searchEpisodes(query, apiKeyRepo, language = language) }
                         }
                         pagedAsync("api-archive-audio", SearchCursor.ARCHIVE_AUDIO) { page -> InternetArchiveClient.searchAudioPage(query, page, SEARCH_NEWEST_FIRST) }
-                        fetchAsync("api-reddit-hot") { redditSearchPage(query, searchCursor, null) }
                     }
                 }
                 "Search Images" -> {
@@ -233,7 +217,6 @@ object PublicApiService {
                         fetchAsync("api-openverse-images") { OpenverseApiClient.searchImages(query) }
                         fetchAsync("api-wikimedia-featured") { WikimediaApiClient.searchImages(query) }
                         fetchAsync("api-pexels-photo") { PexelsApiClient.searchPhotos(query, apiKeyRepo) }
-                        fetchAsync("api-reddit-hot") { RedditApiClient.searchReddit(query, requiredMediaType = "image") }
                         fetchAsync("api-nasa-library") { NasaApiClient.searchImageLibrary(query, includeVideo = false) }
                     } else {
                         // E5s2: every source here pages. These sources are undated or have no date
@@ -242,14 +225,13 @@ object PublicApiService {
                         pagedAsync("api-openverse-images", SearchCursor.OPENVERSE_IMAGES) { page -> OpenverseApiClient.searchImagesPage(query, page) }
                         pagedAsync("api-wikimedia-featured", SearchCursor.WIKIMEDIA) { page -> WikimediaApiClient.searchImagesPage(query, page) }
                         pagedAsync("api-pexels-photo", SearchCursor.PEXELS) { page -> PexelsApiClient.searchPhotosPage(query, page, apiKeyRepo) }
-                        fetchAsync("api-reddit-hot") { redditSearchPage(query, searchCursor, "image") }
                         pagedAsync("api-nasa-library", SearchCursor.NASA) { page -> NasaApiClient.searchImageLibraryPage(query, page, includeVideo = false) }
                     }
                 }
                 "Search Articles" -> {
                     // --- NOSLOP_LOCAL_SEARCH_V1 ---
-                    // The only source here that works without an API key and
-                    // without the Reddit proxy. Backed by synced RSS items.
+                    // The only source here that works without an API key.
+                    // Backed by synced RSS items.
                     // --- NOSLOP_SEARCH_SOURCES_V1 ---
                     // Wikipedia and Hacker News are the first sources here that can
                     // answer an arbitrary query without a key. Local search returns
@@ -260,7 +242,6 @@ object PublicApiService {
                         fetchAsync("api-wikipedia-search") { WikipediaApiClient.searchArticles(query, language = language) }
                         if (hackerNewsReachable) fetchAsync("api-hackernews-search") { HackerNewsApiClient.searchStories(query) }
                         fetchAsync("api-guardian") { GuardianApiClient.searchArticles(query, null, apiKeyRepo) }
-                        fetchAsync("api-reddit-hot") { RedditApiClient.searchReddit(query, requiredMediaType = "article") }
                     } else {
                         // E5s2: every source here pages; Hacker News and the Guardian newest first.
                         if (!nextPagesOnly) addLocal(articlesOnly = true)
@@ -271,7 +252,6 @@ object PublicApiService {
                             searchCursor.markDone(SearchCursor.HACKERNEWS)
                         }
                         pagedAsync("api-guardian", SearchCursor.GUARDIAN) { page -> GuardianApiClient.searchArticlesPage(query, page, apiKeyRepo, newestFirst = SEARCH_NEWEST_FIRST) }
-                        fetchAsync("api-reddit-hot") { redditSearchPage(query, searchCursor, "article") }
                     }
                 }
                 "Search All" -> {
@@ -281,14 +261,12 @@ object PublicApiService {
                     if (searchCursor == null) {
                         addLocal()
                         fetchAsync("api-yt-search") { YouTubeInternalClient.searchVideos(query) }
-                        fetchAsync("api-reddit-hot") { RedditApiClient.searchReddit(query) }
                         fetchAsync("api-jamendo-music") { JamendoApiClient.searchTracks(query) }
                         fetchAsync("api-pexels-photo") { PexelsApiClient.searchPhotos(query, apiKeyRepo) }
                     } else {
                         // E5s2: every source here pages.
                         if (!nextPagesOnly) addLocal()
                         fetchAsync("api-yt-search") { youTubeSearchPage(query, searchCursor) }
-                        fetchAsync("api-reddit-hot") { redditSearchPage(query, searchCursor, null) }
                         pagedAsync("api-jamendo-music", SearchCursor.JAMENDO) { page -> JamendoApiClient.searchTracksPage(query, page, newestFirst = SEARCH_NEWEST_FIRST) }
                         pagedAsync("api-pexels-photo", SearchCursor.PEXELS) { page -> PexelsApiClient.searchPhotosPage(query, page, apiKeyRepo) }
                     }
@@ -308,7 +286,6 @@ object PublicApiService {
                     // they should find it.
                     // Fast sources first so they complete before the timeout deadline
                     fetchAsync("api-yt-search") { YouTubeInternalClient.searchVideos(query, recentOnly = true) }
-                    fetchAsync("api-reddit-hot") { RedditApiClient.searchReddit(query) }
                     fetchAsync("api-jamendo-music") { JamendoApiClient.searchTracks(query) }
                     fetchAsync("api-pexels-photo") { PexelsApiClient.searchPhotos(query, apiKeyRepo) }
                 }
@@ -366,7 +343,7 @@ object PublicApiService {
 
     /**
      * E5s: how far one user search has got in each source that can page: YouTube (continuation token)
-     * and Reddit (listing cursor). One cursor per search. A source is done when
+     * and the numbered-page sources (E5s2). One cursor per search. A source is done when
      * it reports the end of its results, or after a few failed requests in a row; a failed request
      * leaves its place unchanged, so the same page is asked for again.
      */
@@ -377,12 +354,6 @@ object PublicApiService {
             private set
         @Volatile private var youTubeFailures = 0
 
-        @Volatile var redditAfter: String? = null
-            private set
-        @Volatile var redditDone = false
-            private set
-        @Volatile private var redditFailures = 0
-
         /** A YouTube page arrived with [nextToken] (null: the last page), or [failed]. */
         fun onYouTubePage(nextToken: String?, failed: Boolean) {
             if (failed) {
@@ -392,17 +363,6 @@ object PublicApiService {
             youTubeFailures = 0
             youTubeToken = nextToken
             if (nextToken == null) youTubeDone = true
-        }
-
-        /** A Reddit page arrived with [after] (null: the last page), or [failed]. */
-        fun onRedditPage(after: String?, failed: Boolean) {
-            if (failed) {
-                if (++redditFailures >= MAX_FAILURES) redditDone = true
-                return
-            }
-            redditFailures = 0
-            redditAfter = after
-            if (after == null) redditDone = true
         }
 
         // E5s2: sources that number their pages, by name (the constants below).
@@ -444,8 +404,8 @@ object PublicApiService {
         fun hasMore(category: String): Boolean {
             val numberedLeft = NUMBERED_SOURCES[category].orEmpty().any { !isDone(it) }
             return when (category) {
-                "Search Videos", "Search All" -> !youTubeDone || !redditDone || numberedLeft
-                "Search Audio", "Search Images", "Search Articles" -> !redditDone || numberedLeft
+                "Search Videos", "Search All" -> !youTubeDone || numberedLeft
+                "Search Audio", "Search Images", "Search Articles" -> numberedLeft
                 else -> false
             }
         }
@@ -485,14 +445,6 @@ object PublicApiService {
         val page = YouTubeInternalClient.searchVideosPage(query, cursor.youTubeToken, newestFirst = SEARCH_NEWEST_FIRST)
         cursor.onYouTubePage(page.nextPageToken, page.failed)
         return page.items
-    }
-
-    private suspend fun redditSearchPage(query: String, cursor: SearchCursor, mediaType: String?): List<FeedItem> {
-        if (cursor.redditDone) return emptyList()
-        val page = RedditApiClient.searchRedditPage(query, cursor.redditAfter, mediaType, newestFirst = SEARCH_NEWEST_FIRST)
-        kotlinx.coroutines.yield()  // E5s2: cancelled on the way: keep the place
-        cursor.onRedditPage(page?.after, failed = page == null)
-        return page?.items ?: emptyList()
     }
 
     /**

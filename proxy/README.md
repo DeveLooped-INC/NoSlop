@@ -1,23 +1,26 @@
 # NoSlop proxy Worker
 
-YouTube, Reddit and Jamendo sometimes refuse Tor exits. The official builds don't use a
+YouTube and Jamendo sometimes refuse Tor exits. The official builds don't use a
 proxy; they go to those sites directly. If direct requests fail often for you, run this
 Cloudflare Worker and enter its address and secret in the app's Settings (Custom API Proxy
-URL and Custom API Proxy Secret). The app then sends three kinds of request through it,
+URL and Custom API Proxy Secret). The app then sends two kinds of request through it,
 and falls back to a direct request when the Worker refuses or fails:
 
 | Route | Method | What the app asks for |
 |---|---|---|
 | `/youtubei/v1/search` (and `/player`) | POST | YouTube search, through the InnerTube interface |
-| `/reddit/r/<sub>/<sort>.json`, `/reddit/search.json` | GET | Subreddit listings and Reddit search |
 | `/jamendo/v3.0/tracks/` | GET | Jamendo track search |
 
 Nothing else is forwarded. Video and audio bytes never go through the Worker; the app
 streams them from the source.
 
+The Reddit route (`/reddit/...`) was removed in December 2026: Reddit closed its RSS feeds
+and answers its `.json` listings only to signed-in users, so there was nothing left to fetch.
+Update a deployed Worker to drop it.
+
 ## What the Worker can see
 
-The search terms and subreddit names in these requests, which come from your interests.
+The search terms in these requests, which come from your interests.
 Over Tor (the app's default) it does not see your IP address. It strips Set-Cookie and
 never forwards the client's own headers upstream. Cloudflare, which runs the Worker,
 can see the same requests.
@@ -53,7 +56,7 @@ and the old one as `PROXY_SECRET_PREVIOUS`, ship a build with the new key, and r
 
 On the Workers Free plan an account has 100,000 requests a day. Each install refreshes
 its feed many times a day, so a few hundred active installs can use that up. The app
-keeps working when the Worker refuses (it goes direct), but YouTube and Reddit over Tor
+keeps working when the Worker refuses (it goes direct), but YouTube over Tor
 work less often then.
 
 The Cache API only works when the Worker has a custom domain. On `*.workers.dev`

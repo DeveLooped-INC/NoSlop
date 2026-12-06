@@ -8,7 +8,7 @@ import java.io.File
 
 /**
  * NOSLOP_HONEST_USER_AGENT_V1: requests name NoSlop. A browser User-Agent is allowed only in the
- * clients whose source the owner kept as it is (YouTube, Invidious, Reddit), in NoSlopUserAgent's
+ * clients whose source the owner kept as it is (YouTube, Invidious), in NoSlopUserAgent's
  * own fallback, and for media downloads (images and streams). Scans the sources, so a new client that pretends to be a browser fails here.
  */
 class HonestUserAgentArchitectureTest {
@@ -21,7 +21,7 @@ class HonestUserAgentArchitectureTest {
     // streams (and reads Vimeo's player config, kept by the owner); HttpClientProvider gives requests
     // that name no User-Agent (streams, update downloads) the browser one.
     private val allowedBrowser = setOf(
-        "YouTubeInternalClient.kt", "InvidiousApiClient.kt", "RedditApiClient.kt", "NoSlopUserAgent.kt",
+        "YouTubeInternalClient.kt", "InvidiousApiClient.kt", "NoSlopUserAgent.kt",
         "MediaComponents.kt", "VideoPlayer.kt", "HttpClientProvider.kt"
     )
 

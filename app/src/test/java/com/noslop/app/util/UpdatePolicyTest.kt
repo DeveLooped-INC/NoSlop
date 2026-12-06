@@ -81,4 +81,39 @@ class UpdatePolicyTest {
         assertNull(UpdatePolicy.digestIn("Not Found"))
         assertNull(UpdatePolicy.digestIn("a".repeat(63)))
     }
+
+    // NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1
+
+    private val keyA = byteArrayOf(1, 2, 3)
+    private val keyB = byteArrayOf(9, 9, 9)
+
+    @Test
+    fun theSameSignerMatches() {
+        assertEquals(CertCheck.MATCH, UpdatePolicy.certCheck(listOf(keyA), listOf(byteArrayOf(1, 2, 3))))
+        // a rotated key: the installed app's history includes the old one
+        assertEquals(CertCheck.MATCH, UpdatePolicy.certCheck(listOf(keyB, keyA), listOf(keyA)))
+    }
+
+    @Test
+    fun anotherSignerIsAMismatch() {
+        assertEquals(CertCheck.MISMATCH, UpdatePolicy.certCheck(listOf(keyA), listOf(keyB)))
+    }
+
+    @Test
+    fun certificatesThatCantBeReadNeverPass() {
+        assertEquals(CertCheck.UNREADABLE, UpdatePolicy.certCheck(listOf(keyA), emptyList()))
+        assertEquals(CertCheck.UNREADABLE, UpdatePolicy.certCheck(emptyList(), listOf(keyA)))
+        assertEquals(CertCheck.UNREADABLE, UpdatePolicy.certCheck(emptyList(), emptyList()))
+    }
+
+    // NOSLOP_UPDATE_DOWNLOAD_DIR_V1
+
+    @Test
+    fun aDownloadIsCheckedOnlyIfTheWholeFileIsStillThere() {
+        assertTrue(UpdatePolicy.downloadStillIntact(exists = true, lengthOnDisk = 26_283_541, bytesWritten = 26_283_541))
+        // deleted mid-download (2026-12-06): the stream kept writing to a file no longer on disk
+        assertFalse(UpdatePolicy.downloadStillIntact(exists = false, lengthOnDisk = 0, bytesWritten = 26_283_541))
+        assertFalse(UpdatePolicy.downloadStillIntact(exists = true, lengthOnDisk = 1_000, bytesWritten = 26_283_541))
+        assertFalse(UpdatePolicy.downloadStillIntact(exists = true, lengthOnDisk = 0, bytesWritten = 0))
+    }
 }

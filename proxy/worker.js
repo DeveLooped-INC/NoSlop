@@ -8,13 +8,14 @@
  *   secret: without PROXY_SECRET the worker refuses everything.
  * - Allow list: only the calls the app makes are forwarded (see ROUTES). Anything else is
  *   404 or 405 before any upstream request, so a leaked secret can't turn the worker into
- *   a general proxy for YouTube, Reddit or Jamendo.
+ *   a general proxy for YouTube or Jamendo. (The Reddit route went when Reddit closed its
+ *   RSS and unauthenticated .json listings in November 2026; NOSLOP_REDDIT_RETIRED_V1.)
  * - Rate limits: optional Workers Rate Limiting bindings, one per client address and one
  *   per route (see wrangler.toml). Without the bindings the worker still runs, unlimited.
  *   Over a limit the answer is 429 with Retry-After; the app then goes direct.
  * - No client leaks: upstream requests carry only the headers built here, never the
  *   client's address or the proxy's own headers.
- * - Caching: YouTube search and player answers by body hash, Reddit and Jamendo by URL,
+ * - Caching: YouTube search and player answers by body hash, Jamendo by URL,
  *   for a few minutes. The Cache API only works when the worker is served on a custom
  *   domain; on *.workers.dev every lookup is a MISS.
  *
@@ -29,8 +30,6 @@ const MAX_CLOCK_SKEW_SECONDS = 600; // Tor latency and phone clock drift
 const UPSTREAM_TIMEOUT_MS = 15000;
 const MAX_BODY_BYTES = 16 * 1024; // an InnerTube search or player body is about 1 KB
 
-const REDDIT_HOSTS = ['https://old.reddit.com', 'https://www.reddit.com'];
-const REDDIT_DEFAULT_UA = 'android:com.noslop.app:v0.7 (by /u/NoSlopApp)';
 const DEFAULT_UA = 'NoSlop-Android/1.0 (+https://github.com/DeveLooped-INC/NoSlop)';
 
 /**
@@ -44,15 +43,6 @@ const ROUTES = [
     method: 'POST',
     path: /^\/(search|player)$/,
     cacheSeconds: 300,
-  },
-  {
-    name: 'reddit',
-    prefix: '/reddit',
-    method: 'GET',
-    // /r/<sub>/<sort>.json, /r/<sub>/search.json, /search.json (and .rss for older builds).
-    // <sub> may be a multireddit, a+b+c.
-    path: /^\/(r\/[A-Za-z0-9_+]{2,200}\/)?(hot|new|top|rising|controversial|best|search)\.(json|rss)$/,
-    cacheSeconds: 120,
   },
   {
     name: 'jamendo',
@@ -160,28 +150,6 @@ async function fetchWithTimeout(request, ms = UPSTREAM_TIMEOUT_MS) {
   }
 }
 
-async function fetchReddit(rest, search, request) {
-  // Reddit asks for a unique, descriptive User-Agent; pass the app's own when it is one.
-  const appUa = request.headers.get('User-Agent') || '';
-  const ua = /^android:com\.noslop\.[a-z.]+:v?[\w.\-]+ \(by \/u\/NoSlopApp\)$/.test(appUa) ? appUa : REDDIT_DEFAULT_UA;
-  let last = null;
-  for (let i = 0; i < REDDIT_HOSTS.length; i++) {
-    const req = new Request(REDDIT_HOSTS[i] + rest + search, {
-      method: 'GET',
-      headers: buildUpstreamHeaders(request, ua),
-      redirect: 'follow',
-    });
-    try {
-      const res = await fetchWithTimeout(req);
-      if (res.status !== 403 && res.status !== 429) return { res, upstream: REDDIT_HOSTS[i], attempt: i + 1 };
-      last = { res, upstream: REDDIT_HOSTS[i], attempt: i + 1 };
-    } catch (e) {
-      last = null;
-    }
-  }
-  return last || { res: plain(502, 'All Reddit hosts refused or timed out'), upstream: 'none', attempt: REDDIT_HOSTS.length };
-}
-
 async function cached(cacheKey) {
   if (!cacheKey) return null;
   try {
@@ -264,11 +232,7 @@ export default {
     let res;
     let meta;
     try {
-      if (route.name === 'reddit') {
-        const r = await fetchReddit(rest, url.search, request);
-        res = r.res;
-        meta = { 'X-Proxy-Upstream': r.upstream, 'X-Proxy-Attempt': String(r.attempt) };
-      } else if (route.name === 'youtube') {
+      if (route.name === 'youtube') {
         res = await fetchWithTimeout(
           new Request('https://www.youtube.com' + url.pathname + url.search, {
             method: 'POST',

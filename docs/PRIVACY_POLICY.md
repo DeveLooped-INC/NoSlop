@@ -52,7 +52,7 @@ Builds include the HAI-Net Home Hub only when made with `NOSLOP_ENABLE_HUB=true`
 
 ### An API proxy (only if you set one up)
 
-The official builds use no API proxy: YouTube, Reddit and Jamendo requests go straight to those sites. Because those sites sometimes refuse Tor exits, Settings lets you enter the address and secret of a proxy you run yourself; the repository's `proxy/` folder has a Cloudflare Worker for that. If you set one up, it sees the search terms, subreddit names and tags in those requests, and, over Tor, a Tor exit's address rather than yours. Its code writes no logs and caches answers for a few minutes. Cloudflare, which runs such a Worker, can see the same requests. Video and audio bytes never go through it.
+The official builds use no API proxy: YouTube and Jamendo requests go straight to those sites. Because those sites sometimes refuse Tor exits, Settings lets you enter the address and secret of a proxy you run yourself; the repository's `proxy/` folder has a Cloudflare Worker for that. If you set one up, it sees the search terms and tags in those requests, and, over Tor, a Tor exit's address rather than yours. Its code writes no logs and caches answers for a few minutes. Cloudflare, which runs such a Worker, can see the same requests. Video and audio bytes never go through it.
 
 ### The bug-report relay (run by the developer)
 
