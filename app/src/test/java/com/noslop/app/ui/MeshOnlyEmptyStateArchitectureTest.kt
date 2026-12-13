@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/MeshOnlyEmptyStateArchitectureTest.kt
 package com.noslop.app.ui
 
 import org.junit.Assert.assertTrue

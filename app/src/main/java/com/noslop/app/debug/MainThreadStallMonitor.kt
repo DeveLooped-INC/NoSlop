@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/debug/MainThreadStallMonitor.kt
 package com.noslop.app.debug
 
 import android.os.Handler
@@ -12,6 +11,9 @@ import android.os.SystemClock
  *
  * Runs only while the activity is started (MainActivity onStart/onStop). Only class and method names
  * are logged, so nothing the user chose can reach the log.
+ *
+ * NOSLOP_DEBUG_ONLY_DIAGNOSTICS_V1: debug builds only. Release builds start no watcher thread (it woke
+ * the main thread five times a second for a log line nobody reads there).
  */
 object MainThreadStallMonitor {
     private const val PING_INTERVAL_MS = 200L
@@ -28,6 +30,7 @@ object MainThreadStallMonitor {
     private val pong = Runnable { lastPongMs = SystemClock.uptimeMillis() }
 
     fun start() {
+        if (!com.noslop.app.BuildConfig.DEBUG) return // NOSLOP_DEBUG_ONLY_DIAGNOSTICS_V1
         if (worker != null) return
         lastPongMs = SystemClock.uptimeMillis()
         worker = Thread({ watch() }, "noslop-main-watch").apply {

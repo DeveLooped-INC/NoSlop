@@ -2296,7 +2296,7 @@ as an upper bound.
 
 An external review of `app/` following the 2026-09-02 self-audit. Applied via
 surgical patch scripts; the running register of what is fixed and what remains
-is [AUDIT_2026_09_03.md](AUDIT_2026_09_03.md).
+was `AUDIT_2026_09_03.md` (an internal working note, removed from the repo in December 2026; it is in the git history).
 
 ### Security
 

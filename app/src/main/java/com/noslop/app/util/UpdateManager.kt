@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/util/UpdateManager.kt
 package com.noslop.app.util
 
 import android.content.ContentValues
@@ -323,7 +322,7 @@ object UpdateManager {
                     Logger.warn(TAG, "Saving an UNVERIFIED APK — no published checksum, user opted in")
                 }
 
-                // C23: the downloaded APK must be signed by the same key as the installed app.
+                // The downloaded APK must be signed by the same key as the installed app.
                 // NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1: a certificate that can't be read refuses the update too.
                 val certCheck = checkApkCertificate(appContext, tmpFile)
                 if (certCheck != CertCheck.MATCH) {
@@ -446,7 +445,7 @@ object UpdateManager {
     }
 
     /**
-     * C23: APK signing certificate verification against the currently installed app.
+     * APK signing certificate verification against the currently installed app.
      * A downloaded update is offered to the user only if it was signed by the same key.
      *
      * NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1 — anything other than [CertCheck.MATCH] refuses the update,

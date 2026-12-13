@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/HubSyncWorker.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -20,8 +19,11 @@ import java.io.File
 class HubSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     override suspend fun doWork(): Result {
+        // NOSLOP_HUB_COMPILE_TIME_V1: NoSlopApp cancels this job in a build without the HUB; one that still
+        // runs once before that does nothing.
+        if (!com.noslop.app.HubFeature.enabled) return Result.success()
         val repo = NoSlopApp.repository
-        val hubStatus = repo.getAppSetting("hub_deployment_status")
+        val hubStatus = repo.getAppSetting(com.noslop.app.HubFeature.STATUS_KEY)
         if (hubStatus.isNullOrBlank()) {
             Logger.debug(TAG, "Hub not deployed/linked. Skipping HubSyncWorker.")
             return Result.success()

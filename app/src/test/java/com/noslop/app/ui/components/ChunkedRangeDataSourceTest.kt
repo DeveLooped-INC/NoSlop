@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/components/ChunkedRangeDataSourceTest.kt
 package com.noslop.app.ui.components
 
 import android.net.Uri

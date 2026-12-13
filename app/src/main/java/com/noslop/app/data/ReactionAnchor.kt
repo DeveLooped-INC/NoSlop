@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/ReactionAnchor.kt
 package com.noslop.app.data
 
 import java.util.Collections

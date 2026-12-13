@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/tabs/CreatorStudioTab.kt
 package com.noslop.app.ui.tabs
 
 import androidx.compose.foundation.BorderStroke
@@ -50,7 +49,7 @@ fun CreatorStudioTab(
     var showBurnConfirmDialog by remember { mutableStateOf(false) }
     var burnableIdentity by remember { mutableStateOf<com.noslop.app.crypto.CryptoService.IdentityKeys?>(null) }
     val coroutineScope = rememberCoroutineScope()
-    // D10d: the creator identity shows the Studio fields, and the personal ones where those are blank.
+    // The creator identity shows the Studio fields, and the personal ones where those are blank.
     val creatorProfile by viewModel.creatorProfile.collectAsState()
     val userProfile by viewModel.userProfile.collectAsState()
     val localHandle by viewModel.localHandle.collectAsState()
@@ -60,12 +59,12 @@ fun CreatorStudioTab(
 
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    // D10d: backing up the creator identity: the passphrase first, then where to save the file.
+    // Backing up the creator identity: the passphrase first, then where to save the file.
     var showBackupPassphrase by remember { mutableStateOf(false) }
     var pendingBackupPassphrase by remember { mutableStateOf<String?>(null) }
     val isExporting by viewModel.isBackupExporting.collectAsState()
 
-    // D10e: importing a creator identity here replaces this node's own, after a warning.
+    // Importing a creator identity here replaces this node's own, after a warning.
     var showImportWarning by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var isImporting by remember { mutableStateOf(false) }
@@ -369,7 +368,7 @@ fun CreatorStudioTab(
                         "All current followers connected via your old Creator ID will permanently lose connectivity. Are you sure?".tr,
                         color = TextMuted
                     )
-                    // D10d: point to the backup before the identity is gone for good.
+                    // Point to the backup before the identity is gone for good.
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         "A burned creator identity cannot be brought back. Back it up first if you may want it again.".tr,
@@ -417,7 +416,7 @@ fun CreatorStudioTab(
 }
 
 /**
- * D04: the creator identity's profile as followers see it, with an edit button. D10d: a field left
+ * The creator identity's profile as followers see it, with an edit button. A field left
  * blank on the Studio page shows the personal one, and the card says which fields those are.
  */
 @Composable
@@ -505,7 +504,7 @@ private fun CreatorAvatar(avatarB64: String?, size: Int) {
 }
 
 /**
- * D04: edits the creator profile (picture, name, bio). Starts from the creator profile only, never
+ * Edits the creator profile (picture, name, bio). Starts from the creator profile only, never
  * from the personal one, so nothing personal is carried over by accident.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -722,8 +721,8 @@ private fun StudioItemCard(
 }
 
 /**
- * D10d: backs up the creator identity (keys, Studio profile, followers, posts and media) to a file.
- * D10e: and imports one, replacing this node's creator identity.
+ * Backs up the creator identity (keys, Studio profile, followers, posts and media) to a file.
+ * And imports one, replacing this node's creator identity.
  */
 @Composable
 private fun CreatorBackupCard(isExporting: Boolean, isImporting: Boolean, onBackup: () -> Unit, onImport: () -> Unit) {

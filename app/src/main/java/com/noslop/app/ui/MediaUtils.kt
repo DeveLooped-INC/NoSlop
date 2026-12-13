@@ -39,7 +39,7 @@ internal fun resolveMediaUrl(mediaUrl: String?, context: android.content.Context
 
 
 /**
- * P4-3: Shared image downscaling and compression routine preserving EXIF orientation.
+ * Shared image downscaling and compression routine preserving EXIF orientation.
  * Returns the compressed file, or the original file if compression failed or produced
  * a larger file.
  */

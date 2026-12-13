@@ -168,12 +168,12 @@ fun QRShareSheet(
                     textAlign = TextAlign.Center
                 )
 
-                // D10: our own safety fingerprint, for contacts to compare with what they see for us.
+                // Our own safety fingerprint, for contacts to compare with what they see for us.
                 val ownFingerprint = remember(localKeys) {
                     CryptoService.deriveSafetyFingerprint(localKeys.publicKeyB64, localKeys.encPublicKeyB64)
                 }
                 if (ownFingerprint != null) {
-                    // D10b: the check code people compare when they approve your request.
+                    // The check code people compare when they approve your request.
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Check code: {code}".tr.replace("{code}", ownFingerprint.take(9)),

@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/components/GifEditTextTest.kt
 package com.noslop.app.ui.components
 
 import android.app.Activity

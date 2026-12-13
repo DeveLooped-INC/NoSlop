@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/FeedRepository.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -56,7 +55,7 @@ internal fun matchesNegativeKeywords(text: String, negativeKeywords: List<String
 }
 
 /**
- * E5s: the PublicApiService category for a user search with this search-modal filter. "All" (any
+ * The PublicApiService category for a user search with this search-modal filter. "All" (any
  * other filter) is its own category; it used to share the background interest searches' one.
  */
 internal fun userSearchCategory(filterMode: String?): String = when (filterMode) {
@@ -102,7 +101,6 @@ class FeedRepository(
     // --- Observable feed state ---
     val allSources: Flow<List<FeedSource>> = feedDao.getAllSources()
     val allFeedItems: Flow<List<FeedItem>> = feedDao.getAllItems()
-    val savedFeedItems: Flow<List<FeedItem>> = feedDao.getSavedItems()
     
     private val _feedBuildStatus = MutableStateFlow("")
     val feedBuildStatus: StateFlow<String> = _feedBuildStatus.asStateFlow()
@@ -112,16 +110,8 @@ class FeedRepository(
         feedDao.insertSource(source)
     }
 
-    suspend fun insertFeedItem(item: FeedItem) = withContext(Dispatchers.IO) {
-        feedDao.insertItems(listOf(item))
-    }
-
     suspend fun updateSource(source: FeedSource) = withContext(Dispatchers.IO) {
         feedDao.updateSource(source)
-    }
-
-    suspend fun removeSource(source: FeedSource) = withContext(Dispatchers.IO) {
-        feedDao.deleteSource(source)
     }
 
     suspend fun updateReadState(itemId: String, isRead: Boolean) = withContext(Dispatchers.IO) {
@@ -130,15 +120,6 @@ class FeedRepository(
 
     suspend fun updateSavedState(itemId: String, isSaved: Boolean) = withContext(Dispatchers.IO) {
         feedDao.updateSavedState(itemId, isSaved)
-    }
-
-    /**
-     * Clears feed items and dynamically generated API sources to prepare for a fresh fetch
-     * when preferences change.
-     */
-    suspend fun clearFeedData() = withContext(Dispatchers.IO) {
-        feedDao.clearUnsavedItems()
-        Logger.info(TAG, "Cleared previous feed items and sources")
     }
 
     /**
@@ -236,9 +217,6 @@ class FeedRepository(
 
         // Also re-mark onboarding as complete in Room (it survived in ESP but Room was wiped)
         appSettingDao.insertSetting(AppSetting("onboarding_complete", "true"))
-
-        // Restore aggregator enabled setting
-        appSettingDao.insertSetting(AppSetting("aggregator_enabled", "true"))
 
         Logger.info(TAG, "Recovery complete: re-seeded ${com.noslop.app.feeds.SourceLibrary.sources.size} sources and ${allCategories.size} categories")
         true
@@ -446,7 +424,7 @@ class FeedRepository(
                 _feedBuildStatus.value = ""
             }
 
-            // --- Phase 2 & 3: Background Sync (R08: owned by activeSyncDeferred) ---
+            // --- Phase 2 & 3: Background Sync (owned by activeSyncDeferred) ---
             for (source in rssSources) {
                 while (com.noslop.app.ui.PreloadManager.isVideoActive || com.noslop.app.ui.PreloadManager.currentlyPlayingUrl != null) {
                     kotlinx.coroutines.delay(2000L)
@@ -727,7 +705,7 @@ class FeedRepository(
     }
 
     /**
-     * E5s: a search from the search modal, one page at a time. [cursor] belongs to this search: the
+     * A search from the search modal, one page at a time. [cursor] belongs to this search: the
      * [firstPage] call asks every source (and the local library) for its first page, each later call
      * only the sources that page (YouTube, Reddit) for their next one. Newest first, every
      * date. What it finds depends on [query] and the modal's [filterMode] only: never on the user's
@@ -777,7 +755,7 @@ class FeedRepository(
         return@withContext emptyList()
     }
 
-    /** E5s: whether [cursor]'s sources can still return more for this search-modal filter. */
+    /** Whether [cursor]'s sources can still return more for this search-modal filter. */
     fun searchHasMorePages(filterMode: String?, cursor: com.noslop.app.feeds.PublicApiService.SearchCursor): Boolean =
         cursor.hasMore(userSearchCategory(filterMode))
 

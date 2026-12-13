@@ -15,7 +15,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * Round E2b: the stored lists PreferencesRepository reads back. In release builds these reads used a Gson
+ * The stored lists PreferencesRepository reads back. In release builds these reads used a Gson
  * TypeToken whose type argument R8 stripped, so every read failed: saved categories, genres and keywords
  * were never applied and no node was ever banned. They now parse through array classes.
  * (CodeHygieneArchitectureTest keeps TypeToken out of app code; this checks the values round trip.)

@@ -7,7 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /**
- * C25: Standard structured application coroutine scopes with shared unhandled exception logging.
+ * Standard structured application coroutine scopes with shared unhandled exception logging.
  */
 object AppScopes {
     val exceptionHandler = CoroutineExceptionHandler { _, throwable ->

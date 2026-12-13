@@ -1,8 +1,7 @@
-// FILE: app/src/main/java/com/noslop/app/ui/SearchPaging.kt
 package com.noslop.app.ui
 
 /**
- * Search round (E5s): the rules for paging a user search and for keeping what the user voted down
+ * The rules for paging a user search and for keeping what the user voted down
  * out of the lists. Kept apart from NoSlopViewModel so they can be tested on their own.
  *
  * A search shows its results page by page, in the order the pages were fetched, and newest first

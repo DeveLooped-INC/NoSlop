@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/EnvelopeAuthTest.kt
 package com.noslop.app.mesh
 
 import com.google.gson.JsonArray
@@ -18,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * C09 (review round 2, D12; round E2): the envelope signature. What is covered, what survives the
+ * The envelope signature. What is covered, what survives the
  * wire, what a relay may change, and the replay guard. Robolectric: CryptoService needs android Base64.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -71,7 +70,7 @@ class EnvelopeAuthTest {
         assertEquals("hops may change (relays decrement it)", EnvelopeAuth.Verdict.VALID, EnvelopeAuth.verify(signed.copy(hops = 2)))
         val tampered = listOf(
             signed.copy(id = "pkt-2"),
-            signed.copy(type = "READ_RECEIPT"),
+            signed.copy(type = "DM_ACK"), // any type other than the base packet's TYPING
             signed.copy(senderId = mallory.publicKeyB64),
             signed.copy(targetUserId = "someone-else"),
             signed.copy(targetUserId = null),

@@ -48,7 +48,7 @@ class SettingsRepositoryTest {
 
     @Test
     fun notificationSettings_roundTrip_andFlowStaysInSync() = runBlocking {
-        val custom = NotificationSettings(dms = false, mentions = false)
+        val custom = NotificationSettings(dms = false, comments = false)
         repo.updateNotificationSettings(custom)
         assertEquals(custom, repo.notificationSettingsFlow.value)
         assertEquals(custom, repo.getNotificationSettings())

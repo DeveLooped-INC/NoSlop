@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/feeds/api/ApiKeyTester.kt
 package com.noslop.app.feeds.api
 
 import com.noslop.app.debug.Logger

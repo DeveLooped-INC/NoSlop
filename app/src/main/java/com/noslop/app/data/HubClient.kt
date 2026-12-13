@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/HubClient.kt
 package com.noslop.app.data
 
 import com.google.gson.JsonArray
@@ -104,7 +103,7 @@ object HubClient {
     private data class Route(val baseUrl: String, val client: OkHttpClient)
 
     private suspend fun routes(repo: NoSlopRepository, longTransfer: Boolean): List<Route> {
-        val hubStatus = repo.getAppSetting("hub_deployment_status") ?: return emptyList()
+        val hubStatus = repo.getAppSetting(com.noslop.app.HubFeature.STATUS_KEY) ?: return emptyList()
         val out = mutableListOf<Route>()
         val isLegacy = hubStatus == "Active (Legacy Connection)"
         val lanIp = if (isLegacy) null else hubStatus.substringAfter("Active at ").trim()
@@ -152,6 +151,7 @@ object HubClient {
         longTransfer: Boolean,
         handle: (Response) -> T
     ): T? = withContext(Dispatchers.IO) {
+        if (!com.noslop.app.HubFeature.enabled) return@withContext null // NOSLOP_HUB_COMPILE_TIME_V1
         val keys = repo.getLocalIdentity() ?: return@withContext null
         for (route in routes(repo, longTransfer)) {
             val isOnion = route.baseUrl.endsWith(".onion:8080")
@@ -192,6 +192,7 @@ object HubClient {
      * The first route that answers at all gives the reply; null when none did.
      */
     suspend fun postUnsigned(repo: NoSlopRepository, path: String, body: ByteArray, scannedHost: String? = null): Reply? = withContext(Dispatchers.IO) {
+        if (!com.noslop.app.HubFeature.enabled) return@withContext null // NOSLOP_HUB_COMPILE_TIME_V1
         val base = routes(repo, longTransfer = false)
         val scanned = scannedHost?.trim()?.lowercase()?.takeIf { it.isNotBlank() }?.let { scannedRoute(it) }
             ?.takeIf { s -> base.none { it.baseUrl == s.baseUrl } }
@@ -269,7 +270,5 @@ object HubClient {
     }
 
     fun JsonObject.str(key: String): String? = get(key)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString
-    fun JsonObject.bool(key: String): Boolean = get(key)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asBoolean ?: false
     fun JsonObject.obj(key: String): JsonObject? = get(key)?.takeIf { it.isJsonObject }?.asJsonObject
-    fun JsonElement.objOrNull(): JsonObject? = takeIf { it.isJsonObject }?.asJsonObject
 }

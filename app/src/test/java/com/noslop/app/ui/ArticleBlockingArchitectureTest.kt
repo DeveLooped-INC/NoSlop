@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/ArticleBlockingArchitectureTest.kt
 package com.noslop.app.ui
 
 import org.junit.Assert.assertEquals
@@ -42,9 +41,9 @@ class ArticleBlockingArchitectureTest {
     @Test
     fun theViewStillOnlyExistsWithTorRoutingOff() {
         val body = dialogBody()
-        val gate = body.indexOf("if (isTorActive) {\n                    // C04")
+        val gate = body.indexOf("if (isTorActive) {\n                    // Block WebView under Tor")
         val view = body.indexOf("AndroidView(")
-        assertTrue("the C04 gate comes before the view", gate in 0 until view)
+        assertTrue("the Tor gate comes before the view", gate in 0 until view)
     }
 
     @Test

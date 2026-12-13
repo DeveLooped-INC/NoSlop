@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/HandshakeReplyPathTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -25,7 +24,7 @@ import java.util.UUID
 import kotlin.concurrent.thread
 
 /**
- * Round A2: handshake answers travel back on the requester's own connection.
+ * Handshake answers travel back on the requester's own connection.
  *
  * Alice's side is the real stack: a [MeshTransport] listener on a loopback port feeding the real
  * [NoSlopRepository] -> MeshPacketHandler -> GossipService -> HandshakePacketHandler path, over an
@@ -106,7 +105,7 @@ class HandshakeReplyPathTest {
             targetUserId = target,
             version = 2
         )
-        // C09 (E2): every packet on the wire carries an envelope signature by its sender.
+        // Every packet on the wire carries an envelope signature by its sender.
         return EnvelopeAuth.sign(
             NetworkPacket(
                 id = UUID.randomUUID().toString(),
@@ -301,7 +300,7 @@ class HandshakeReplyPathTest {
         ))
 
         answeringNode({ req ->
-            // C09 (E2): the probe went out signed by Alice (an unsigned one makes this throw, so no answer).
+            // The probe went out signed by Alice (an unsigned one makes this throw, so no answer).
             check(EnvelopeAuth.verify(req) == EnvelopeAuth.Verdict.VALID) { "probe envelope: ${EnvelopeAuth.verify(req)}" }
             handshakePacket(bob, alice.publicKeyB64, req.getConnectionRequestPayload()!!.requestNonce!!, isConnectionRequest = false)
         }) { port ->
@@ -334,12 +333,12 @@ class HandshakeReplyPathTest {
         assertNull(peer(mallory.publicKeyB64))
     }
 
-    // ---------------------------------------------------------------- C09 envelope (round E2)
+    // ---------------------------------------------------------------- envelope signature
 
     @Test
     fun unsignedOrForgedEnvelopes_neverReachAHandler() = runBlocking<Unit> {
         val signed = request(bob, "bob-nonce-e2")
-        // No envelope at all (a build before E2).
+        // No envelope at all (a build from before envelope signatures).
         assertTrue(sendOverSocket(signed.copy(envV = null, envTs = null, envSig = null), 1_500).isEmpty())
         // Envelope made by Mallory while the packet names Bob as the sender.
         val byMallory = EnvelopeAuth.sign(signed.copy(senderId = mallory.publicKeyB64), mallory)

@@ -95,6 +95,10 @@ Largely, yes. It is written with heavy help from several leading LLMs. I can't a
 
 Releases are tested to the best of my ability, which is why they are marked **alpha**. NoSlop stays alpha until it gets enough contributions from qualified developers.
 
+## How do I move NoSlop to a new phone?
+
+With NoSlop's own backup: export it on the old phone (Settings → Data & Backup → Export Profile), then restore it on the new phone with your 12-word Word Cloud. Android's phone-to-phone transfer and cloud backup deliberately copy nothing of NoSlop's: your data is encrypted with keys that never leave the old phone's secure hardware, and a copy outside the app would only be a copy nobody can open. Step by step: [SUPPORT.md](SUPPORT.md#moving-to-a-new-phone).
+
 ## How can I help?
 
 Read [CONTRIBUTING.md](../CONTRIBUTING.md). The most valuable help is review of the cryptography, the protocol and the Android code, followed by testing on more phones and translations.

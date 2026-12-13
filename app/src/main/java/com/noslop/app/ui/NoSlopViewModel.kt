@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/NoSlopViewModel.kt
 package com.noslop.app.ui
 
 import com.noslop.app.util.tr
@@ -23,31 +22,15 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlinx.coroutines.withContext
 
-fun isAudioFeedItem(item: FeedItem): Boolean {
-    val type = item.mediaType?.lowercase() ?: ""
-    val url = (item.mediaUrl ?: item.url ?: "").lowercase()
-    return type.contains("audio") || url.endsWith(".mp3") || url.endsWith(".m4a") ||
-        url.endsWith(".ogg") || url.endsWith(".wav") || url.endsWith(".aac") ||
-        url.endsWith(".flac") || url.contains("/audio/") || url.contains("podbean")
-}
+// NOSLOP_ONE_MEDIA_KIND_V1: the feed builder and the feed's type filter both ask MediaKind, so an item
+// the builder fetched as a video is the item the Videos filter shows.
+fun isAudioFeedItem(item: FeedItem): Boolean = com.noslop.app.feeds.MediaKind.of(item) == com.noslop.app.feeds.MediaKind.AUDIO
 
-fun isVideoFeedItem(item: FeedItem): Boolean {
-    val type = item.mediaType?.lowercase() ?: ""
-    val url = (item.mediaUrl ?: item.url ?: "").lowercase()
-    return type.contains("video") || url.contains("youtube") || url.contains("youtu.be") ||
-        url.contains("vimeo") || url.endsWith(".mp4") || url.endsWith(".webm") ||
-        url.endsWith(".m3u8") || url.endsWith(".mpd")
-}
+fun isVideoFeedItem(item: FeedItem): Boolean = com.noslop.app.feeds.MediaKind.of(item) == com.noslop.app.feeds.MediaKind.VIDEO
 
-fun isImageFeedItem(item: FeedItem): Boolean {
-    val type = item.mediaType?.lowercase() ?: ""
-    val mediaUrl = (item.mediaUrl ?: "").lowercase()
-    return type.contains("image") || (mediaUrl.isNotBlank() && (mediaUrl.endsWith(".jpg") || mediaUrl.endsWith(".jpeg") || mediaUrl.endsWith(".png") || mediaUrl.endsWith(".webp") || mediaUrl.endsWith(".gif")) && item.url.isNullOrBlank())
-}
+fun isImageFeedItem(item: FeedItem): Boolean = com.noslop.app.feeds.MediaKind.of(item) == com.noslop.app.feeds.MediaKind.IMAGE
 
-fun isArticleFeedItem(item: FeedItem): Boolean {
-    return !isVideoFeedItem(item) && !isAudioFeedItem(item) && !isImageFeedItem(item)
-}
+fun isArticleFeedItem(item: FeedItem): Boolean = com.noslop.app.feeds.MediaKind.of(item) == com.noslop.app.feeds.MediaKind.ARTICLE
 
 sealed class UnifiedItem(val timestamp: Long, val isMesh: Boolean) {
     abstract val id: String
@@ -76,7 +59,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
     init {
         Logger.initialize(application)
         logFilePath = Logger.getLogFilePath()
-        // D10b: one-time tag migration and held-key apply (a no-op once done; retried if it fails).
+        // One-time tag migration and held-key apply (a no-op once done; retried if it fails).
         viewModelScope.launch {
             try {
                 repository.migrateIdentityTagsV2()
@@ -254,7 +237,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun cachedFeedKey(item: FeedItem): String =
         feedKeyCache.getOrPut(item.id) { com.noslop.app.data.getCanonicalItemKey(UnifiedItem.Feed(item)) }
-    // E5s: paging of the active search (fetchNextSearchPage). The cursor belongs to one search, the
+    // Paging of the active search (fetchNextSearchPage). The cursor belongs to one search, the
     // query and the search-modal filter in searchCursorKey. searchResultPage records the page each
     // result arrived on: the list shows earlier pages first, each newest first. searchExhaustedCount
     // now counts pages in a row that added nothing new (SearchPaging.MAX_EMPTY_PAGES ends the paging).
@@ -264,7 +247,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
     private var searchListWaiting = false
     private var searchPagesFetched = 0
     private val searchResultPage: MutableMap<String, Int> = java.util.concurrent.ConcurrentHashMap()
-    // E5s: hidden from every list but the user's own records (loadMoreFeedItems).
+    // Hidden from every list but the user's own records (loadMoreFeedItems).
     @Volatile
     private var cachedDownvotedKeys: Set<String> = emptySet()
     @Volatile
@@ -275,7 +258,6 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
 
     // Session stats for Break / Exit Reminders
     private var sessionSlideCount = 0
-    private var sessionStartTimeMs = System.currentTimeMillis()
     private var lastBreakReminderSlide = 0
     private var lastBreakReminderTimeMs = System.currentTimeMillis()
 
@@ -378,10 +360,8 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                     cachedDefaultFeed.take(100)
                 }
                 val ids = itemsToSave.map { it.id }.joinToString(",")
-                val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
                 repository.putAppSetting("saved_feed_list", ids)
                 repository.putAppSetting("saved_feed_active_id", itemId)
-                repository.putAppSetting("saved_feed_date", todayStr)
             }
         }
     }
@@ -420,31 +400,16 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val savedItems: StateFlow<List<FeedItem>> = repository.savedFeedItems
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     val peers: StateFlow<List<Peer>> = repository.allPeers
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val discoverablePeers: StateFlow<List<Peer>> = repository.discoverablePeers
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val temporaryPeers: StateFlow<List<Peer>> = repository.temporaryPeers
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val followedPeers: StateFlow<List<Peer>> = repository.followedPeers
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     val groupChats: StateFlow<List<GroupChat>> = repository.groupChats
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val peerTypingStates: StateFlow<Map<String, Boolean>> = repository.peerTypingStates
-
-    fun toggleFollowPeer(peerPub: String, follow: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.toggleFollowPeer(peerPub, follow)
-        }
-    }
 
     fun createGroupChat(
         title: String,
@@ -543,7 +508,6 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
 
     fun getCommentsForPost(postId: String): Flow<List<MeshComment>> = repository.getCommentsForPost(postId)
     fun getReactionsForPost(postId: String): Flow<List<MeshReaction>> = repository.getReactionsForPost(postId)
-    fun getReactionSummaryForPost(postId: String): Flow<List<ReactionDao.ReactionCount>> = repository.getReactionSummaryForPost(postId)
     fun getReactionsForMessage(messageId: String): Flow<List<com.noslop.app.data.ChatReaction>> = repository.getReactionsForMessage(messageId)
     fun getReactionsForComment(commentId: String): Flow<List<com.noslop.app.data.CommentReaction>> = repository.getReactionsForComment(commentId)
     fun getVotesForPost(postId: String): Flow<List<MeshVote>> = repository.getVotesForPost(postId)
@@ -559,11 +523,11 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
     private val _userProfile = MutableStateFlow(com.noslop.app.data.UserProfile())
     val userProfile: StateFlow<com.noslop.app.data.UserProfile> = _userProfile.asStateFlow()
 
-    /** D04: the creator identity's own profile (handle, bio, avatar), edited in Creator Studio. */
+    /** The creator identity's own profile (handle, bio, avatar), edited in Creator Studio. */
     private val _creatorProfile = MutableStateFlow(com.noslop.app.data.UserProfile())
     val creatorProfile: StateFlow<com.noslop.app.data.UserProfile> = _creatorProfile.asStateFlow()
 
-    /** D04: saves the creator profile, tells creator contacts and refreshes the discoverable announcement. */
+    /** Saves the creator profile, tells creator contacts and refreshes the discoverable announcement. */
     fun updateCreatorProfile(profile: com.noslop.app.data.UserProfile) {
         viewModelScope.launch {
             val clean = profile.copy(displayName = profile.displayName.trim(), bio = profile.bio.trim())
@@ -707,7 +671,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
             viewModelScope.launch(Dispatchers.IO) {
                 var lastPeerSync = 0L
                 while (true) {
-                    if (repository.isOnboardingComplete() && !repository.getAppSetting("hub_deployment_status").isNullOrBlank()) {
+                    if (repository.isOnboardingComplete() && !repository.getAppSetting(com.noslop.app.HubFeature.STATUS_KEY).isNullOrBlank()) {
                         if (System.currentTimeMillis() - lastPeerSync > 60_000) {
                             repository.syncPeersWithHub()
                             repository.syncPostsWithHub()
@@ -719,6 +683,11 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                     kotlinx.coroutines.delay(5000)
                 }
             }
+        }
+
+        viewModelScope.launch {
+            // NOSLOP_SAVED_ORDER_V1: restore when each saved item was saved, so the Saved list keeps its order.
+            repository.loadSavedTimestamps().forEach { (id, at) -> savedTimestampsMap.putIfAbsent(id, at) }
         }
 
         viewModelScope.launch {
@@ -792,10 +761,10 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { _isEncryptionActive.value = repository.isEncryptionActive() }
         viewModelScope.launch { 
             _isDiscoverableEnabled.value = repository.getAppSetting("is_discoverable_enabled") == "true"
-            _isCreatorEnabled.value = repository.getAppSetting("is_creator_enabled") == "true"
+            _isCreatorEnabled.value = repository.getAppSetting(com.noslop.app.data.CREATOR_MODE_KEY) == "true"
             _creatorFundMeLink.value = repository.getAppSetting("creator_fundme_link") ?: ""
             
-            val hubStatus = repository.getAppSetting("hub_deployment_status")
+            val hubStatus = repository.getAppSetting(com.noslop.app.HubFeature.STATUS_KEY)
             _hubDeploymentStatus.value = hubStatus
             com.noslop.app.tor.TorService.skipHiddenServiceRegistration = !hubStatus.isNullOrBlank()
             com.noslop.app.tor.TorService.skipCreatorHiddenServiceRegistration = repository.hubHostsCreator()
@@ -808,7 +777,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                     if (oldPeer != null && oldPeer.handle == "Admin AI") {
                         repository.peerDao.deletePeer(oldPeer)
                     }
-                    // D01 (explicit decision): the Hub's Admin AI is the user's own node -> ACCEPTED.
+                    // The Hub's Admin AI is the user's own node -> ACCEPTED.
                     val adminPeer = com.noslop.app.data.Peer(
                         publicKeyB64 = "admin_${identity.publicKeyB64}",
                         handle = "Admin AI",
@@ -947,7 +916,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                 isSearchModeActive = true
                 searchExhaustedCount = 0
                 activeSearchQuery = query
-                // E5s: a new search pages on its own. A page of the previous search still on its way is
+                // A new search pages on its own. A page of the previous search still on its way is
                 // dropped when it lands (it belongs to another cursor).
                 val cursor = com.noslop.app.feeds.PublicApiService.SearchCursor()
                 searchCursor = cursor
@@ -962,7 +931,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                 
                 val isLocalOnly = filterMode in listOf("History", "Liked", "Saved", "My Content", "Mesh")
                 if (!isLocalOnly) {
-                    // E5s: the first page of a paged search, newest first and with no date limit.
+                    // The first page of a paged search, newest first and with no date limit.
                     searchFetchInFlight = cursor
                     val searchResultList = try {
                         repository.searchCustomFeedPage(query, filterMode, cursor, firstPage = true)
@@ -1066,14 +1035,6 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
      * [isPriority] items (creator-filter matches) lead the rotation rather than
      * bypassing it — you still see more of them, just not several in a row.
      */
-    /**
-     * NOSLOP_FEED_RECENCY_V1 — Live Feed recency bounds.
-     *
-     * MAX_FEED_AGE_MS is deliberately generous (~13 months): the goal is to
-     * stop years-old videos resurfacing, not to make the feed strictly
-     * news-like. Raise it if the feed starts running dry.
-     */
-    private val MAX_FEED_AGE_MS = 60L * 24 * 60 * 60 * 1000L
     private val UNKNOWN_DATE_ASSUMED_AGE_MS = 20L * 24 * 60 * 60 * 1000L
 
     /**
@@ -1148,7 +1109,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                 activeSearchQuery = ""
                 isSearchModeActive = false
                 currentFilterMode = "Live Feed"
-                // E5s: the search's paging ends with it.
+                // The search's paging ends with it.
                 searchCursor = null
                 searchCursorKey = null
                 if (searchListWaiting) {
@@ -1651,12 +1612,12 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // E5s: posts from banned nodes stay hidden in every list, search included. Banning removed them
+        // Posts from banned nodes stay hidden in every list, search included. Banning removed them
         // from the list on screen only, and they came back with a later batch.
         if (cachedBannedNodeKeys.isNotEmpty()) {
             unseenMeshes = unseenMeshes.filter { it.authorPublicKeyB64 !in cachedBannedNodeKeys }
         }
-        // E5s: what the user voted down (downvote, slop, vomit, clown, NoSlop) stays hidden in every list
+        // What the user voted down (downvote, slop, vomit, clown, NoSlop) stays hidden in every list
         // except their own records: History, Liked, Saved, My Content. Search lists show seen and swiped
         // items, and a downvote only recorded a swipe, so downvoted items came back in search.
         if (cachedDownvotedKeys.isNotEmpty() && actualFilter !in SearchPaging.KEEPS_DOWNVOTED) {
@@ -1720,7 +1681,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         if (unseenFeeds.isEmpty() && unseenMeshes.isEmpty()) {
-            // E5s: a search that has shown everything it found fetches the next page of the same search
+            // A search that has shown everything it found fetches the next page of the same search
             // (same terms, same filter, newest first). It used to search again with a random extra word
             // ("review", "vlog", ...), which drifted away from what the user asked for.
             return if (isSearchActive) {
@@ -1803,7 +1764,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                 val unconsumedSaved = matchedSaved.filter { com.noslop.app.data.getCanonicalItemKey(UnifiedItem.Feed(it)) !in currentLoadedKeys }
                 batch.addAll(unconsumedSaved.take(specificNeeded).map { UnifiedItem.Feed(it) })
             } else if (isSearchActive) {
-                // E5s: in the order the pages arrived, newest first within a page; matches found on the
+                // In the order the pages arrived, newest first within a page; matches found on the
                 // device count as the first page. Videos no longer go first: a search lists what matches,
                 // in date order, whatever its type.
                 val allMatches = specificFeeds.map { UnifiedItem.Feed(it) } + specificMeshes.map { UnifiedItem.Mesh(it) }
@@ -1843,18 +1804,12 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
         val needed = if (isInitialLoad) 5 else 10
         val mixSettings = feedMixSettingsFlow.value
 
-        val userInterests = _selectedInterests.value
-        val prioritySourceIds = sources.value.filter { 
-            it.category in userInterests || it.id.startsWith("custom_") 
-        }.map { it.id }.toSet()
-        val isPrioritySource = { item: FeedItem -> item.sourceId in prioritySourceIds }
-
         // --- NOSLOP_FEED_RECENCY_V1 ---
         // publishedAt == 0L now means "the source gave us no date" rather than
         // "published this instant" (see YouTubeInternalClient). Two things
         // follow:
         //
-        //  - Drop dated items older than MAX_FEED_AGE_MS from the Live Feed.
+        //  - Drop dated items older than FRESHNESS_MAX_AGE_MS from the Live Feed.
         //    Undated items are exempt: we cannot judge them, and discarding
         //    everything we are unsure about throws away too much.
         //  - Rank undated items as though they were UNKNOWN_DATE_ASSUMED_AGE_MS
@@ -2234,10 +2189,6 @@ fun toggleAggregator() {
     private val _backupPromptReason = MutableStateFlow<BackupPromptReason?>(null)
     val backupPromptReason: StateFlow<BackupPromptReason?> = _backupPromptReason.asStateFlow()
 
-    fun triggerBackupPrompt(reason: BackupPromptReason) {
-        _backupPromptReason.value = reason
-    }
-
     fun dismissBackupPrompt() {
         _backupPromptReason.value = null
         // NOSLOP_BACKUP_PROMPT_AFTER_UPDATE_V1: the user was asked on this version (and backed up, or chose
@@ -2266,14 +2217,14 @@ fun toggleAggregator() {
     }
 
     /**
-     * R5b: compares the Word Cloud typed for an export with the one stored on this device, in canonical
+     * Compares the Word Cloud typed for an export with the one stored on this device, in canonical
      * form (case and spacing ignored). A mismatch is logged as counts only, never the words.
      */
     suspend fun checkWordCloud(typed: String): com.noslop.app.data.WordCloudCheck {
         val stored = getActiveMnemonic()
         val result = com.noslop.app.data.WordCloudCheck.compare(typed, stored)
         if (result is com.noslop.app.data.WordCloudCheck.Differs) {
-            // R5c: which phrase (if either) this account's keys were derived from. Version-2 identities
+            // Which phrase (if either) this account's keys were derived from. Version-2 identities
             // are derived from their Word Cloud; version 1 identities have random keys, so neither phrase
             // derives them and the stored phrase is only a backup password. Booleans only, never words.
             val diag = try {
@@ -2472,7 +2423,7 @@ fun toggleAggregator() {
         uri: android.net.Uri,
         allowLegacyUnauthenticated: Boolean = false,
         onLegacyDetected: (() -> Unit)? = null,
-        /** R5: why a restore failed, in plain words (shown instead of a generic "check your mnemonic"). */
+        /** Why a restore failed, in plain words (shown instead of a generic "check your mnemonic"). */
         onFailed: ((String) -> Unit)? = null,
         onResult: (Boolean) -> Unit = {}
     ) {
@@ -2480,7 +2431,7 @@ fun toggleAggregator() {
             try {
                 val inputStream = context.contentResolver.openInputStream(uri)
                 if (inputStream != null) {
-                    // D09: a typed outcome. A restore that needs identity recovery *was* applied: it restarts
+                    // A typed outcome. A restore that needs identity recovery *was* applied: it restarts
                     // like a success (the onboarding screen then shows the recovery banner) instead of being
                     // reported as "Import failed" with the device's data already replaced.
                     val result = inputStream.use {
@@ -2495,7 +2446,7 @@ fun toggleAggregator() {
                             } else {
                                 Logger.warn("VM", "Backup restored; identity recovery is required after the restart")
                             }
-                            // R5: stop Tor cleanly before the process is killed, so its state (guards,
+                            // Stop Tor cleanly before the process is killed, so its state (guards,
                             // directory info) is saved; after an abrupt kill the restarted daemon sat at
                             // "Connecting to a relay" for two minutes.
                             try {
@@ -2562,7 +2513,6 @@ fun toggleAggregator() {
                 savedFeedItemId = null
                 repository.putAppSetting("saved_feed_list", "")
                 repository.putAppSetting("saved_feed_active_id", "")
-                repository.putAppSetting("saved_feed_date", "")
                 refreshExclusionCaches()
                 _unifiedFeed.value = emptyList()
                 cachedDefaultFeed = emptyList()
@@ -2696,17 +2646,17 @@ fun toggleAggregator() {
         } catch (e: Exception) {
             com.noslop.app.debug.Logger.warn("VIEWMODEL", "Could not refresh reacted items; keeping the previous list: ${e.message}")
         }
-        refreshSearchExclusions()  // E5s
+        refreshSearchExclusions()
     }
 
     fun updateActiveSearchQuery(query: String) {
         activeSearchQuery = query
     }
 
-    /** E5s: one search's paging belongs to its query and its search-modal filter. */
+    /** One search's paging belongs to its query and its search-modal filter. */
     private fun searchKey(query: String, filter: String) = "$filter\n${query.trim()}"
 
-    /** E5s: records the page [ids] arrived on, for the search order (an id keeps its first page). */
+    /** Records the page [ids] arrived on, for the search order (an id keeps its first page). */
     private fun rememberSearchPage(ids: List<String>, page: Int) {
         for (id in ids) {
             if (id !in searchResultPage) searchResultPage[id] = page
@@ -2714,7 +2664,7 @@ fun toggleAggregator() {
     }
 
     /**
-     * E5s: fetches the next page of the active search in the background and adds what it finds to the
+     * Fetches the next page of the active search in the background and adds what it finds to the
      * search results. [listIsWaiting]: the list has nothing left to show, so the spinner shows and the
      * list is refilled when the page lands; otherwise this is a prefetch while the user is still
      * swiping, and its results join the pool the next batch draws from.
@@ -2866,7 +2816,7 @@ fun toggleAggregator() {
         }
     }
 
-    /** E5s: reloads what the lists hide on top of the swipe and view records (loadMoreFeedItems). */
+    /** Reloads what the lists hide on top of the swipe and view records (loadMoreFeedItems). */
     private suspend fun refreshSearchExclusions() {
         try {
             cachedDownvotedKeys = SearchPaging.parseDownvotes(repository.getAppSetting(SearchPaging.DOWNVOTED_SETTING))
@@ -2879,7 +2829,7 @@ fun toggleAggregator() {
     }
 
     /**
-     * E5s: remembers that the user voted down the item with these [keys] (its id, normalized id and
+     * Remembers that the user voted down the item with these [keys] (its id, normalized id and
      * canonical key), so it stays out of every list but their own records. Kept in app settings, one
      * key per line, the newest SearchPaging.MAX_DOWNVOTED_KEYS of them.
      */
@@ -2900,14 +2850,14 @@ fun toggleAggregator() {
         }
     }
 
-    /** E5s: the keys a downvoted clearnet item is remembered by. */
+    /** The keys a downvoted clearnet item is remembered by. */
     private fun downvoteKeys(item: FeedItem): List<String> = listOf(
         item.id,
         normalizeFeedItemId(item.id, item.url ?: ""),
         com.noslop.app.data.getCanonicalItemKey(UnifiedItem.Feed(item))
     )
 
-    /** E5s: the keys a downvoted mesh post is remembered by. */
+    /** The keys a downvoted mesh post is remembered by. */
     private fun downvoteKeys(postId: String): List<String> = listOfNotNull(
         postId,
         allMeshes.find { it.id == postId }?.let { com.noslop.app.data.getCanonicalItemKey(UnifiedItem.Mesh(it)) }
@@ -2978,7 +2928,7 @@ fun toggleAggregator() {
     }
 
     /**
-     * D10d: writes the creator identity file (CreatorIdentityArchive) to [uri]. [onResult] gets the
+     * Writes the creator identity file (CreatorIdentityArchive) to [uri]. [onResult] gets the
      * summary, or null and the reason it failed.
      */
     fun exportCreatorIdentityToUri(
@@ -3004,7 +2954,7 @@ fun toggleAggregator() {
     }
 
     /**
-     * D10d: restores a creator identity file from [uri] and makes this device the creator: registers
+     * Restores a creator identity file from [uri] and makes this device the creator: registers
      * the creator onion with Tor and announces it when discoverable. [onResult] gets the outcome;
      * [com.noslop.app.data.CreatorRestoreResult.ConfirmReplace] means nothing changed yet.
      */
@@ -3128,7 +3078,7 @@ fun toggleAggregator() {
             if (isSaved) {
                 repository.putAppSetting("saved_at_$id", now.toString())
             } else {
-                repository.putAppSetting("saved_at_$id", "")
+                repository.removeAppSetting("saved_at_$id") // NOSLOP_SAVED_ORDER_V1: was left behind as ""
             }
         }
     }
@@ -3178,7 +3128,7 @@ fun toggleAggregator() {
                     else -> {}
                 }
                 kotlinx.coroutines.withTimeoutOrNull(120_000L) {
-                    if (!repository.getAppSetting("hub_deployment_status").isNullOrBlank()) {
+                    if (!repository.getAppSetting(com.noslop.app.HubFeature.STATUS_KEY).isNullOrBlank()) {
                         com.noslop.app.data.HubClient.clearOnionBackoff()
                         repository.pullMeshPacketsFromHub()
                         repository.syncDmsWithHub()
@@ -3285,7 +3235,7 @@ fun toggleAggregator() {
         viewModelScope.launch {
             val sent = repository.sendDirectMessage(recipientPubB64, messageText, mediaMetadata, replyToMessageId)
             if (!sent) {
-                // D11 (E1): nothing was stored or sent (no encryption key, or no identity for this contact).
+                // Nothing was stored or sent (no encryption key, or no identity for this contact).
                 android.widget.Toast.makeText(
                     getApplication<android.app.Application>(),
                     com.noslop.app.util.LanguageManager.translate("Message not sent: this contact's encryption key is missing. Ask them to reconnect."),
@@ -3312,12 +3262,12 @@ fun toggleAggregator() {
         newContent: String,
         mediaMetadata: com.noslop.app.mesh.MediaMetadata? = null,
         privacy: String = "public",
-        /** D10c: the edit moves the post to our other identity (see [identityMoveFor]). */
+        /** The edit moves the post to our other identity (see [identityMoveFor]). */
         moveIdentity: Boolean = false
     ) {
         viewModelScope.launch {
             if (moveIdentity) {
-                // D10c: the post is published again by the other identity and the old copy deleted, so
+                // The post is published again by the other identity and the old copy deleted, so
                 // the feed swaps the old item for the new post.
                 val moved = repository.moveMeshPostToOtherIdentity(postId, newContent, mediaMetadata, privacy)
                 if (moved != null) {
@@ -3353,7 +3303,7 @@ fun toggleAggregator() {
     }
 
     /**
-     * D10c: whether saving [post] with [privacy] moves it to our other identity (null: it stays where
+     * Whether saving [post] with [privacy] moves it to our other identity (null: it stays where
      * it is). In creator mode public posts are the creator identity's and friends-only posts the
      * personal identity's.
      */
@@ -3395,7 +3345,7 @@ fun toggleAggregator() {
         viewModelScope.launch { repository.deleteComment(commentId) }
     }
 
-    /** D10b: [intro] says how the identity was obtained (ContactIntro); only a camera scan verifies. */
+    /** [intro] says how the identity was obtained (ContactIntro); only a camera scan verifies. */
     fun requestConnection(
         handle: String,
         publicKeyB64: String,
@@ -3403,7 +3353,7 @@ fun toggleAggregator() {
         encPublicKeyB64: String = "",
         useBurnableIdentity: Boolean = false,
         intro: String = com.noslop.app.data.ContactIntro.NETWORK,
-        /** E4: "Share Permanent Identity" (see MeshSocialRepository.sendConnectionRequest). */
+        /** "Share Permanent Identity" (see MeshSocialRepository.sendConnectionRequest). */
         shareMainIdentity: Boolean = false
     ) {
         viewModelScope.launch {
@@ -3485,7 +3435,7 @@ fun toggleAggregator() {
 
     fun setCreatorEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            repository.putAppSetting("is_creator_enabled", enabled.toString())
+            repository.putAppSetting(com.noslop.app.data.CREATOR_MODE_KEY, enabled.toString())
             _isCreatorEnabled.value = enabled
             if (enabled) {
                 ensureBurnableIdentity()
@@ -3502,9 +3452,9 @@ fun toggleAggregator() {
     fun burnCreatorIdentity() {
         viewModelScope.launch {
             repository.clearBurnableIdentity()
-            // D10e: the burned identity's contacts are forgotten, so the new identity never talks to them.
+            // The burned identity's contacts are forgotten, so the new identity never talks to them.
             repository.dropCreatorContacts()
-            // D04: the new creator identity must not carry the old one's handle, bio or avatar.
+            // The new creator identity must not carry the old one's handle, bio or avatar.
             repository.clearCreatorProfile()
             _creatorProfile.value = com.noslop.app.data.UserProfile()
             ensureBurnableIdentity()
@@ -3527,7 +3477,7 @@ fun toggleAggregator() {
 
     fun setHubDeploymentStatus(status: String) {
         viewModelScope.launch {
-            repository.putAppSetting("hub_deployment_status", status)
+            repository.putAppSetting(com.noslop.app.HubFeature.STATUS_KEY, status)
             _hubDeploymentStatus.value = status
             
             val hasHub = status.isNotBlank()
@@ -3547,7 +3497,7 @@ fun toggleAggregator() {
                     if (oldPeer != null && oldPeer.handle == "Admin AI") {
                         repository.peerDao.deletePeer(oldPeer)
                     }
-                    // D01 (explicit decision): the Hub's Admin AI is the user's own node -> ACCEPTED.
+                    // The Hub's Admin AI is the user's own node -> ACCEPTED.
                     val adminPeer = com.noslop.app.data.Peer(
                         publicKeyB64 = "admin_${identity.publicKeyB64}",
                         handle = "Admin AI",
@@ -3577,7 +3527,7 @@ fun toggleAggregator() {
 
     fun broadcastDiscoverable() {
         viewModelScope.launch {
-            // D10d: the secondary identity's profile (Studio fields in creator mode, else the personal ones).
+            // The secondary identity's profile (Studio fields in creator mode, else the personal ones).
             val secondaryProfile = repository.secondaryIdentityProfile()
             val handle = secondaryProfile.handle
             val isCreator = _isCreatorEnabled.value
@@ -3606,8 +3556,11 @@ fun toggleAggregator() {
             val timestamp = System.currentTimeMillis()
             
             val creatorBio = secondaryProfile.bio
-            // Omit avatar to save bandwidth on the periodic background heartbeat
-            val msgToSign = "${localKeyB64}:${handle}:${burnableAddress}:${encKeyB64}:${isCreator}:${link ?: ""}::${creatorBio ?: ""}:${timestamp}"
+            // Omit avatar to save bandwidth on the periodic background heartbeat.
+            // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: canonical form (was `:`-joined).
+            val msgToSign = com.noslop.app.mesh.SigningPayloads.announceDiscoverable(
+                localKeyB64, handle, burnableAddress, encKeyB64, isCreator, link, null, creatorBio, timestamp
+            )
             val signature = com.noslop.app.crypto.CryptoService.sign(msgToSign, identity.privateKeyB64)
             
             val payload = com.noslop.app.mesh.AnnounceDiscoverablePayload(
@@ -3633,13 +3586,13 @@ fun toggleAggregator() {
             
             // Use GossipService to broadcast this packet across the mesh
             com.noslop.app.mesh.GossipService.broadcast(packet)
-            Logger.info("DISCOVERABLE", "Broadcasted ANNOUNCE_DISCOVERABLE (creator=\$isCreator, hops=6)")
+            Logger.info("DISCOVERABLE", "Broadcasted ANNOUNCE_DISCOVERABLE (creator=$isCreator, hops=6)")
         }
     }
 
     fun acceptHandshake(peer: Peer) { 
         viewModelScope.launch { 
-            // D10b: every caller shows name.tag and the check code (ConnectionRequestIdentity).
+            // Every caller shows name.tag and the check code (ConnectionRequestIdentity).
             repository.acceptConnectionRequest(peer, confirmedByUser = true) 
             repository.deleteNotification("conn_req_${peer.publicKeyB64}")
             repository.deleteNotificationsBySender(peer.publicKeyB64)
@@ -3667,7 +3620,7 @@ fun toggleAggregator() {
             }
         }
     }
-    /** D07: re-sends a connection request the peer never answered. */
+    /** Re-sends a connection request the peer never answered. */
     fun resendConnectionRequest(peer: Peer) {
         viewModelScope.launch {
             val useBurnable = repository.getAppSetting("contact_identity_${peer.publicKeyB64}") == "burnable"
@@ -3676,32 +3629,32 @@ fun toggleAggregator() {
         }
     }
 
-    /** D07: withdraws an unanswered outgoing request. */
+    /** Withdraws an unanswered outgoing request. */
     fun cancelOutgoingRequest(peer: Peer) {
         viewModelScope.launch { repository.cancelOutgoingRequest(peer.publicKeyB64) }
     }
 
-    /** D07: whether this peer was last seen running the pre-v0.7.0 handshake protocol. */
+    /** Whether this peer was last seen running the pre-v0.7.0 handshake protocol. */
     suspend fun isPeerOnLegacyProtocol(peerPub: String): Boolean = repository.isPeerOnLegacyProtocol(peerPub)
 
-    /** D10b: when the contact's encryption key last changed, while the chat notice is not dismissed. */
+    /** When the contact's encryption key last changed, while the chat notice is not dismissed. */
     suspend fun keyChangedAt(peerPub: String): Long? = repository.keyChangedAt(peerPub)
 
-    /** D10b: hides the "security key changed" notice in the chat. */
+    /** Hides the "security key changed" notice in the chat. */
     fun dismissKeyChangeNotice(peerPub: String) {
         viewModelScope.launch { repository.dismissKeyChangeNotice(peerPub) }
     }
 
-    /** D10b: whether a pending request was signed as coming from a camera scan of our QR code. */
+    /** Whether a pending request was signed as coming from a camera scan of our QR code. */
     suspend fun requestCameFromScan(peerPub: String): Boolean = repository.requestCameFromScan(peerPub)
 
-    /** D08/D10: false when a mesh post's media is not covered by its author's signature. */
+    /** False when a mesh post's media is not covered by its author's signature. */
     suspend fun isMeshPostMediaVerified(post: MeshPost): Boolean = repository.isMeshPostMediaVerified(post)
     fun removePeer(peerPub: String) { 
         viewModelScope.launch { 
             repository.deletePeer(peerPub) 
             
-            // Instantly clear all their posts from the active UI and caches. D10b: by key only;
+            // Instantly clear all their posts from the active UI and caches. By key only;
             // anyone can post under the same handle.
             val currentFeed = _unifiedFeed.value.toMutableList()
             currentFeed.removeAll { 
@@ -3724,7 +3677,7 @@ fun toggleAggregator() {
         viewModelScope.launch {
             if (reactionType == "noslop") {
                 recordItemSwiped(item.id)
-                rememberDownvote(downvoteKeys(item))  // E5s
+                rememberDownvote(downvoteKeys(item))
                 _unifiedFeed.value = _unifiedFeed.value.filter { it.id != item.id }
                 val author = item.author
                 if (!author.isNullOrBlank()) {
@@ -3732,9 +3685,9 @@ fun toggleAggregator() {
                 }
                 return@launch
             }
-            if (reactionType in setOf("downvote", "slop", "vomit", "clown")) {
+            if (reactionType in com.noslop.app.data.Reactions.NEGATIVE) { // "noslop" returned above
                 recordItemSwiped(item.id)
-                rememberDownvote(downvoteKeys(item))  // E5s
+                rememberDownvote(downvoteKeys(item))
                 _unifiedFeed.value = _unifiedFeed.value.filter { it.id != item.id }
                 return@launch
             }
@@ -3790,7 +3743,7 @@ fun toggleAggregator() {
         viewModelScope.launch {
             repository.banNode(publicKeyB64, handle)
             _bannedNodes.value = repository.getBannedNodes()
-            refreshSearchExclusions()  // E5s
+            refreshSearchExclusions()
             val currentFeed = _unifiedFeed.value.toMutableList()
             currentFeed.removeAll { it is UnifiedItem.Mesh && it.post.authorPublicKeyB64 == publicKeyB64 }
             _unifiedFeed.value = currentFeed
@@ -3801,7 +3754,7 @@ fun toggleAggregator() {
         if (publicKeyB64.isBlank()) return
         viewModelScope.launch {
             repository.unbanNode(publicKeyB64)
-            refreshSearchExclusions()  // E5s
+            refreshSearchExclusions()
             _bannedNodes.value = repository.getBannedNodes()
         }
     }
@@ -3822,10 +3775,10 @@ fun toggleAggregator() {
 
     fun reactToMeshPost(postId: String, reactionType: String = "like") {
         markItemViewed(postId, isMesh = true)
-        if (reactionType == "noslop" || reactionType in setOf("downvote", "slop", "vomit", "clown")) {
+        if (reactionType in com.noslop.app.data.Reactions.NEGATIVE) {
             recordItemSwiped(postId)
             val keys = downvoteKeys(postId)
-            viewModelScope.launch { rememberDownvote(keys) }  // E5s
+            viewModelScope.launch { rememberDownvote(keys) }
             _unifiedFeed.value = _unifiedFeed.value.filter { it.id != postId }
         }
         if (reactionType == "upvote" || reactionType == "downvote") viewModelScope.launch { repository.voteToMeshPost(postId, reactionType) }
@@ -3836,11 +3789,11 @@ fun toggleAggregator() {
 
     fun reactToChat(messageId: String, reactionType: String, recipientPubB64: String) { viewModelScope.launch { repository.reactToChat(messageId, reactionType, recipientPubB64) } }
 
-    /** R3b: the identity a group message (and its attachment) is sent as. */
+    /** The identity a group message (and its attachment) is sent as. */
     suspend fun groupSenderIdentity(groupId: String, privacy: String): CryptoService.IdentityKeys? =
         repository.groupSenderIdentity(groupId, privacy)
 
-    /** R3: re-sends a DM the outbox gave up on (status FAILED). */
+    /** Re-sends a DM the outbox gave up on (status FAILED). */
     fun retryFailedMessage(messageId: String) { viewModelScope.launch(Dispatchers.IO) { repository.retryFailedDirectMessage(messageId) } }
     fun reactToGroupChat(messageId: String, reactionType: String, groupId: String) { viewModelScope.launch { repository.reactToGroupChat(messageId, reactionType, groupId) } }
     fun reactToComment(commentId: String, reactionType: String) {
@@ -3851,7 +3804,7 @@ fun toggleAggregator() {
     fun acceptConnectionFromNotification(notifId: String, senderPub: String) {
         viewModelScope.launch {
             val peer = repository.peerDao.getPeerByPublicKey(senderPub)
-            // D10b: the notification card shows name.tag and the check code (ConnectionRequestIdentity).
+            // The notification card shows name.tag and the check code (ConnectionRequestIdentity).
             if (peer != null) repository.acceptConnectionRequest(peer, confirmedByUser = true)
             repository.deleteNotification(notifId)
         }
@@ -3892,7 +3845,7 @@ fun toggleAggregator() {
         viewModelScope.launch(Dispatchers.IO) {
             val identity = repository.getLocalIdentity()
             val burnableIdentity = repository.getBurnableIdentity()
-            val hubStatus = repository.getAppSetting("hub_deployment_status")
+            val hubStatus = repository.getAppSetting(com.noslop.app.HubFeature.STATUS_KEY)
             // NOSLOP_DB_ENCRYPTION_V1: no Tor on the empty stand-in database (see NoSlopApp). The read above
             // has opened the database, so the answer is known here.
             if (com.noslop.app.data.DbEncryption.isLocked()) return@launch
@@ -3957,6 +3910,11 @@ fun clearLogFile() { Logger.clearLog() }
 
     fun handleQrLogin(sessionId: String, ip: String) {
         if (!com.noslop.app.HubFeature.enabled) return // NOSLOP_HUB_BUILD_SWITCH_V1
+        // NOSLOP_HUB_QR_SESSION_ID_V1: the QR's text is signed with our identity key, so only a Hub session id.
+        if (!com.noslop.app.HubFeature.isHubSessionId(sessionId)) {
+            Logger.warn("QR_LOGIN", "Refused QR login: the session id is not a Hub session id")
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 var targetIp = ip
@@ -4064,7 +4022,8 @@ fun clearLogFile() { Logger.clearLog() }
                 
                 val initResponse = initConn.inputStream.bufferedReader().use { it.readText() }
                 val sessionId = org.json.JSONObject(initResponse).optString("session_id")
-                if (sessionId.isBlank()) {
+                // NOSLOP_HUB_QR_SESSION_ID_V1: the server's session id is signed with our identity key as well.
+                if (!com.noslop.app.HubFeature.isHubSessionId(sessionId)) {
                     withContext(Dispatchers.Main) { onResult(false, com.noslop.app.util.LanguageManager.translate("Invalid Hub response (No session ID)")) }
                     return@launch
                 }

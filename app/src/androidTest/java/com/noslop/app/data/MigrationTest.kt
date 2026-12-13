@@ -1,4 +1,3 @@
-// FILE: app/src/androidTest/java/com/noslop/app/data/MigrationTest.kt
 package com.noslop.app.data
 
 import android.content.ContentValues

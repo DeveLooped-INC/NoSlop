@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/ListPages.kt
 package com.noslop.app.ui
 
 import com.noslop.app.data.FeedItem

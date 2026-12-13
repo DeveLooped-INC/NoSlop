@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/tor/TorService.kt
 package com.noslop.app.tor
 
 import android.content.Context
@@ -32,8 +31,6 @@ object TorService {
     private const val TAG = "TOR"
     val SOCKS_PORT = Constants.TOR_SOCKS_PORT
     const val PROXY_HOST = "127.0.0.1"
-
-    var onAddressCallback: ((String) -> Unit)? = null
 
     // --- NOSLOP_TOR_CIRCUIT_V1 ---
     // Plain-language status for the UI. Null means nothing to report. This
@@ -75,7 +72,7 @@ object TorService {
      */
     suspend fun awaitReady(timeoutMs: Long = 90_000L): Boolean {
         if (_torState.value == TorState.READY) return true
-        // R4: Android refused to start Tor while the app was in the background; nothing will make it
+        // Android refused to start Tor while the app was in the background; nothing will make it
         // READY until the app is foregrounded, so callers fail fast (their work goes to the outbox).
         if (startBlockedInBackground && _torState.value == TorState.IDLE) return false
         val ok = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
@@ -87,7 +84,7 @@ object TorService {
 
     // Unmanaged coroutine scope is fine here — TorService is a process-lifetime singleton.
     // It is initialised once in NoSlopApp.onCreate() and never torn down independently.
-    // E1: uncaught exceptions are logged (AppScopes.exceptionHandler) instead of ending the process.
+    // Uncaught exceptions are logged (AppScopes.exceptionHandler) instead of ending the process.
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + com.noslop.app.util.AppScopes.exceptionHandler)
 
     /** NOSLOP_TOR_SINGLE_START_V1: guards the check-and-claim at the start of [startTor]. */
@@ -105,7 +102,6 @@ object TorService {
     private var currentPrivateKeyB64: String? = null
     private var currentBurnablePrivateKeyB64: String? = null
     var currentBurnableOnionAddress: String? = null
-    var onBurnableAddressCallback: ((String) -> Unit)? = null
     
     // Store active service IDs to allow unregistering
     private var activeMainServiceId: String? = null
@@ -198,7 +194,7 @@ object TorService {
     }
 
     /**
-     * R4: hidden services added with ADD_ONION live inside one Tor process. When that process stops,
+     * Hidden services added with ADD_ONION live inside one Tor process. When that process stops,
      * they are gone, so the "already active" bookkeeping must be forgotten — otherwise the restarted
      * daemon never gets ADD_ONION and this node's .onion stays unreachable until the app is killed.
      */
@@ -209,9 +205,6 @@ object TorService {
         activeMainServiceId = null
         activeBurnableServiceId = null
     }
-
-    /** Test/diagnostic view of the bookkeeping that decides whether ADD_ONION is skipped. */
-    internal fun registeredServiceIds(): Pair<String?, String?> = activeMainServiceId to activeBurnableServiceId
 
 
     private val torStatusReceiver = object : android.content.BroadcastReceiver() {
@@ -392,7 +385,7 @@ object TorService {
                 val callback = object : android.net.ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: android.net.Network) {
                         val state = _torState.value
-                        // R4: a Tor started while offline parks in PROXY_READY ("waiting for network") and
+                        // A Tor started while offline parks in PROXY_READY ("waiting for network") and
                         // nothing promoted it later, so every mesh send was refused. Re-check bootstrap now.
                         if (state == TorState.PROXY_READY && bootstrapJob?.isActive != true) {
                             Logger.info(TAG, "Network became available while Tor was PROXY_READY. Re-checking bootstrap...")
@@ -499,7 +492,7 @@ object TorService {
                             Logger.info(TAG, "Tor circuits established. Promoting state to READY.")
                             setTorStatusMessage(null)
 
-                            // P0-3: Verify TCP control port is NOT open on loopback
+                            // Verify TCP control port is NOT open on loopback
                             try {
                                 Socket().use { s ->
                                     s.connect(InetSocketAddress(PROXY_HOST, Constants.TOR_CONTROL_PORT), 400)
@@ -598,9 +591,7 @@ object TorService {
                         activeMainServiceId = null
                     }
                     delay(1000)
-                    registerHiddenService(currentPrivateKeyB64) { onionAddress ->
-                        onAddressCallback?.invoke(onionAddress)
-                    }
+                    registerHiddenService(currentPrivateKeyB64) { }
                 } else {
                     Logger.info(TAG, "Main hidden service $activeMainServiceId is already active. Skipping re-registration.")
                 }
@@ -611,9 +602,7 @@ object TorService {
                     activeMainServiceId = null
                 }
                 delay(3000)
-                registerHiddenService(null) { onionAddress ->
-                    onAddressCallback?.invoke(onionAddress)
-                }
+                registerHiddenService(null) { }
             }
             
             if (skipCreatorHiddenServiceRegistration) {
@@ -629,7 +618,6 @@ object TorService {
                     delay(500)
                     registerHiddenService(currentBurnablePrivateKeyB64) { onionAddress ->
                         currentBurnableOnionAddress = onionAddress
-                        onBurnableAddressCallback?.invoke(onionAddress)
                     }
                 } else {
                     Logger.info(TAG, "Burnable hidden service $activeBurnableServiceId is already active. Skipping re-registration.")
@@ -639,7 +627,7 @@ object TorService {
     }
 
     /**
-     * R5: asks Tor to fetch the current descriptor of [onionAddress] from the hidden-service directories
+     * Asks Tor to fetch the current descriptor of [onionAddress] from the hidden-service directories
      * (control command HSFETCH). Tor answers at once and fetches in the background; the next connection
      * uses the fresh introduction points. Only while READY; failures are logged, never thrown.
      */

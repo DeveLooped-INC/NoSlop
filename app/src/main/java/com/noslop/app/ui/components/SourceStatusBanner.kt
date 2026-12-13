@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/components/SourceStatusBanner.kt
 package com.noslop.app.ui.components
 
 import androidx.compose.foundation.background

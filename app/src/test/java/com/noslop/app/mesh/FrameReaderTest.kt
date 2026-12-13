@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/FrameReaderTest.kt
 package com.noslop.app.mesh
 
 import org.junit.Assert.assertEquals
@@ -9,7 +8,7 @@ import java.io.ByteArrayInputStream
 import java.io.InputStream
 
 /**
- * Round A2: the listener's newline framing moved into [FrameReader] so the requester side of the
+ * The listener's newline framing moved into [FrameReader] so the requester side of the
  * handshake reply path can read frames the same way. These pin the framing rules it had before.
  */
 class FrameReaderTest {

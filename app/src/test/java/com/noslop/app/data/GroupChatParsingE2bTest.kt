@@ -4,9 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Round E2b: a group's member handles and banned members. They used to be read through a Gson TypeToken,
+ * A group's member handles and banned members. They used to be read through a Gson TypeToken,
  * whose type argument R8 strips in release builds: every read failed, so group handles were empty and
- * nobody was ever banned (G1's GROUP_QUERY check included).
+ * nobody was ever banned (the GROUP_QUERY membership check included).
  */
 class GroupChatParsingE2bTest {
 

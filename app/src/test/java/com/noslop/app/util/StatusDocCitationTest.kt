@@ -5,7 +5,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * D10: the status documents may only cite tests that exist.
+ * The status documents may only cite tests that exist.
  *
  * - Every "Tested (unit: ...)" label must start with a backticked test class, and every backticked
  *   name ending in "Test" inside it must be a class declared under app/src/test or app/src/androidTest.

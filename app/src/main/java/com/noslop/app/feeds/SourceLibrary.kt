@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/feeds/SourceLibrary.kt
 package com.noslop.app.feeds
 
 data class BuiltInSource(

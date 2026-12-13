@@ -1,11 +1,10 @@
-// FILE: app/src/main/java/com/noslop/app/data/WordCloudGuard.kt
 package com.noslop.app.data
 
 import com.noslop.app.crypto.CryptoService
 import com.noslop.app.crypto.MnemonicGenerator
 
 /**
- * R6: the rule for the Word Cloud an account keeps on the device ("nothing changes the Word Cloud").
+ * The rule for the Word Cloud an account keeps on the device ("nothing changes the Word Cloud").
  *
  *  - It is written when the account is created (IdentityRepository.saveIdentity, called only from
  *    onboarding) and never changed afterwards.

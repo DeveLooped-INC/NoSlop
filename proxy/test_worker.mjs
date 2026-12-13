@@ -66,6 +66,8 @@ const body = JSON.stringify({ context: { client: { clientName: 'WEB' } }, query:
 const yt = `${BASE}/youtubei/v1/search?key=k&prettyPrint=false`;
 await expect('YouTube search, body signed', new Request(yt, { method: 'POST', body, headers: { ...sign(body), 'Content-Type': 'application/json', ...ip(8) } }), 200);
 await expect('YouTube browse is not forwarded', new Request(`${BASE}/youtubei/v1/browse`, { method: 'POST', body, headers: sign(body) }), 404);
+// NOSLOP_PROXY_NO_PLAYER_V1: the app never proxies /player (its stream URLs are locked to the asking address).
+await expect('YouTube player is not forwarded', new Request(`${BASE}/youtubei/v1/player?key=k`, { method: 'POST', body, headers: sign(body) }), 404);
 await expect('YouTube GET', new Request(yt, { headers: sign(yt) }), 405);
 const big = 'x'.repeat(20000);
 await expect('Oversized body', new Request(yt, { method: 'POST', body: big, headers: { ...sign(big), ...ip(9) } }), 413);

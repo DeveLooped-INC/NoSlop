@@ -233,7 +233,7 @@ class DbEncryptionArchitectureTest {
         assertTrue(between.contains("LockedDatabaseScreen(viewModel, locked)"))
         assertTrue(between.contains("DbEncryption.State.NOT_OPENED"))
         assertTrue(between.contains("DbEncryption.State.CONVERTING"))
-        assertEquals("both the locked screen and the splash end the composition there", 2, Regex("""return@MyApplicationTheme""").findAll(between).count())
+        assertEquals("both the locked screen and the splash end the composition there", 2, Regex("""return@NoSlopTheme""").findAll(between).count())
     }
 
     @Test

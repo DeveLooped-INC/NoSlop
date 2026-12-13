@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/feeds/SourceStatusArchitectureTest.kt
 package com.noslop.app.feeds
 
 import org.junit.Assert.assertEquals

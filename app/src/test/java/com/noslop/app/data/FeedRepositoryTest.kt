@@ -105,7 +105,8 @@ class FeedRepositoryTest {
         assertEquals(SourceLibrary.sources.size, feeds.activeSources.size)
         // ...and the settings that survived in ESP are restored to Room.
         assertEquals("true", settings.getSetting("onboarding_complete"))
-        assertEquals("true", settings.getSetting("aggregator_enabled"))
+        // The aggregator reads as enabled after recovery (the real key, enable_aggregator, defaults to on).
+        assertTrue(repo().isAggregatorEnabled())
         assertEquals(
             com.google.gson.Gson().toJson(SourceLibrary.categories),
             settings.getSetting("selected_categories")

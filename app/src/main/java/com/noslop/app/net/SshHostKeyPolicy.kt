@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/net/SshHostKeyPolicy.kt
 package com.noslop.app.net
 
 import com.jcraft.jsch.JSchChangedHostKeyException

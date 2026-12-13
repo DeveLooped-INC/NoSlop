@@ -281,7 +281,7 @@ fun ChatThreadScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(text = peer.handle, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = TextLight)
-                        // D10: shown only while the verified fingerprint is still the current one.
+                        // Shown only while the verified fingerprint is still the current one.
                         val currentFingerprint = remember(peer.publicKeyB64, peer.encPublicKeyB64) {
                             CryptoService.deriveSafetyFingerprint(peer.publicKeyB64, peer.encPublicKeyB64)
                         }
@@ -375,7 +375,7 @@ fun ChatThreadScreen(
             )
         }
 
-        // D10b (C02): a changed encryption key is applied automatically (it is signed by the
+        // A changed encryption key is applied automatically (it is signed by the
         // contact's identity key); this one-line notice stays until dismissed.
         KeyChangeNotice(peer = peer, viewModel = viewModel)
 
@@ -738,7 +738,7 @@ fun ChatThreadScreen(
                                                     )
                                                 }
                                                 "FAILED" -> {
-                                                    // R3: the outbox gave up (7 days, or 50 deliveries with no ACK). Tap to send again.
+                                                    // The outbox gave up (7 days, or 50 deliveries with no ACK). Tap to send again.
                                                     Icon(
                                                         imageVector = Icons.Default.ErrorOutline,
                                                         contentDescription = "Not delivered. Tap to retry".tr,
@@ -973,7 +973,7 @@ fun ChatInputBar(
 }
 
 /**
- * D10b: one line saying the contact's security key changed (usually a reinstall or a restore). The
+ * One line saying the contact's security key changed (usually a reinstall or a restore). The
  * new key is already in use; any in-person verification was reset with it.
  */
 @Composable

@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/PreloadTargets.kt
 package com.noslop.app.ui
 
 /** One media slide worth warming: the feed's URL, and an already-resolved URL if there is one. */

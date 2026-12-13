@@ -30,7 +30,7 @@ import java.io.File
 import java.io.IOException
 
 /**
- * Round D10d: the creator identity file (CreatorIdentityArchive) and the shared-profile rule.
+ * The creator identity file (CreatorIdentityArchive) and the shared-profile rule.
  *
  * "Another device" is a second repository on a fresh Room database. Both share this process's
  * identity preferences, so the exporting device's creator keys are cleared from them first and the
@@ -237,7 +237,7 @@ class CreatorIdentityArchiveD10dTest {
         val file = exportBytes()
         val other = anotherDevice()
         val own = other.generateBurnableIdentity()
-        // D10e: a follower of the identity that is about to be replaced.
+        // A follower of the identity that is about to be replaced.
         val oldFan = CryptoService.generateIdentity("oldfan")
         other.peerDao.insertPeer(
             Peer(
@@ -254,7 +254,7 @@ class CreatorIdentityArchiveD10dTest {
         val replaced = restore(other, file, replace = true)
         assertTrue("restored: $replaced", replaced is CreatorRestoreResult.Restored)
         assertEquals(creator.publicKeyB64, other.getBurnableIdentity()!!.publicKeyB64)
-        // D10e: the replaced identity's follower is forgotten, so the restored identity never talks to it.
+        // The replaced identity's follower is forgotten, so the restored identity never talks to it.
         assertNull(other.peerDao.getPeerByPublicKey(oldFan.publicKeyB64))
         assertNull(other.getAppSetting("contact_identity_${oldFan.publicKeyB64}"))
         assertNotNull("the file's follower is there", other.peerDao.getPeerByPublicKey(fan.publicKeyB64))
@@ -263,7 +263,7 @@ class CreatorIdentityArchiveD10dTest {
 
     @Test
     fun dropCreatorContacts_forgetsOnlyTheCreatorIdentitysContacts() = runBlocking<Unit> {
-        // D10e: used when the creator identity is burned or replaced.
+        // Used when the creator identity is burned or replaced.
         val friend = CryptoService.generateIdentity("friend")
         val kept = CryptoService.generateIdentity("kept")
         for ((keys, temporary) in listOf(friend to false, kept to true)) {

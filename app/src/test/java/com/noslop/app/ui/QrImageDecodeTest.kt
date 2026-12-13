@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/QrImageDecodeTest.kt
 package com.noslop.app.ui
 
 import com.google.zxing.BarcodeFormat
@@ -9,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * R5: picking a QR image from the gallery said "No QR code found in this image" for images the camera
+ * Picking a QR image from the gallery said "No QR code found in this image" for images the camera
  * reads fine. decodeQrFromArgb must read the shapes a shared or screenshotted NoSlop QR actually has.
  */
 class QrImageDecodeTest {

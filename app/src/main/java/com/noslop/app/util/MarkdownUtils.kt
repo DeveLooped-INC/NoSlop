@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/util/MarkdownUtils.kt
 package com.noslop.app.util
 
 import androidx.compose.ui.graphics.Color

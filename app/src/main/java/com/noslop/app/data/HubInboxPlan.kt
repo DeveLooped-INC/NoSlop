@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/HubInboxPlan.kt
 package com.noslop.app.data
 
 import com.noslop.app.mesh.NetworkPacket

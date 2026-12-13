@@ -20,7 +20,7 @@ NoSlop has no accounts and no analytics. Your identity, messages, contacts and f
 
 NoSlop generates your key pairs on your device during onboarding. Your private keys stay on your device, except:
 
-- inside a backup file you export, which is encrypted with a key derived from your 12-word Word Cloud;
+- inside a backup file you export, which is encrypted with a key derived from your 12-word Word Cloud (Android's cloud backup and phone-to-phone transfer copy nothing of NoSlop's);
 - inside a creator-identity backup you export, which is protected by a passphrase you choose;
 - in builds that include the HAI-Net Home Hub (not the default), when you deploy a Hub to your own server (see below).
 

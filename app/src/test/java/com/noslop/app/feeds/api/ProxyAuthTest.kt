@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/feeds/api/ProxyAuthTest.kt
 package com.noslop.app.feeds.api
 
 import com.noslop.app.BuildConfig

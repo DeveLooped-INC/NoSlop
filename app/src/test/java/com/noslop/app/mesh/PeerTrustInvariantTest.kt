@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/PeerTrustInvariantTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -23,7 +22,7 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Round-2 review D01 / D06 / D07 regression suite. Every test drives the real handlers
+ * Trust, relationship-state and handshake-signature regression suite. Every test drives the real handlers
  * (HandshakePacketHandler, DmPacketHandler, NoSlopRepository / MeshSocialRepository) against
  * an in-memory Room database; nothing under test is mocked.
  */
@@ -149,7 +148,7 @@ class PeerTrustInvariantTest {
 
     private suspend fun peer(pub: String) = db.peerDao().getPeerByPublicKey(pub)
 
-    // ---------------------------------------------------------------- D01
+    // ---------------------------------------------------------------- trust is only granted through the handshake
 
     @Test
     fun d01_insertPeer_enforcesTrustInvariant() = runBlocking {
@@ -289,7 +288,7 @@ class PeerTrustInvariantTest {
         assertFalse(after.isTrusted)
     }
 
-    // ---------------------------------------------------------------- D06
+    // ---------------------------------------------------------------- relationship states
 
     @Test
     fun d06_sendConnectionRequestToAcceptedFriend_neverDowngradesOrWipesFields() = runBlocking {
@@ -324,7 +323,7 @@ class PeerTrustInvariantTest {
         val p = peer(bob.publicKeyB64)!!
         assertEquals(PeerRelationship.ACCEPTED, p.relationship)
         assertEquals("Family", p.customFolder)
-        // D10b: the new key is signed by bob's identity key, so it is applied (with a chat notice).
+        // The new key is signed by bob's identity key, so it is applied (with a chat notice).
         assertEquals(newEncPub, p.encPublicKeyB64)
         assertNull(p.pendingEncKey)
         assertNotNull(repo.keyChangedAt(bob.publicKeyB64))
@@ -380,7 +379,7 @@ class PeerTrustInvariantTest {
         assertNotNull("a group-member stub must survive a CONNECTION_REJECTED", peer(dave.publicKeyB64))
     }
 
-    // ---------------------------------------------------------------- D07
+    // ---------------------------------------------------------------- v2 handshake signatures
 
     @Test
     fun d07_legacySignedConnectionRequest_isRejected_andFlaggedAsOlderVersion() = runBlocking {

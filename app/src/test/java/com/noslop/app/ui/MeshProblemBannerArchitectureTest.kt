@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/MeshProblemBannerArchitectureTest.kt
 package com.noslop.app.ui
 
 import com.google.gson.JsonParser

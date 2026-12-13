@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/debug/ReportSanitizer.kt
 package com.noslop.app.debug
 
 /**

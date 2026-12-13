@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/components/BackupPromptDialog.kt
 package com.noslop.app.ui.components
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -100,7 +99,7 @@ fun BackupPromptHost(viewModel: NoSlopViewModel) {
             if (stored.isNotBlank()) advisoryMnemonicInput = stored
         }
     }
-    // R5b: set once the typed words were checked (matching, or the user accepted a difference).
+    // Set once the typed words were checked (matching, or the user accepted a difference).
     var advisoryWordsAccepted by remember { mutableStateOf(false) }
     var advisoryMismatch by remember { mutableStateOf<com.noslop.app.data.WordCloudCheck.Differs?>(null) }
     val advisoryScope = rememberCoroutineScope()

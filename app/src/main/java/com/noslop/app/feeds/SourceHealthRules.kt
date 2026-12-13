@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/feeds/SourceHealthRules.kt
 package com.noslop.app.feeds
 
 /**

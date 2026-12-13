@@ -196,7 +196,7 @@ class PostPacketHandlerTest {
 
         // DELETE arrives before post exists
         assertTrue("Delete-before-create succeeds", handler.handleDeletePost(delPacket))
-        // V06: Tombstone is stored author-scoped in app_settings, not occupying the posts table
+        // Tombstone is stored author-scoped in app_settings, not occupying the posts table
         org.junit.Assert.assertNotNull("Tombstone exists in database", postDao.getTombstone("tombstone_${identity.publicKeyB64}_$id"))
 
         // Delayed POST arrives later
@@ -247,7 +247,7 @@ class PostPacketHandlerTest {
         org.junit.Assert.assertEquals("image", storedOrig?.mediaType)
         org.junit.Assert.assertEquals(100L, storedOrig?.mediaSize)
 
-        // U06: Author edits text only (mediaMetadata is null on wire)
+        // Author edits text only (mediaMetadata is null on wire)
         val editTs = 1_700_000_003_000L
         val editSig = CryptoService.sign(
             CryptoService.encodeForSigning("post-1", identity.publicKeyB64, "updated photo caption", editTs.toString(), null, "public", "media-photo-1", null),
@@ -286,11 +286,11 @@ class PostPacketHandlerTest {
         val malloryDel = DeletePostPayload(postId = alicePostId, authorId = mallory.publicKeyB64, timestamp = malloryTs, signature = mallorySig)
         val malloryPacket = NetworkPacket(senderId = mallory.publicKeyB64, type = "DELETE_POST", payload = Gson().toJsonTree(malloryDel))
         assertTrue("Mallory tombstone inserted", handler.handleDeletePost(malloryPacket))
-        // V06: Mallory's tombstone is recorded author-scoped, and does NOT occupy Alice's post slot in posts table
+        // Mallory's tombstone is recorded author-scoped, and does NOT occupy Alice's post slot in posts table
         org.junit.Assert.assertNotNull(postDao.getTombstone("tombstone_${mallory.publicKeyB64}_$alicePostId"))
         assertFalse(postDao.posts.containsKey(alicePostId))
 
-        // U07: Now Alice's authentic POST arrives
+        // Now Alice's authentic POST arrives
         val aliceTs = 1_700_000_005_000L
         val aliceSig = CryptoService.sign(
             CryptoService.encodeForSigning(alicePostId, identity.publicKeyB64, "Alice authentic content", aliceTs.toString(), null, "public", null, null),
@@ -312,7 +312,7 @@ class PostPacketHandlerTest {
 
     @Test
     fun legacyFriendsPost_relabeledAsPublic_isRejected() = runBlocking {
-        // U04: Legacy 4-field signature covering only (id, author, content, timestamp)
+        // Legacy 4-field signature covering only (id, author, content, timestamp)
         val id = "legacy-friends-post"
         val ts = 1_700_000_000_000L
         val legacySig = CryptoService.sign(
@@ -335,7 +335,7 @@ class PostPacketHandlerTest {
         val origPacket = postPacket("original secret", privacy = "friends")
         assertTrue(handler.handlePost(origPacket))
 
-        // V04: Mallory attempts an edit using legacy 4-field pipe signature, relabeling to public
+        // Mallory attempts an edit using legacy 4-field pipe signature, relabeling to public
         val editTs = 1_700_000_003_000L
         val pipeSig = CryptoService.sign(
             "post-1|${identity.publicKeyB64}|tampered content|$editTs",
@@ -350,7 +350,7 @@ class PostPacketHandlerTest {
             privacy = "public"
         )
         val editPacket = NetworkPacket(senderId = identity.publicKeyB64, type = "EDIT_POST", payload = Gson().toJsonTree(editPayload))
-        assertFalse("Legacy pipe signature on EDIT_POST must be rejected (V04)", handler.handleEditPost(editPacket))
+        assertFalse("Legacy pipe signature on EDIT_POST must be rejected", handler.handleEditPost(editPacket))
         org.junit.Assert.assertEquals("original secret", postDao.posts["post-1"]?.content)
     }
 
@@ -375,7 +375,7 @@ class PostPacketHandlerTest {
         assertTrue("Alice deleted her post", delResult)
         assertTrue("Post must be marked orphaned", postDao.posts[alicePostId]?.isOrphaned == true)
 
-        // V06: Mallory attempts to POST using Alice's post ID after deletion
+        // Mallory attempts to POST using Alice's post ID after deletion
         val mallory = CryptoService.generateIdentity("mallory")
         val malloryTs = 1_700_000_010_000L
         val mallorySig = CryptoService.sign(
@@ -392,7 +392,7 @@ class PostPacketHandlerTest {
 
         // Post must NOT belong to Mallory!
         val stored = postDao.posts[alicePostId]
-        assertEquals("Post author must remain Alice, not Mallory (V06)", identity.publicKeyB64, stored?.authorPublicKeyB64)
+        assertEquals("Post author must remain Alice, not Mallory", identity.publicKeyB64, stored?.authorPublicKeyB64)
         assertEquals("[Deleted]", stored?.content)
     }
 
@@ -425,7 +425,7 @@ class PostPacketHandlerTest {
             payload = Gson().toJsonTree(DeletePostPayload(postId, authorId, 50L, del50Sig))
         )
         assertTrue(handler.handleDeletePost(del50Packet))
-        // Tombstone must NOT be lowered to 50! (W06)
+        // Tombstone must NOT be lowered to 50!
         assertEquals("100", postDao.getTombstone("tombstone_${authorId}_$postId"))
 
         // 3. A delayed post at revision 75 arrives

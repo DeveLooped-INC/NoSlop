@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/EngagementRepository.kt
 package com.noslop.app.data
 
 import com.noslop.app.debug.Logger
@@ -207,10 +206,5 @@ class EngagementRepository(
         val ninetyDaysAgo = System.currentTimeMillis() - FeedRetention.ENGAGEMENT_RETENTION_MS
         viewedHistoryDao.deleteOlderThan(ninetyDaysAgo)
         swipeTrackerDao.deleteOldSwipes(ninetyDaysAgo)
-    }
-
-    suspend fun clearAllHistory() = withContext(Dispatchers.IO) {
-        viewedHistoryDao.clearAllViewedHistory()
-        swipeTrackerDao.clearAllSwipeHistory()
     }
 }

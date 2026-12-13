@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/feeds/api/YouTubeInternalClient.kt
 package com.noslop.app.feeds.api
 
 import com.google.gson.Gson
@@ -182,7 +181,7 @@ object YouTubeInternalClient {
                 .header("X-Goog-Api-Format-Version", "2")
                 .header("Origin", "https://www.youtube.com")
                 .header("Referer", "https://www.youtube.com/")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+                .header("User-Agent", com.noslop.app.net.NoSlopUserAgent.BROWSER)
                 .post(requestBody)
 
             ProxyAuth.applyProxyAuthHeaders(reqBuilder, payloadStr)
@@ -211,7 +210,7 @@ object YouTubeInternalClient {
             .header("X-Goog-Api-Format-Version", "2")
             .header("Origin", "https://www.youtube.com")
             .header("Referer", "https://www.youtube.com/")
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+            .header("User-Agent", com.noslop.app.net.NoSlopUserAgent.BROWSER)
             .post(requestBody)
             .build()
         return try {
@@ -237,7 +236,7 @@ object YouTubeInternalClient {
             
             val bodyStr = response?.body?.string() ?: ""
             if (response == null || !response.isSuccessful) {
-                // E5s: the body's size only. Search responses echo the query and suggest related ones.
+                // The body's size only. Search responses echo the query and suggest related ones.
                 Logger.error(TAG, "Search failed: HTTP ${response?.code ?: -1} (${bodyStr.length} bytes)")
                 return@withContext emptyList()
             }
@@ -261,7 +260,7 @@ object YouTubeInternalClient {
                     for (item in sectionContents) {
                         val obj = item.asJsonObject
                         val videoRenderer = obj.getAsJsonObject("videoRenderer") ?: continue
-                        // E5s: read by parseVideoRenderer, which searchVideosPage shares.
+                        // Read by parseVideoRenderer, which searchVideosPage shares.
                         items.add(parseVideoRenderer(videoRenderer) ?: continue)
                         
                         if (items.size >= maxResults) break
@@ -347,7 +346,7 @@ object YouTubeInternalClient {
     }
 
     /**
-     * E5s: one page of a video search, and the token that fetches the next page (null at the end of
+     * One page of a video search, and the token that fetches the next page (null at the end of
      * the results). [failed]: the request failed, so the same page should be asked for again.
      */
     data class VideoSearchPage(
@@ -356,11 +355,11 @@ object YouTubeInternalClient {
         val failed: Boolean = false
     )
 
-    /** E5s: InnerTube search params "sort by upload date" (the sp=CAI%3D of a YouTube results URL). */
+    /** InnerTube search params "sort by upload date" (the sp=CAI%3D of a YouTube results URL). */
     private const val SORT_BY_UPLOAD_DATE = "CAI="
 
     /**
-     * E5s: one page of a user search. The first page ([pageToken] null) is newest first unless
+     * One page of a user search. The first page ([pageToken] null) is newest first unless
      * [newestFirst] is false, with no date limit (unlike [searchVideos] with recentOnly, which the
      * background interest searches use). Each later page is fetched with the token the previous page
      * returned and continues the same order.
@@ -401,7 +400,7 @@ object YouTubeInternalClient {
     }
 
     /**
-     * E5s: the videos in one search response and the next page's token. The first page lists its
+     * The videos in one search response and the next page's token. The first page lists its
      * results under contents; a continuation appends them through onResponseReceivedCommands. Either
      * way the token is in the continuationItemRenderer that follows the results.
      */
@@ -641,8 +640,7 @@ object YouTubeInternalClient {
                 // request. That was being counted as a successful resolve: the slide
                 // got a Direct source, ExoPlayer failed, both auto-retries were spent
                 // re-resolving the exact same dead URL, and the slide died — instead
-                // of falling through to the next InnerTube client and then to the
-                // Invidious/Piped failover, which hand back pre-signed URLs.
+                // of falling through to the next InnerTube client.
                 //
                 // Only an already-plaintext sig/signature is usable here.
                 val plainSig = params["sig"] ?: params["signature"]
@@ -662,8 +660,7 @@ object YouTubeInternalClient {
                     Logger.warn(
                         TAG,
                         "itag=$itag needs signature deciphering (s=...) which we cannot " +
-                            "perform — skipping this format so the next client or the " +
-                            "Invidious failover gets a chance"
+                            "perform — skipping this format so the next client gets a chance"
                     )
                     return null
                 }
@@ -742,8 +739,7 @@ object YouTubeInternalClient {
         //    Muxing two streams needs a demuxer we do not have. A client that
         //    offers neither progressive formats nor HLS has not given us
         //    anything playable, and the honest answer is to say so and let the
-        //    caller try the next client and then the Invidious/Piped failover,
-        //    which return muxed URLs.
+        //    caller try the next client.
         val adaptiveFormats = streamingData.getAsJsonArray("adaptiveFormats")
         if (adaptiveFormats != null && adaptiveFormats.size() > 0) {
             Logger.warn(
@@ -787,8 +783,8 @@ object YouTubeInternalClient {
 
     // --- NOSLOP_INNERTUBE_CLIENTS_V1 ---
     // Was 45s, sized for a two-client roster. Five clients need more headroom,
-    // and cutting the budget mid-walk would mean never reaching the
-    // Invidious/Piped failover at the end. Each individual call is still
+    // and cutting the budget mid-walk would mean never reaching the last
+    // clients. Each individual call is still
     // bounded at 20s by playerClient's callTimeout, and the rotation-aware
     // early exit means the common failure path is far shorter than this
     // ceiling.
@@ -1064,15 +1060,10 @@ object YouTubeInternalClient {
                 return@withContext null
             }
         }
-        
-        // Do NOT call Invidious over Tor: public instances are dead/blocked in 2026 and waste 50s stalling Tor
-        if (!isTor) {
-            val fallbackStream = InvidiousApiClient.resolveStreamUrl(videoId, quality)
-            if (fallbackStream != null) {
-                return@withContext fallbackStream
-            }
-        }
 
+        // NOSLOP_NO_INVIDIOUS_FALLBACK_V1 (2026-12-09): the Piped/Invidious fallback that ran here with Tor
+        // off is gone. Every public server on its list failed in testing (no DNS, HTTP 410/403, a bad
+        // certificate or no answer), so it only added up to ~14 s before a video showed as unplayable.
         return@withContext null
     }
     

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img alt="Status" src="https://img.shields.io/badge/Status-v0.8.7--alpha-orange?style=for-the-badge">
+  <img alt="Status" src="https://img.shields.io/badge/Status-v0.8.8--alpha-orange?style=for-the-badge">
   <img alt="Privacy" src="https://img.shields.io/badge/Privacy-Tor_Default_(Toggleable)-blueviolet?style=for-the-badge&logo=torproject">
   <img alt="Network" src="https://img.shields.io/badge/Network-HAI--Net_/_HUBs-blue?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/License-AGPL--3.0-purple?style=for-the-badge">
@@ -195,6 +195,7 @@ The full list of open work is in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md
 * 📰 **[docs/SOURCES.md](docs/SOURCES.md)** — Every clearnet source, what its terms say, and whether the app follows them.
 * 🤝 **[CONTRIBUTING.md](CONTRIBUTING.md)** — Translations, bug reports and code changes: how to help and the project's rules.
 * ❓ **[docs/FAQ.md](docs/FAQ.md)** — Straight answers: how NoSlop compares to Briar and SimpleX, which servers are involved, safety, Tor speed, and how it is built.
+* ✅ **[docs/testing/CHECKLIST.md](docs/testing/CHECKLIST.md)** — The checks every release goes through, which of them the device and UI scripts run, and each release's results in `docs/testing/runs/`.
 * 🧪 **[docs/TESTER_GUIDE.md](docs/TESTER_GUIDE.md)** — Install, first run, pairing two phones, and how to report a bug without leaking anything.
 * 🧭 **[docs/NoSlop-Discovery-Mirroring-Home-HUB-Enhancement-Plan.md](docs/NoSlop-Discovery-Mirroring-Home-HUB-Enhancement-Plan.md)** — Proposed creator discovery, community mirroring and Home HUB work (the Hub hosting the creator identity is built; the rest is proposed).
 * 📱 **[docs/migration/](docs/migration/README.md)** — The iOS and desktop port in `mvp/`.

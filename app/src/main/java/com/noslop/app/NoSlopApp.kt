@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/NoSlopApp.kt
 package com.noslop.app
 
 import android.app.Application
@@ -149,7 +148,7 @@ class NoSlopApp : Application(), Configuration.Provider, ImageLoaderFactory {
                 if (com.noslop.app.data.DbEncryption.isLocked()) return@launch
                 val identity = repository.getLocalIdentity()
                 val burnableIdentity = repository.getBurnableIdentity()
-                val hubStatus = repository.getAppSetting("hub_deployment_status")
+                val hubStatus = repository.getAppSetting(com.noslop.app.HubFeature.STATUS_KEY)
                 com.noslop.app.tor.TorService.skipHiddenServiceRegistration = !hubStatus.isNullOrBlank()
                 // NOSLOP_HUB_CREATOR_HOSTING_V1: the creator onion stays here unless the Hub holds it.
                 com.noslop.app.tor.TorService.skipCreatorHiddenServiceRegistration = repository.hubHostsCreator()
@@ -204,7 +203,15 @@ class NoSlopApp : Application(), Configuration.Provider, ImageLoaderFactory {
         // Uses UPDATE (not KEEP, unlike the feed sync above) because this feature is new/evolving —
         // KEEP would silently freeze whatever schedule/constraints existed from the first install
         // that ever registered "update_check_daily", ignoring any future tuning here.
-        try {
+        // NOSLOP_NO_UPDATE_JOB_ON_PLAY_V1 — Google Play updates the Play build, whose checker returns at
+        // once; the job is not scheduled there, and one queued earlier is cancelled.
+        if (!BuildConfig.ENABLE_IN_APP_UPDATER) {
+            try {
+                WorkManager.getInstance(this).cancelUniqueWork("update_check_daily")
+            } catch (e: Exception) {
+                Logger.warn("APP", "Failed to cancel WorkManager update check: ${e.message}")
+            }
+        } else try {
             val updateCheckRequest = PeriodicWorkRequestBuilder<com.noslop.app.util.UpdateCheckWorker>(1, TimeUnit.DAYS)
                 .setConstraints(
                     Constraints.Builder()

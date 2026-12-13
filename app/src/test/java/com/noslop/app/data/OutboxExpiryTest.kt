@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/data/OutboxExpiryTest.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -20,7 +19,7 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Round R3 — DM outbox limits (register R8, review D05). Before: an entry was re-sent until a DM_ACK
+ * DM outbox limits. Before: an entry was re-sent until a DM_ACK
  * arrived, forever and across restarts; group fan-out legs (never acknowledged) were re-sent forever
  * too. Now: 7 days or 50 unacknowledged deliveries, then the DM is marked FAILED with a retry.
  * Real repository and Room database; nothing is mocked.

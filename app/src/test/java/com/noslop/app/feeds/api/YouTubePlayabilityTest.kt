@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/feeds/api/YouTubePlayabilityTest.kt
 package com.noslop.app.feeds.api
 
 import org.junit.Assert.assertFalse

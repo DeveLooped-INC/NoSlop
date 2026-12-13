@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/debug/ReportSanitizerTest.kt
 package com.noslop.app.debug
 
 import org.junit.Assert.assertEquals

@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/HandshakeSecurityTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context

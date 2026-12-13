@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/DmProtocolD05Test.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -22,7 +21,7 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Round-2 review D05: the v1 DM latch and DM_ACK domain separation.
+ * The v1 DM latch and DM_ACK domain separation.
  *
  * Alice is this device; Bob is an accepted contact. Real repository, real Room database, real
  * Ed25519/X25519 keys and the real DmPacketHandler/HandshakePacketHandler; only the socket send is
@@ -132,17 +131,16 @@ class DmProtocolD05Test {
     // ---------------------------------------------------------------- v1 latch
 
     @Test
-    fun v1Dm_fromPeerNeverSeenOnV2_isStillAccepted_andFlaggedLegacy() = runBlocking {
+    fun v1Dm_isRefusedFromAnyone_andNothingIsStored() = runBlocking {
+        // NOSLOP_V1_DM_REFUSED_V1: even from a sender never seen using v2.
         val id = UUID.randomUUID().toString()
-        assertTrue(dm.handleDirectMessage(v1Message(bob, id, "old client"), alice))
-        assertTrue(db.messageDao().getMessageById(id)!!.isLegacy)
-        assertFalse(DmPacketHandler.isDmV2Seen(db, bob.publicKeyB64))
+        assertFalse(dm.handleDirectMessage(v1Message(bob, id, "old client"), alice))
+        assertNull(db.messageDao().getMessageById(id))
     }
 
     @Test
-    fun v2Dm_latchesTheSender_andLaterV1FromThemIsRefused() = runBlocking {
+    fun v2DmIsAccepted_andV1FromTheSameSenderIsRefused() = runBlocking {
         assertTrue(dm.handleDirectMessage(v2Message(bob, UUID.randomUUID().toString(), "hello"), alice))
-        assertTrue(DmPacketHandler.isDmV2Seen(db, bob.publicKeyB64))
 
         val reflected = UUID.randomUUID().toString()
         assertFalse(dm.handleDirectMessage(v1Message(bob, reflected, "replayed under a new id"), alice))
@@ -151,33 +149,7 @@ class DmProtocolD05Test {
         assertTrue(dm.handleDirectMessage(v2Message(bob, UUID.randomUUID().toString(), "still fine"), alice))
     }
 
-    @Test
-    fun v2SignedConnectionRequest_latchesTheSender() = runBlocking {
-        val now = System.currentTimeMillis()
-        val nonce = "n-${UUID.randomUUID()}"
-        val sig = CryptoService.sign(
-            CryptoService.canonicalHandshakePayloadV2(
-                fromUserId = carol.publicKeyB64, fromUsername = carol.displayName, fromHomeNode = carol.onionAddress,
-                fromEncryptionPublicKey = carol.encPublicKeyB64, targetUserId = alice.publicKeyB64, nonce = nonce, timestamp = now
-            ),
-            carol.privateKeyB64
-        )
-        val payload = PeerHandshakePayload(
-            id = UUID.randomUUID().toString(), fromUserId = carol.publicKeyB64, fromUsername = carol.displayName,
-            fromDisplayName = carol.displayName, fromHomeNode = carol.onionAddress, fromEncryptionPublicKey = carol.encPublicKeyB64,
-            timestamp = now, signature = sig, requestNonce = nonce, inReplyToNonce = null, targetUserId = alice.publicKeyB64, version = 2
-        )
-        handshake.handleConnectionRequest(packet(carol, "CONNECTION_REQUEST", payload).copy(signature = sig))
-        assertTrue(DmPacketHandler.isDmV2Seen(db, carol.publicKeyB64))
-        assertFalse(dm.handleDirectMessage(v1Message(carol, UUID.randomUUID().toString(), "v1 after v2 handshake"), alice))
-    }
 
-    @Test
-    fun authenticatedAck_latchesTheSender() = runBlocking {
-        val id = ourSentMessage(bob)
-        assertTrue(dm.handleDmAck(legacyAck(bob, id), alice))
-        assertTrue(DmPacketHandler.isDmV2Seen(db, bob.publicKeyB64))
-    }
 
     // ---------------------------------------------------------------- ACK domain separation
 

@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/data/WordCloudRuleTest.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -23,7 +22,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * R6: "nothing changes the Word Cloud". The phrase an account keeps is written when it is created; a
+ * "nothing changes the Word Cloud". The phrase an account keeps is written when it is created; a
  * restore brings back the account's own phrase and never the words typed to open the backup, unless the
  * archive carries none and the typed words provably derive the restored keys. Real BackupManager and
  * IdentityRepository on Robolectric.
@@ -57,7 +56,7 @@ class WordCloudRuleTest {
         return out.toByteArray()
     }
 
-    /** E3: exports are NSG2 (chunked, per-archive key); BackupArchiveTestSupport opens them. */
+    /** Exports are NSG2 (chunked, per-archive key); BackupArchiveTestSupport opens them. */
     private fun archivedIdentity(archive: ByteArray, typed: String): JSONObject {
         val zip = BackupArchiveTestSupport.zipOf(archive, typed)
         ZipInputStream(ByteArrayInputStream(zip)).use { zis ->

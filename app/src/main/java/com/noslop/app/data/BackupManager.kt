@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/BackupManager.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -13,7 +12,7 @@ import javax.crypto.spec.SecretKeySpec
 class LegacyBackupConfirmationRequiredException : Exception("Legacy unauthenticated backup archive detected")
 
 /**
- * D09: what a restore did. Callers must not treat [SuccessIdentityRecoveryRequired] as a failure:
+ * What a restore did. Callers must not treat [SuccessIdentityRecoveryRequired] as a failure:
  * the backup *was* applied, and the app has to restart into identity recovery.
  */
 sealed class ImportResult {
@@ -39,7 +38,7 @@ sealed class ImportResult {
 }
 
 /**
- * R5b: how the Word Cloud typed for an export compares with the one stored on this device. Compared in
+ * How the Word Cloud typed for an export compares with the one stored on this device. Compared in
  * canonical form (MnemonicGenerator.normalize). Only counts are kept, never the words.
  */
 sealed class WordCloudCheck {
@@ -73,7 +72,7 @@ object BackupManager {
 
     private const val BUFFER_BYTES = 64 * 1024
 
-    // E3: the archive format itself (NSG2; reading NSG1 and CBC) is in BackupArchiveFormat.
+    // The archive format itself (NSG2; reading NSG1 and CBC) is in BackupArchiveFormat.
     private const val WORD_CLOUD_MISMATCH = "The Word Cloud does not match this backup"
     private const val ARCHIVE_DAMAGED = "The backup file is damaged or was modified"
 
@@ -84,7 +83,7 @@ object BackupManager {
             if (success) {
                 backupFile
             } else {
-                // E3: an export that failed has no last chunk and can't be restored; don't keep it.
+                // An export that failed has no last chunk and can't be restored; don't keep it.
                 backupFile.delete()
                 null
             }
@@ -101,13 +100,13 @@ object BackupManager {
         mediaOption: BackupMediaOption = BackupMediaOption.OWNED_ONLY
     ): Boolean {
         Logger.info(TAG, "Starting data export...", "mediaOption=$mediaOption")
-        // C06 / C07 (E3): the zip is encrypted as it is written (BackupArchiveFormat, NSG2). No plaintext
+        // The zip is encrypted as it is written (BackupArchiveFormat, NSG2). No plaintext
         // copy of the backup, or of the group messages in it, is written anywhere.
         var archiveSealed = false
         return try {
             val dbFile = context.getDatabasePath(DB_NAME)
 
-            // Checkpoint WAL using Room openHelper and inspect status (F13)
+            // Checkpoint WAL using Room openHelper and inspect status
             try {
                 val db = NoSlopDatabase.getDatabase(context)
                 db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
@@ -122,7 +121,7 @@ object BackupManager {
                 Logger.warn(TAG, "WAL checkpoint failed: ${e.message}")
             }
 
-            // R5: the canonical Word Cloud, so the archive opens however the phrase is typed at restore.
+            // The canonical Word Cloud, so the archive opens however the phrase is typed at restore.
             val zipBytes = CountingOutputStream(BackupArchiveFormat.openForWriting(targetStream, MnemonicGenerator.normalize(mnemonic)))
             // Not `use`: after a failure the zip must not be finished nor its last chunk sealed (see finally).
             ZipOutputStream(BufferedOutputStream(zipBytes, BUFFER_BYTES)).let { zos ->
@@ -157,7 +156,7 @@ object BackupManager {
                         val idKeys = idRepo.loadIdentity() ?: return@runBlocking null
                         val burnable = idRepo.getBurnableIdentity()
                         val handle = idRepo.getHandle()
-                        // R6: the archive carries the account's own stored Word Cloud, never the words typed for
+                        // The archive carries the account's own stored Word Cloud, never the words typed for
                         // this export (they only encrypt the file). Unreadable -> no phrase in the archive.
                         val idMnemonic = idRepo.getMnemonic()?.takeIf { it.isNotBlank() }
                         if (idMnemonic == null) Logger.warn(TAG, "Stored Word Cloud unreadable; the archive carries none")
@@ -188,7 +187,7 @@ object BackupManager {
                         }
                     }
                     if (idObj != null) {
-                        // C06: Stream identity bytes directly to ZIP entry without writing plaintext file to disk
+                        // Stream identity bytes directly to ZIP entry without writing plaintext file to disk
                         zos.putNextEntry(ZipEntry("identity_backup.json"))
                         zos.write(idObj.toString().toByteArray(Charsets.UTF_8))
                         zos.closeEntry()
@@ -198,8 +197,8 @@ object BackupManager {
                     Logger.warn(TAG, "Failed to export identity JSON: ${e.message}")
                 }
 
-                // F10 / R11: Export decrypted group chat messages streaming into portable backup JSON.
-                // C06 (E3): straight into the archive; this used to go through a plaintext temp file. Each row
+                // Export decrypted group chat messages streaming into portable backup JSON.
+                // Straight into the archive; this used to go through a plaintext temp file. Each row
                 // is encoded in full before it is written, so a failure between rows still leaves valid JSON
                 // (the rows so far) rather than a broken entry that would make the whole restore fail.
                 var groupEntryOpen = false
@@ -268,7 +267,7 @@ object BackupManager {
                     }
                 }
 
-                // Add API keys as JSON for cross-device portability (S10: always export manifest even if empty)
+                // Add API keys as JSON for cross-device portability (always export manifest even if empty)
                 try {
                     val apiRepo = ApiKeyRepository(context)
                     val apiObj = org.json.JSONObject()
@@ -276,7 +275,7 @@ object BackupManager {
                         val k = apiRepo.getKey(slot)
                         if (!k.isNullOrBlank()) apiObj.put(slot, k)
                     }
-                    // C06: Stream API keys directly into zip without writing plaintext file to disk
+                    // Stream API keys directly into zip without writing plaintext file to disk
                     zos.putNextEntry(ZipEntry("api_keys_backup.json"))
                     zos.write(apiObj.toString().toByteArray(Charsets.UTF_8))
                     zos.closeEntry()
@@ -377,7 +376,7 @@ object BackupManager {
                         }
                     }
                 }
-                // E3: a section above may have logged a failure of the archive stream itself and carried on.
+                // A section above may have logged a failure of the archive stream itself and carried on.
                 if (zipBytes.failed) throw IOException("Writing the encrypted archive failed")
                 // Finishes the zip, seals the last chunk and closes targetStream.
                 zos.close()
@@ -390,7 +389,7 @@ object BackupManager {
             Logger.error(TAG, "Export failed: ${e.message}")
             false
         } finally {
-            // C07 (E3): after a failure the last chunk is never sealed, so the partial file can't be restored
+            // After a failure the last chunk is never sealed, so the partial file can't be restored
             // as if it were a complete backup; only the target is closed.
             if (!archiveSealed) {
                 try {
@@ -418,7 +417,7 @@ object BackupManager {
         is ImportResult.Failed -> false
     }
 
-    /** D09: the outcome of the restore. See [ImportResult]. */
+    /** The outcome of the restore. See [ImportResult]. */
     fun importBackup(
         context: Context,
         mnemonic: String,
@@ -426,12 +425,12 @@ object BackupManager {
         allowLegacyUnauthenticated: Boolean = false
     ): ImportResult {
         Logger.info(TAG, "Starting data import...")
-        // D09: set once the commit phase starts replacing live state; an exception before that leaves the device untouched.
+        // Set once the commit phase starts replacing live state; an exception before that leaves the device untouched.
         var commitStarted = false
-        // C06: internal cache only (media rollback snapshots). E3: the archive itself is never decrypted to a file.
+        // Internal cache only (media rollback snapshots). The archive itself is never decrypted to a file.
         val tempDir = File(context.cacheDir, "backup_ops").apply { mkdirs() }
         return try {
-            // C07 / C06 (E3): decrypted as it is read (BackupArchiveFormat: NSG2, and NSG1 / CBC from older builds).
+            // Decrypted as it is read (BackupArchiveFormat: NSG2, and NSG1 / CBC from older builds).
             val archive = when (val opened = BackupArchiveFormat.openForReading(BufferedInputStream(sourceStream, BUFFER_BYTES), mnemonic, allowLegacyUnauthenticated)) {
                 is BackupArchiveFormat.Opened.Readable -> opened
                 BackupArchiveFormat.Opened.TooSmall -> {
@@ -455,7 +454,7 @@ object BackupManager {
 
             var restoredKeystoreSealedIdentity = false
             var restoredFallbackIdentity = false
-            // C06: Stage exclusively in context.noBackupFilesDir
+            // Stage exclusively in context.noBackupFilesDir
             val stageDir = File(context.noBackupFilesDir, "restore_stage_${System.currentTimeMillis()}").apply { mkdirs() }
             var hasPortableIdentity = false
             var hasStagedDb = false
@@ -527,7 +526,7 @@ object BackupManager {
                             }
                             zis.closeEntry()
                         }
-                        // C07 (E3): read to the end before anything staged is used. The end is where a
+                        // Read to the end before anything staged is used. The end is where a
                         // truncated NSG2 file, and the NSG1 tag or CBC padding, is checked.
                         BackupArchiveFormat.drain(archive.plaintext)
                     }
@@ -552,7 +551,7 @@ object BackupManager {
                     )
                 }
 
-                // 1. Verify staged database integrity before committing (F13 / R09)
+                // 1. Verify staged database integrity before committing
                 // (An encrypted database from a 0.8.0 archive is checked with its key in step 4b.)
                 if (hasStagedDb && File(stageDir, BackupDbStage.ENTRY_PLAIN).exists()) {
                     val stagedDbFile = File(stageDir, BackupDbStage.ENTRY_PLAIN)
@@ -580,7 +579,7 @@ object BackupManager {
                     }
                 }
 
-                // 2. Validate staged identity JSON before committing (S06 / U01 / U02 / V01)
+                // 2. Validate staged identity JSON before committing
                 var parsedIdentityObj: org.json.JSONObject? = null
                 if (hasPortableIdentity) {
                     val stagedIdFile = File(stageDir, "identity_backup.json")
@@ -600,7 +599,7 @@ object BackupManager {
                     }
                 }
 
-                // 3. Validate staged API keys JSON (S06, S10)
+                // 3. Validate staged API keys JSON
                 var parsedApiObj: org.json.JSONObject? = null
                 val stagedApi = File(stageDir, "api_keys_backup.json")
                 if (stagedApi.exists()) {
@@ -612,7 +611,7 @@ object BackupManager {
                     }
                 }
 
-                // 4. Validate staged group messages JSON (S06)
+                // 4. Validate staged group messages JSON
                 var parsedGroupMsgsArray: org.json.JSONArray? = null
                 if (!stagedGroupMessagesJson.isNullOrBlank()) {
                     try {
@@ -650,7 +649,7 @@ object BackupManager {
                     }
                 }
 
-                // 5. D09: a legacy archive (no portable identity, keystore-sealed prefs only) restored on a
+                // 5. A legacy archive (no portable identity, keystore-sealed prefs only) restored on a
                 // device that can't open those prefs is rebuilt from the Word Cloud. Whether that rebuild gives
                 // the archive's identity is decided here, from the staged data, before anything is replaced.
                 // (It used to be decided after the commit, and a mismatch then reported "Import failed" with
@@ -672,7 +671,7 @@ object BackupManager {
                         }
                     } else null
 
-                // --- U02 / V02: MULTI-STORE SNAPSHOT FOR ATOMIC ROLLBACK ---
+                // --- MULTI-STORE SNAPSHOT FOR ATOMIC ROLLBACK ---
                 // Quiescence: Close active Room instance before snapshotting database files
                 NoSlopDatabase.closeInstance()
 
@@ -719,7 +718,7 @@ object BackupManager {
                     }
                 }
 
-                // V02: Media snapshotting
+                // Media snapshotting
                 val mediaBackupDir = File(tempDir, "media_backup_${System.currentTimeMillis()}").apply { mkdirs() }
                 val mediaOverwrittenBackups = mutableMapOf<File, File>()
                 val mediaCreatedFiles = mutableListOf<File>()
@@ -829,7 +828,7 @@ object BackupManager {
                             restorePrefsFromSnapshot(prefKeyName, apiSnapshots[prefKeyName], apiFile, apiBak)
                         }
 
-                        // V02: Rollback media files
+                        // Rollback media files
                         mediaCreatedFiles.forEach { it.delete() }
                         mediaOverwrittenBackups.forEach { (targetFile, bakFile) ->
                             if (bakFile.exists()) {
@@ -858,7 +857,7 @@ object BackupManager {
                         File(stageDir, "database.db").copyTo(targetDb, overwrite = true)
                     }
 
-                    // Commit 2: U01 - Restore authoritative identity via IdentityRepository API
+                    // Commit 2: restore authoritative identity via IdentityRepository API
                     if (hasPortableIdentity && parsedIdentityObj != null) {
                         val db = NoSlopDatabase.getDatabase(context)
                         val idRepo = IdentityRepository(context, db.appSettingDao())
@@ -907,7 +906,7 @@ object BackupManager {
                         }
                     }
 
-                    // Commit 4: Re-encrypt portable group chat messages using destination Keystore (S01, S06, R11)
+                    // Commit 4: Re-encrypt portable group chat messages using destination Keystore
                     if (parsedGroupMsgsArray != null) {
                         val groupMsgsArray = parsedGroupMsgsArray
                         val db = NoSlopDatabase.getDatabase(context)
@@ -968,7 +967,7 @@ object BackupManager {
                     val rolledBack = performFullRollback()
                     return ImportResult.Failed(rolledBack = rolledBack, reason = "Restore failed while applying: ${commitEx.message}")
                 } finally {
-                    // W05: Clean up snapshots ONLY when commit completely succeeded or rollback cleanly verified
+                    // Clean up snapshots ONLY when commit completely succeeded or rollback cleanly verified
                     if (commitSucceeded || rollbackCompleted) {
                         dbBackupFile?.delete()
                         dbWalBackupFile?.delete()
@@ -995,7 +994,7 @@ object BackupManager {
                 if (secureFile.exists()) secureFile.delete()
                 val derivedKeys = legacyRederivation.derivedKeys
                 if (derivedKeys == null || !legacyRederivation.matchesArchive) {
-                    // C15/D09: the Word Cloud doesn't rebuild this identity (a legacy non-deterministic one).
+                    // The Word Cloud doesn't rebuild this identity (a legacy non-deterministic one).
                     // The data is restored; the identity has to be recovered by the user.
                     Logger.error(TAG, "Mnemonic-derived identity does not match the restored one (${legacyRederivation.reason}). Quarantining identity; recovery required after restart.")
                     markIdentityQuarantined(context)
@@ -1014,7 +1013,7 @@ object BackupManager {
                         freshPrefs.edit().clear()
                             .putString("ed25519_private_key", derivedKeys.privateKeyB64)
                             .putString("enc_private_key", derivedKeys.encPrivateKeyB64)
-                            // R6: allowed only because matchesArchive proved these words derive the archived keys.
+                            // Allowed only because matchesArchive proved these words derive the archived keys.
                             .putString("mnemonic", legacyRederivation.cleanMnemonic)
                             .putString("pub_ed25519", derivedKeys.publicKeyB64)
                             .putString("pub_enc", derivedKeys.encPublicKeyB64)
@@ -1027,7 +1026,7 @@ object BackupManager {
                             .commit()
                         Logger.info(TAG, "Identity deterministically re-derived and hardware-encrypted for new device.")
                     } catch (recEx: Exception) {
-                        // D09: this used to report success with no identity and no recovery banner.
+                        // This used to report success with no identity and no recovery banner.
                         Logger.warn(TAG, "Automatic cross-device identity recovery failed: ${recEx.message}")
                         markIdentityQuarantined(context)
                         identityRecoveryRequired = true
@@ -1045,7 +1044,7 @@ object BackupManager {
         }
     }
 
-    /** D09: the Word Cloud rebuild of a legacy archive's identity, decided before the commit. */
+    /** The Word Cloud rebuild of a legacy archive's identity, decided before the commit. */
     internal data class LegacyRederivation(
         val handle: String,
         val cleanMnemonic: String,
@@ -1055,9 +1054,9 @@ object BackupManager {
     )
 
     /**
-     * D09: reads the handle and public key the archive's database recorded ([dbFile], opened read-only) and
+     * Reads the handle and public key the archive's database recorded ([dbFile], opened read-only) and
      * derives the identity from [mnemonic]. `matchesArchive` is false when the database names a different
-     * public key (an old, non-deterministic identity), records none (R6), or the derivation failed.
+     * public key (an old, non-deterministic identity), records none, or the derivation failed.
      */
     internal fun planLegacyRederivation(
         dbFile: File,
@@ -1102,7 +1101,7 @@ object BackupManager {
         } catch (e: Exception) {
             return LegacyRederivation(handle, cleanMnemonic, null, false, "derivation failed: ${e.message}")
         }
-        // R6: with no recorded key there is nothing to prove the typed words belong to this account, so they
+        // With no recorded key there is nothing to prove the typed words belong to this account, so they
         // must not become its Word Cloud (this used to count as a match).
         val expected = expectedPub
             ?: return LegacyRederivation(handle, cleanMnemonic, derived, false, "the archive records no public key to check the Word Cloud against")
@@ -1131,7 +1130,7 @@ object BackupManager {
         return entry
     }
 
-    /** D09: the flag IdentityRepository.needsIdentityRecovery reads after the restart. */
+    /** The flag IdentityRepository.needsIdentityRecovery reads after the restart. */
     private fun markIdentityQuarantined(context: Context) {
         try {
             kotlinx.coroutines.runBlocking {
@@ -1142,7 +1141,7 @@ object BackupManager {
         }
     }
 
-    /** R5: the NSG1 / CBC first-block key probe; see [BackupArchiveFormat.firstBlockIsZip]. */
+    /** The NSG1 / CBC first-block key probe; see [BackupArchiveFormat.firstBlockIsZip]. */
     internal fun firstBlockIsZip(key: SecretKeySpec, header: ByteArray, firstBlock: ByteArray, isGcm: Boolean): Boolean =
         BackupArchiveFormat.firstBlockIsZip(key, header, firstBlock, isGcm)
 
@@ -1172,16 +1171,6 @@ object BackupManager {
         return true
     }
 
-    private fun isInside(parent: File, child: File): Boolean {
-        return try {
-            val parentPath = parent.canonicalPath + File.separator
-            child.canonicalPath.startsWith(parentPath)
-        } catch (e: Exception) {
-            Logger.debug(TAG, "Canonical path check failed for child ${child.name}: ${e.message}")
-            false
-        }
-    }
-
     private fun addToZip(zos: ZipOutputStream, file: File, name: String) {
         zos.putNextEntry(ZipEntry(name))
         FileInputStream(file).use { input ->
@@ -1191,7 +1180,7 @@ object BackupManager {
     }
 
     /**
-     * Copies the current zip entry to [targetFile] (staging). E3: a failure to write on this device is a
+     * Copies the current zip entry to [targetFile] (staging). A failure to write on this device is a
      * [StagingWriteException]; any other failure comes from reading the archive.
      */
     private fun restoreFile(zis: ZipInputStream, targetFile: File) {
@@ -1226,7 +1215,7 @@ object BackupManager {
         }
     }
 
-    /** E3: writing a staged restore file failed on this device (not a problem with the archive). */
+    /** Writing a staged restore file failed on this device (not a problem with the archive). */
     private class StagingWriteException(cause: IOException) : IOException(cause.message, cause)
 
     /**

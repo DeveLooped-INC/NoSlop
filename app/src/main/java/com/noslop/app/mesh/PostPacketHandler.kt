@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/PostPacketHandler.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.data.*
@@ -23,15 +22,15 @@ class PostPacketHandler(
 
     companion object {
         /**
-         * D08: the metadata handed to auto-download. Its `sha256` is the digest the download is checked
-         * against, so it is kept only when the post's signature covers it (the C17 v2 encoding). With
+         * The metadata handed to auto-download. Its `sha256` is the digest the download is checked
+         * against, so it is kept only when the post's signature covers it (the v2 encoding). With
          * only the 8-field signature, a relay could attach the digest of its own substituted file.
          */
         internal fun downloadMetadata(metadata: MediaMetadata, digestIsSigned: Boolean): MediaMetadata =
             if (digestIsSigned || metadata.sha256 == null) metadata else metadata.copy(sha256 = null)
 
         /**
-         * P1-D: `origin_node` (and `mediaMetadata.origin_node`) are not covered by the post signature, so
+         * `origin_node` (and `mediaMetadata.origin_node`) are not covered by the post signature, so
          * any relay could point the media download of someone else's post at a host of its choosing. A
          * claimed origin is used only if it is the onion derived from the author's key (every NoSlop
          * sender sets its own identity's onion; nothing sets a third-party host). Returns the first such
@@ -76,7 +75,7 @@ class PostPacketHandler(
             postPay.privacy, postPay.mediaId, postPay.clearnetUrl
         )
         val sig = postPay.signature ?: ""
-        // R05: Enforce strict mediaId == mediaMetadata.id consistency
+        // Enforce strict mediaId == mediaMetadata.id consistency
         if (postPay.mediaMetadata != null && postPay.mediaId != postPay.mediaMetadata.id) {
             Logger.warn(TAG, "Rejected POST ${postPay.id}: mediaMetadata.id does not match mediaId")
             return false
@@ -108,7 +107,7 @@ class PostPacketHandler(
             }
         }
 
-        // P1-D: an unsigned origin is honoured only when it is the author's own onion.
+        // An unsigned origin is honoured only when it is the author's own onion.
         val originOnion = verifiedOriginOnion(postPay.authorId, postPay.originNode, postPay.mediaMetadata?.originNode)
         if (originOnion == null && (!postPay.originNode.isNullOrBlank() || !postPay.mediaMetadata?.originNode.isNullOrBlank())) {
             Logger.warn(TAG, "POST ${postPay.id}: origin_node is not the author's onion; ignored")
@@ -135,13 +134,13 @@ class PostPacketHandler(
             isOrphaned = false,
             mediaSize = postPay.mediaMetadata?.size ?: 0L
         )
-        // R07: Transactional and atomic post insertion
+        // Transactional and atomic post insertion
         val inserted = postDao.insertPostSafely(meshPost, signedMediaHash = if (isV2) mediaHash else null)
         if (!inserted) {
             Logger.debug(TAG, "Dropping POST ${postPay.id}: post exists with newer timestamp, is orphaned, or author mismatch")
             return true
         }
-        // R2: keep the signed digest so this post can be re-served through sync with its v2 signature.
+        // Keep the signed digest so this post can be re-served through sync with its v2 signature.
         if (isV2) repo.recordMediaDigest(postPay.mediaId, mediaHash)
 
         // New Broadcast Notifications
@@ -194,7 +193,7 @@ class PostPacketHandler(
                 Logger.warn(TAG, "POST ${postPay.id}: media digest not covered by the signature; downloading unverified")
             }
             autoDownload(
-                // P1-D: MediaManager falls back to metadata.originNode, so the unverified one is not passed on.
+                // MediaManager falls back to metadata.originNode, so the unverified one is not passed on.
                 downloadMetadata(postPay.mediaMetadata, isV2).copy(originNode = peerOnion),
                 "friends",
                 postPay.authorId,
@@ -239,7 +238,7 @@ class PostPacketHandler(
             val peer = peerDao.getPeerByPublicKey(editPay.authorId)
             val originOnion = verifiedOriginOnion(editPay.authorId, editPay.mediaMetadata?.originNode)
             val resolvedOnion = originOnion ?: peer?.onionAddress ?: packet.senderId
-            // S08/U06: Retain existing descriptor when media is retained without replacement
+            // Retain existing descriptor when media is retained without replacement
             val newMediaUrl = editPay.mediaId?.let { "noslop://$resolvedOnion/$it" }
             val newMediaType = if (editPay.mediaId != null) (editPay.mediaMetadata?.type ?: existingPost.mediaType) else null
             val newThumb = if (editPay.mediaId != null) (editPay.mediaMetadata?.thumbnailB64 ?: existingPost.thumbnailB64) else null
@@ -256,13 +255,13 @@ class PostPacketHandler(
                 mediaType = newMediaType,
                 thumbnailB64 = newThumb,
                 mediaSize = newSize,
-                privacy = effectivePrivacy, // S08: exact signed privacy
+                privacy = effectivePrivacy, // exact signed privacy
                 clearnetUrl = editPay.clearnetUrl,
                 signedMediaHash = if (isV2) mediaHash else null
             )
             if (success) {
                 Logger.info(TAG, "Applied EDIT_POST for ${editPay.postId}")
-                // D08: like POST, keep the signed digest for sync re-serving and download checks.
+                // Like POST, keep the signed digest for sync re-serving and download checks.
                 if (isV2) repo.recordMediaDigest(editPay.mediaId, mediaHash)
                 if (editPay.mediaMetadata != null) {
                     val peerOnion = originOnion ?: peer?.onionAddress

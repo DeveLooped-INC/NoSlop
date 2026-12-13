@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/AnnouncePeerAndGroupQueryE2Test.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -23,8 +22,8 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Round E2: S2 (ANNOUNCE_PEER v2 covers the onion address; only a key-derived onion is stored) and
- * G1 (GROUP_QUERY answered only for the authenticated member or admin). Real repository and Room
+ * ANNOUNCE_PEER v2 (it covers the onion address; only a key-derived onion is stored) and
+ * GROUP_QUERY (answered only for the authenticated member or admin). Real repository and Room
  * database; sends are captured by MeshTransport.sendInterceptorForTesting.
  */
 @RunWith(RobolectricTestRunner::class)

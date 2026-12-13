@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/MediaSyncAndAclRestoreTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -23,10 +22,10 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Round R2 — regression restore (git-history review):
- *  - G6-2 (5f9a127): comment media had no allow path in the media ACL → comment GIFs never loaded.
- *  - G7-1 / G5-4 (3ff08c6 + 5ac03bf): SYNC_RESPONSE only accepted the 8-field post signature and never
- *    carried the media SHA-256, so every C17 (v2-signed) media post/comment was rejected by sync, and the
+ * Regressions restored after a review of the git history:
+ *  - Comment media had no allow path in the media ACL → comment GIFs never loaded (5f9a127).
+ *  - SYNC_RESPONSE (3ff08c6 + 5ac03bf) only accepted the 8-field post signature and never
+ *    carried the media SHA-256, so every v2-signed (media-hash) media post/comment was rejected by sync, and the
  *    Tor-start re-issue loop stripped the hash binding from our own posts.
  * Real Room database, real repository and handlers; nothing is mocked.
  */

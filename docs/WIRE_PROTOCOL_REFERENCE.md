@@ -1,4 +1,4 @@
-# NoSlop — Mesh Wire Protocol Reference (Current State, 2026-11-03)
+# NoSlop — Mesh Wire Protocol Reference (Current State, 2026-12-10)
 
 > **Changing this protocol?** The iOS app in `mvp/` depends on it, and a wire change breaks it
 > silently: packets are dropped with no error on either phone. Put `wire:` or `protocol:` in the
@@ -22,6 +22,24 @@ This document merges what used to be two separate files
 payload types; that coverage is now folded into §2 below so there's one place
 to look up any packet's shape.
 
+> **⚠️ Breaking change (2026-12-08, pre-audit cleanup): one signed form per type.**
+> Every signed packet is accepted only in the form current Legacy and MVP
+> senders sign: `CryptoService.encodeForSigning` (length-prefixed fields) or a
+> `canonical*` helper on top of it (§7). The `|`-joined and `:`-joined forms, and
+> the forms that left fields unsigned, are refused (`COMMENT`, `EDIT_COMMENT`,
+> `DELETE_COMMENT`, the reaction and vote types, `IDENTITY_UPDATE`, `USER_EXIT`,
+> `CONNECTION_REJECTED`, `PEER_REMOVED`, `DELETE_MESSAGE`, the group types and
+> synced comments and reactions). `ANNOUNCE_DISCOVERABLE` has a new signed
+> form that covers every field (§7). v1 DMs are refused from everyone (§3
+> MESSAGE). `READ_RECEIPT`, `FOLLOW` / `UNFOLLOW` and the metadata reply to a
+> chunk-size-0 `MEDIA_REQUEST` are gone: no Legacy or MVP build sent them, or
+> nothing handled them. A peer on an older Legacy version must update before
+> its comments, edits, deletes and reactions are accepted again. On the first
+> Tor start after the update, the app re-signs its own posts and comments that
+> carry a retired form (`reissueLocalPostsWithCanonicalSignatures`,
+> `reissueLocalCommentsWithCanonicalSignatures`), so sync replies serve them in
+> the accepted form. TECHNICAL_REFERENCE §16.79.
+>
 > **⚠️ Breaking change (2026-10-07, review round 2 D07): v2-only handshakes.**
 > `CONNECTION_REQUEST` and `USER_HANDSHAKE` are accepted **only** with a
 > `canonicalHandshakePayloadV2` signature (§3, §7). Nodes running an older
@@ -111,7 +129,7 @@ properties use `camelCase`.
 ### 1.1 Envelope signature (round E2, 2026-10-13; review C09)
 
 `mesh/EnvelopeAuth.kt`. Before E2, `sender_id` was taken on trust: for the
-packet types with no signature of their own (`TYPING`, `READ_RECEIPT`,
+packet types with no signature of their own (`TYPING`, `READ_RECEIPT` (retired 2026-12),
 `SYNC_REQUEST`, `INVENTORY_SYNC_REQUEST`, `DM_SYNC_REQUEST`, `GROUP_QUERY`,
 `MEDIA_TRANSFER_ACK`), anyone who could reach an onion could claim to be one
 of its contacts, and the firewall, rate limits and cooldown reset trusted it.
@@ -180,39 +198,39 @@ same `(repo, db)` pair, method bodies moved verbatim per ADR-004):
 
 | # | `type` | Payload class | Signed string format | Handler (class.method) | Persistence |
 |---|---|---|---|---|---|
-| 1 | `POST` | `PostPayload` | `id\|authorId\|content\|timestamp` (+`\|authorAvatarB64` if set) | `PostPacketHandler.handlePost` | `postDao.insertPost`; triggers media auto-download |
-| 2 | `MESSAGE` | `EncryptedPayload` | Pairwise directional ChaCha20-Poly1305 with AAD (`v: 2`); v1 (unauthenticated) only from a key never seen speaking v2 | `DmPacketHandler.handleDirectMessage` | `messageDao.insertMessage`; outbox retry until `DM_ACK` |
-| 3 | `CONNECTION_REQUEST` | `PeerHandshakePayload` | `fromUserId\|fromUsername\|fromHomeNode\|timestamp` (+`\|authorAvatarB64`, `\|bio` if set) | `HandshakePacketHandler.handleConnectionRequest` | inserts untrusted `Peer`, sets `_incomingRequestFlow` |
-| 4 | `USER_HANDSHAKE` | `PeerHandshakePayload` | `fromUserId\|fromUsername\|fromHomeNode\|timestamp` (+`\|authorAvatarB64`, `\|bio` if set) | `HandshakePacketHandler.handleUserHandshake` | upserts `Peer` with `isTrusted = true` |
+| 1 | `POST` | `PostPayload` | `encodeForSigning(id, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl[, sha256])` (§7) | `PostPacketHandler.handlePost` | `postDao.insertPost`; triggers media auto-download |
+| 2 | `MESSAGE` | `EncryptedPayload` | Pairwise directional ChaCha20-Poly1305 with AAD (`v: 2`); v1 refused since 2026-12-08 | `DmPacketHandler.handleDirectMessage` | `messageDao.insertMessage`; outbox retry until `DM_ACK` |
+| 3 | `CONNECTION_REQUEST` | `PeerHandshakePayload` | `canonicalHandshakePayloadV2(...)`, v2 only (§7) | `HandshakePacketHandler.handleConnectionRequest` | inserts untrusted `Peer`, sets `_incomingRequestFlow` |
+| 4 | `USER_HANDSHAKE` | `PeerHandshakePayload` | `canonicalHandshakePayloadV2(...)`, v2 only (§7) | `HandshakePacketHandler.handleUserHandshake` | upserts `Peer` with `isTrusted = true` |
 | 5 | `SYNC_REQUEST` | `SyncRequestPayload` | n/a | `SyncPacketHandler.handleSyncRequest` | none — replies `SYNC_RESPONSE` |
-| 6 | `SYNC_RESPONSE` | `SyncResponsePayload` | per-post `id\|authorId\|content\|timestamp` | `SyncPacketHandler.handleSyncResponse` | `postDao.insertPost` per valid post; also processes `comments`/`reactions` arrays |
+| 6 | `SYNC_RESPONSE` | `SyncResponsePayload` | each post, comment and reaction in its own type's form (§7) | `SyncPacketHandler.handleSyncResponse` | `postDao.insertPost` per valid post; also processes `comments`/`reactions` arrays |
 | 7 | `INVENTORY_SYNC_REQUEST` | `InventorySyncRequestPayload` | n/a | `SyncPacketHandler.handleInventorySyncRequest` | none — replies with a `SYNC_RESPONSE` containing only missing/updated posts + their comments/reactions |
-| 8 | `COMMENT` | `CommentPayload` | `postId\|commentId\|content\|timestamp` | `CommentPacketHandler.handleComment` | `commentDao.insertComment` |
-| 9 | `REACTION` | `ReactionPayload` | `postId\|reactionType\|authorId\|timestamp` | `ReactionPacketHandler.handleReaction` | `reactionDao.insertReaction`/`deleteReactionById` per `action` |
-| 10 | `CHAT_REACTION` | `ChatReactionPayload` | `messageId\|reactionType\|authorId\|timestamp` | `ReactionPacketHandler.handleChatReaction` | reaction table keyed off `chat_messages.id`, add/remove per `action` |
-| 11 | `COMMENT_REACTION` | `CommentReactionPayload` | `commentId\|reactionType\|authorId\|timestamp` | `ReactionPacketHandler.handleCommentReaction` | `commentReactionDao.insertReaction`/`deleteReactionById` |
-| 12 | `VOTE` | `VotePayload` | `postId\|voteType\|authorId\|timestamp` | `ReactionPacketHandler.handleVote` | `voteDao.insertVote`/`deleteVoteById` per `action` |
-| 13 | `COMMENT_VOTE` | `CommentVotePayload` | `commentId\|voteType\|authorId\|timestamp` | `ReactionPacketHandler.handleCommentVote` | `commentVoteDao.insertVote`/`deleteVoteById` |
+| 8 | `COMMENT` | `CommentPayload` | `encodeForSigning(postId, commentId, content, timestamp, authorAvatarB64[, sha256])` | `CommentPacketHandler.handleComment` | `commentDao.insertComment` |
+| 9 | `REACTION` | `ReactionPayload` | `encodeForSigning(postId, reactionType, authorId, timestamp)` | `ReactionPacketHandler.handleReaction` | `reactionDao.insertReaction`/`deleteReactionById` per `action` |
+| 10 | `CHAT_REACTION` | `ChatReactionPayload` | `encodeForSigning(messageId, reactionType, authorId, timestamp)` | `ReactionPacketHandler.handleChatReaction` | reaction table keyed off `chat_messages.id`, add/remove per `action` |
+| 11 | `COMMENT_REACTION` | `CommentReactionPayload` | `encodeForSigning(commentId, reactionType, authorId, timestamp)` | `ReactionPacketHandler.handleCommentReaction` | `commentReactionDao.insertReaction`/`deleteReactionById` |
+| 12 | `VOTE` | `VotePayload` | `encodeForSigning(postId, voteType, authorId, timestamp)` | `ReactionPacketHandler.handleVote` | `voteDao.insertVote`/`deleteVoteById` per `action` |
+| 13 | `COMMENT_VOTE` | `CommentVotePayload` | `encodeForSigning(commentId, voteType, authorId, timestamp)` | `ReactionPacketHandler.handleCommentVote` | `commentVoteDao.insertVote`/`deleteVoteById` |
 | 14 | `ANNOUNCE_PEER` | `AnnouncePeerPayload` | `canonicalAnnouncePeerV2(authorId, onionAddress, timestamp)` (signed, v2 only since E2) | `HandshakePacketHandler.handleAnnouncePeer` | `peerDao.insertPeer(peer.copy(isOnline = true, lastSeenAt = now))` |
-| 15 | `IDENTITY_UPDATE` | `IdentityUpdatePayload` | `userId\|handle\|timestamp` (+`\|authorAvatarB64` if set) | `HandshakePacketHandler.handleIdentityUpdate` | updates `Peer.handle`/`Peer.authorAvatarB64` for `userId` |
-| 16 | `USER_EXIT` | `UserExitPayload` | `userId\|timestamp` (signed) | `HandshakePacketHandler.handleUserExit` | `peerDao.insertPeer(peer.copy(isOnline = false, lastSeenAt = now))` |
-| 17 | `EDIT_POST` | `EditPostPayload` | `postId\|authorId\|content\|timestamp` | `PostPacketHandler.handleEditPost` | updates `mesh_posts.content` if `!isOrphaned && timestamp >= existingPost.timestamp` |
-| 18 | `DELETE_POST` | `DeletePostPayload` | `postId\|authorId\|timestamp` | `PostPacketHandler.handleDeletePost` | marks `mesh_posts.isOrphaned = true` if `!isOrphaned && timestamp >= existingPost.timestamp` |
+| 15 | `IDENTITY_UPDATE` | `IdentityUpdatePayload` | `encodeForSigning(userId, handle, timestamp, authorAvatarB64, bio)` | `HandshakePacketHandler.handleIdentityUpdate` | updates `Peer.handle`/`Peer.authorAvatarB64` for `userId` |
+| 16 | `USER_EXIT` | `UserExitPayload` | `encodeForSigning(userId, timestamp)` | `HandshakePacketHandler.handleUserExit` | `peerDao.insertPeer(peer.copy(isOnline = false, lastSeenAt = now))` |
+| 17 | `EDIT_POST` | `EditPostPayload` | `encodeForSigning(postId, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl[, sha256])` (§7) | `PostPacketHandler.handleEditPost` | updates `mesh_posts.content` if `!isOrphaned && timestamp >= existingPost.timestamp` |
+| 18 | `DELETE_POST` | `DeletePostPayload` | `encodeForSigning(postId, authorId, timestamp)` | `PostPacketHandler.handleDeletePost` | marks `mesh_posts.isOrphaned = true` if `!isOrphaned && timestamp >= existingPost.timestamp` |
 | 19 | `MEDIA_REQUEST` / `MEDIA_CHUNK` / `MEDIA_RELAY_REQUEST` / `MEDIA_RECOVERY_FOUND` / `MEDIA_PENDING` / `MEDIA_TRANSFER_ACK` | see §5 | none | see §5 for routing (`GossipService` vs `MediaPacketHandler`/`MediaManager`) | see §5 |
-| 20 | `CONNECTION_REJECTED` | `ConnectionRejectedPayload` | `fromUserId\|timestamp` (signed, dual-mode: encodeForSigning & pipe) | `HandshakePacketHandler.handleConnectionRejected` | Deletes the untrusted `Peer` locally and triggers a decline notification |
-| 21 | `GROUP_INVITE` | `GroupInvitePayload` | `groupId\|title\|adminPublicKeyB64\|timestamp` | `HandshakePacketHandler.handleGroupInvite` | `groupChatDao.insertGroupChat` — only if the signature verifies against `adminPublicKeyB64`, our identity is in `members`, and any existing group of that id has the same admin |
-| 22 | `GROUP_UPDATE` | `GroupUpdatePayload` | `groupId\|title\|signerPublicKeyB64\|timestamp` | `HandshakePacketHandler.handleGroupUpdate` | `groupChatDao.insertGroupChat` with the merged member list, or `deleteGroupChat` if the update removed us |
-| 23 | `GROUP_DELETE` | `GroupDeletePayload` | `groupId\|delete\|adminPublicKeyB64\|timestamp` | `HandshakePacketHandler.handleGroupDelete` | `groupChatDao.deleteGroupChat` — admin only, signature-verified |
+| 20 | `CONNECTION_REJECTED` | `ConnectionRejectedPayload` | `encodeForSigning(fromUserId, timestamp)` | `HandshakePacketHandler.handleConnectionRejected` | Deletes the untrusted `Peer` locally and triggers a decline notification |
+| 21 | `GROUP_INVITE` | `GroupInvitePayload` | `canonicalGroupInvitePayload(...)` (§7) | `HandshakePacketHandler.handleGroupInvite` | `groupChatDao.insertGroupChat` — only if the signature verifies against `adminPublicKeyB64`, our identity is in `members`, and any existing group of that id has the same admin |
+| 22 | `GROUP_UPDATE` | `GroupUpdatePayload` | `canonicalGroupUpdatePayload(...)` (§7) | `HandshakePacketHandler.handleGroupUpdate` | `groupChatDao.insertGroupChat` with the merged member list, or `deleteGroupChat` if the update removed us |
+| 23 | `GROUP_DELETE` | `GroupDeletePayload` | `encodeForSigning(groupId, "delete", adminPublicKeyB64, timestamp)` | `HandshakePacketHandler.handleGroupDelete` | `groupChatDao.deleteGroupChat` — admin only, signature-verified |
 | 24 | `TYPING` | `TypingPayload` | **none — unsigned** | `DmPacketHandler.handleTyping` | none; updates the in-memory `peerTypingStates` flow |
-| 25 | `READ_RECEIPT` | `ReadReceiptPayload` | **none — unsigned** | `DmPacketHandler.handleReadReceipt` | `messageDao.markAsReadById(receipt.messageId)` |
-| 26 | `DELETE_MESSAGE` | `DeleteMessagePayload` | `messageId\|authorId\|timestamp` | `DmPacketHandler.handleDeleteMessage` | DM: `messageDao.deleteMessageByIdAndSender`; Group (if `group_id` set): `messageDao.deleteMessageById` after verifying author is message sender or group admin |
+| 25 | `READ_RECEIPT` | *(retired 2026-12-08)* | *(retired)* | *(retired — no Legacy or MVP build sent it, and the unsigned handler marked any message read for anyone; a receiver now logs it as an unknown type and ignores it)* | none |
+| 26 | `DELETE_MESSAGE` | `DeleteMessagePayload` | `encodeForSigning(messageId, authorId, timestamp)` | `DmPacketHandler.handleDeleteMessage` | DM: `messageDao.deleteMessageByIdAndSender`; Group (if `group_id` set): `messageDao.deleteMessageById` after verifying author is message sender or group admin |
 | 27 | `GROUP_MESSAGE` | *(retired)* | *(retired)* | *(retired — unencrypted cleartext packet eliminated per C22; all group messaging strictly uses pairwise E2EE `MESSAGE` fan-out)* | none |
-| 28 | `PEER_REMOVED` | `PeerRemovedPayload` | `userId|timestamp` (signed, supporting encodeForSigning and pipe) | `HandshakePacketHandler.handlePeerRemoved` | Deletes the peer and purges all of their posts, comments, reactions, and on-disk media files locally without remote re-notification |
+| 28 | `PEER_REMOVED` | `PeerRemovedPayload` | `encodeForSigning(userId, timestamp)` | `HandshakePacketHandler.handlePeerRemoved` | Deletes the peer and purges all of their posts, comments, reactions, and on-disk media files locally without remote re-notification |
 | 29 | `GROUP_QUERY` | `GroupQueryPayload` | n/a (envelope signature only; queries group state and member keys) | `HandshakePacketHandler.handleGroupQuery` | Answered only for a member or the admin, not banned, with `requester_id` = `sender_id` (G1); replies with `GROUP_SYNC` containing full group schema and `memberDetails` to the sender's stored onion (broadcast when none is stored — open) |
 | 30 | `GROUP_SYNC` | `GroupSyncPayload` | Canonical `canonicalGroupSyncPayload(groupId, groupChatJson, timestamp, sortedMemberDetails)` | `HandshakePacketHandler.handleGroupSync` | Merges group members, handles, and member details; verified against admin or member keys |
-| 31 | `EDIT_COMMENT` | `EditCommentPayload` | `postId|commentId|content|timestamp` (+`|authorAvatarB64`) (dual-mode: encodeForSigning & pipe in verifier & handler) | `CommentPacketHandler.handleEditComment` | updates `mesh_comments.content`, `timestamp`, `signature` |
-| 32 | `DELETE_COMMENT` | `DeleteCommentPayload` | `postId|commentId|authorId|timestamp` (dual-mode: encodeForSigning & pipe) | `CommentPacketHandler.handleDeleteComment` | marks `mesh_comments.content = '[Deleted]'` |
-| 33 | `FOLLOW` / `UNFOLLOW` | `FollowPayload` | `followedPublicKeyB64|followerPublicKeyB64|timestamp` (dual-mode: encodeForSigning & pipe) | `HandshakePacketHandler.handleFollow` | `peerDao.updateFollowState` |
+| 31 | `EDIT_COMMENT` | `EditCommentPayload` | `encodeForSigning(postId, commentId, content, timestamp, authorAvatarB64)` (the comment's own form, without a media hash) | `CommentPacketHandler.handleEditComment` | updates `mesh_comments.content`, `timestamp`, `signature` |
+| 32 | `DELETE_COMMENT` | `DeleteCommentPayload` | `encodeForSigning(postId, commentId, authorId, timestamp)` | `CommentPacketHandler.handleDeleteComment` | marks `mesh_comments.content = '[Deleted]'` |
+| 33 | `FOLLOW` / `UNFOLLOW` | *(retired 2026-12-10)* | *(retired)* | *(retired — no Legacy or MVP build sent it; following a creator is a `CONNECTION_REQUEST` from the secondary identity. A receiver now logs it as an unknown type and ignores it)* | none |
 | 34 | `ANNOUNCE_INVIDIOUS_INSTANCE` | *(retired)* | *(retired)* | *(retired — unauthenticated video instance gossip eliminated per C05 to prevent SSRF and resolver hijacking)* | none |
 | 35 | `DM_ACK` | `DmAckPayload` | AEAD directional ChaCha20-Poly1305 AAD authentication over `(msg_id, senderPub, recipientPub, timestamp)` | `DmPacketHandler.handleDmAck` | `messageDao.updateDeliveryStatus(msgId, 'DELIVERED')`; removes message from persistent outbox |
 
@@ -234,11 +252,10 @@ Notes:
   heartbeat-style ones included, also carries the envelope signature, §1.1.)
 - Row 15 (`IDENTITY_UPDATE`): the payload's field is named `handle` (not
   `displayName`), and the signed string uses that same field name —
-  `userId|handle|timestamp`.
-- Rows 3–4 (`CONNECTION_REQUEST`/`USER_HANDSHAKE`) verify signatures
-  on receipt using dual-mode verification: length-prefixed `CryptoService.encodeForSigning`
-  as primary, with fallback to legacy pipe-delimited strings (`fromUserId|fromUsername|fromHomeNode|timestamp`
-  + optional `authorAvatarB64` and `bio`).
+  `encodeForSigning(userId, handle, timestamp, authorAvatarB64, bio)`.
+- Rows 3–4 (`CONNECTION_REQUEST`/`USER_HANDSHAKE`) accept only the v2 form
+  (§7). Older encodings are recognised only to tell the user that the other
+  side must update NoSlop; they are never accepted.
 - `ANNOUNCE_PEER` (row 14) and `DM_SYNC_REQUEST` are whitelisted through
   the gossip firewall (`GossipService.processIncoming`), ensuring presence
   heartbeats and direct message sync packets are processed and peer online
@@ -279,10 +296,9 @@ On multi-identity Creator Nodes, outbound `POST` broadcasts dynamically stamp `s
   `allowMemberSelfRemove` is set. The admin can never be removed by an
   inbound packet. These two switches live on the `GroupChat` entity and were
   previously stored but never enforced on the wire.
-- Rows 24–25 (`TYPING`/`READ_RECEIPT`) are unsigned by design — they carry
-  no durable state and are cheap to spoof. `READ_RECEIPT` marks exactly the
-  message named by `messageId`; it used to mark the whole conversation read
-  and ignore that field entirely.
+- Row 24 (`TYPING`) is unsigned by design — it carries no durable state and
+  is cheap to spoof. Row 25 (`READ_RECEIPT`) was the other unsigned type; it
+  was retired on 2026-12-08 because no build sent it.
 
 ---
 
@@ -332,16 +348,16 @@ covers the digest already recorded for the post.
 | `ciphertext` | String | Encrypted payload (Base64) |
 | `group_id`? | String | Set when this DM is one fan-out leg of a group message; the receiver files it under this group's thread instead of a 1:1 thread. `null` for ordinary DMs. |
 | `timestamp`? | Long | Epoch timestamp |
-| `v` | Int | `2` = directional key + AAD `encodeForSigning("noslop-dm-v2", senderEdPub, recipientEdPub, id, group_id ?: "", timestamp)`; `1` = legacy (SHA3-256 of the X25519 secret, no AAD). Not authenticated; receivers always try v2 first |
+| `v` | Int | `2` = directional key + AAD `encodeForSigning("noslop-dm-v2", senderEdPub, recipientEdPub, id, group_id ?: "", timestamp)`. Informational: receivers open v2 only |
 
-**v1 latch (D05, 2026-10-10).** A receiver tries v2 first. It falls back to v1
-only for a 1:1 message, and only if the sender's key has never been seen
-speaking v2: a v2 message, an authenticated `DM_ACK`, or a v2-signed
-`CONNECTION_REQUEST` / `USER_HANDSHAKE` from that key sets
-`app_settings["dm_v2_seen_<key>"]` for good. v1 binds neither id nor direction,
-so a relay could otherwise reflect captured v1 traffic under a new id. Group
-legs are v2 only. Senders never produce v1: DMs written in the Hub web UI and
-DM sync re-sends are sealed as v2 too.
+**v1 refused (2026-12-08, `NOSLOP_V1_DM_REFUSED_V1`).** A v1 DM (SHA3-256 of
+the X25519 secret, no AAD) binds neither id, direction nor timestamp, so a
+relay could reflect or re-label captured traffic. From 2026-10-10 (D05) it was
+taken only from a key never seen speaking v2; it is now refused from everyone
+and logged (`not v2-authenticated (v1 DMs are no longer accepted)`). Every
+current Legacy and MVP sender, the Hub web UI and DM sync re-sends seal v2.
+DMs pulled from a Hub are stored as v2 in both directions. Old v1 history
+already on the phone still opens (`CryptoService.decryptDMForDisplay`).
 
 If a DM carries media, the decrypted plaintext is a JSON object
 `{"content": "<text>", "media": <MediaMetadata>}` rather than raw text;
@@ -493,7 +509,7 @@ onion address from the `ANNOUNCE_PEER` presence heartbeat (`onion_address`).
 | `author_avatar_b64`? | String | Sender's avatar, if set |
 | `bio`? | String | Sender's bio, if set |
 | `timestamp` | Long | Epoch timestamp |
-| `signature` | String | Signature over payload (using colons `:`) |
+| `signature` | String | Signature over `encodeForSigning("noslop-announce-discoverable-v2", authorId, handle, onionAddress, encPublicKey, isCreator, fundMeLink, authorAvatarB64, bio, timestamp)` (`SigningPayloads.announceDiscoverable`) — every field, behind a domain label |
 
 ### IDENTITY_UPDATE
 **Type:** `IDENTITY_UPDATE` · class `IdentityUpdatePayload`
@@ -505,7 +521,7 @@ onion address from the `ANNOUNCE_PEER` presence heartbeat (`onion_address`).
 | `author_avatar_b64`? | String | New avatar, if changed |
 | `bio`? | String | New bio, if changed |
 | `timestamp` | Long | Epoch timestamp |
-| `signature` | String | Signature over `userId\|handle\|timestamp` (+`\|authorAvatarB64` if present) |
+| `signature` | String | Signature over `encodeForSigning(userId, handle, timestamp, authorAvatarB64, bio)` |
 
 ### USER_EXIT
 **Type:** `USER_EXIT` · class `UserExitPayload`
@@ -514,7 +530,7 @@ onion address from the `ANNOUNCE_PEER` presence heartbeat (`onion_address`).
 |---|---|---|
 | `user_id` | String | Exiting peer's public key |
 | `timestamp` | Long | Epoch timestamp |
-| `signature` | String | Signature over `userId\|timestamp` |
+| `signature` | String | Signature over `encodeForSigning(userId, timestamp)` |
 
 ### CONNECTION_REJECTED
 **Type:** `CONNECTION_REJECTED` · class `ConnectionRejectedPayload`
@@ -523,7 +539,7 @@ onion address from the `ANNOUNCE_PEER` presence heartbeat (`onion_address`).
 |---|---|---|
 | `from_user_id` | String | Public key of the peer who declined |
 | `timestamp` | Long | Epoch timestamp |
-| `signature` | String | Signature over `fromUserId\|timestamp` |
+| `signature` | String | Signature over `encodeForSigning(fromUserId, timestamp)` |
 
 Sent by the identity the request addressed. Since 2026-10-07 it can also arrive
 as the answer on the requester's own connection (§3.1), and the decliner
@@ -555,7 +571,7 @@ new prompt. Received `CONNECTION_REJECTED` only cancels our own
 | `post_id` | String | ID of the post being tombstoned |
 | `author_id` | String | Claimed author's public key (verifying key) |
 | `timestamp` | Long | Epoch timestamp |
-| `signature` | String | Signature over `postId\|authorId\|timestamp` |
+| `signature` | String | Signature over `encodeForSigning(postId, authorId, timestamp)` |
 
 ### COMMENT
 **Type:** `COMMENT` · class `CommentPayload` (nests `CommentData`)
@@ -566,7 +582,7 @@ new prompt. Received `CONNECTION_REJECTED` only cancels our own
 | `comment` | Object (`CommentData`) | `id, author_id, author_name, author_avatar_b64?, content, timestamp, signature` |
 | `parent_comment_id`? | String | For threaded replies |
 
-`CommentData.signature` covers `postId|commentId|content|timestamp`.
+`CommentData.signature` covers `encodeForSigning(postId, commentId, content, timestamp, authorAvatarB64)`, with the media's SHA-256 appended when the comment carries media (`SigningPayloads.comment`).
 
 ### REACTION / CHAT_REACTION / COMMENT_REACTION
 
@@ -622,7 +638,7 @@ new prompt. Received `CONNECTION_REJECTED` only cancels our own
 `posts[i].media_metadata.sha256` and `comments[i].media_metadata.sha256` carry
 the signed media digest (from 2026-10-08). The sender takes it from the
 `media_owner` index, or hashes its local copy; a missing or wrong digest can
-only make the receiver fall back to (or fail) the 8-field / legacy check,
+only make the receiver fall back to (or fail) the form without the digest,
 never accept a forged item.
 `ReactionSyncData`: `id, post_id, author_id, reaction_type, timestamp, signature`
 
@@ -648,7 +664,7 @@ timestamp-based replies leave them `null`).
 | `allow_member_invites`? | Boolean | Whether non-admin members are permitted to invite peers (default: true) |
 | `allow_member_self_remove`? | Boolean | Whether members may voluntarily leave the group (default: true) |
 | `timestamp` | Long | Epoch milliseconds |
-| `signature` | String | Signature over `groupId|title|adminPublicKeyB64|timestamp` |
+| `signature` | String | Signature over `canonicalGroupInvitePayload(...)` (§7); the 7-field form is refused |
 | `admin_onion`? | String | Onion address of group admin |
 | `admin_enc_public_key`? | String | X25519 encryption public key of group admin |
 
@@ -717,7 +733,7 @@ it learns. A leave goes to the other members and the admin.
 | `group_id` | String | Group identifier |
 | `admin_public_key` | String | Claimed admin key; must equal the stored group's admin |
 | `timestamp` | Long | Epoch milliseconds |
-| `signature` | String | Signature over `groupId\|delete\|adminPublicKeyB64\|timestamp` |
+| `signature` | String | Signature over `encodeForSigning(groupId, "delete", adminPublicKeyB64, timestamp)` |
 
 ### GROUP_QUERY
 **Type:** `GROUP_QUERY` · class `GroupQueryPayload`
@@ -800,7 +816,7 @@ a member that missed one could never catch up through `GROUP_QUERY`.
 | `author_avatar_b64`? | String | Author avatar Base64, if set |
 | `content` | String | New comment content |
 | `timestamp` | Long | Epoch milliseconds |
-| `signature` | String | Signature over `postId|commentId|content|timestamp` (+`|authorAvatarB64`) |
+| `signature` | String | Signature over `encodeForSigning(postId, commentId, content, timestamp, authorAvatarB64)`, the comment's own form, so the stored signature still verifies when sync re-serves the edited comment |
 
 ### DELETE_COMMENT
 **Type:** `DELETE_COMMENT` · class `DeleteCommentPayload`
@@ -811,18 +827,16 @@ a member that missed one could never catch up through `GROUP_QUERY`.
 | `comment_id` | String | ID of the comment being deleted |
 | `author_id` | String | Author's public key (verifying key) |
 | `timestamp` | Long | Epoch milliseconds |
-| `signature` | String | Signature over `postId|commentId|authorId|timestamp` |
+| `signature` | String | Signature over `encodeForSigning(postId, commentId, authorId, timestamp)` |
 
-### FOLLOW / UNFOLLOW
-**Types:** `FOLLOW`, `UNFOLLOW` · class `FollowPayload`
+### FOLLOW / UNFOLLOW (retired 2026-12-10)
 
-| Field | Type | Description |
-|---|---|---|
-| `followed_public_key` | String | Public key of the node being followed |
-| `follower_public_key` | String | Public key of the follower (verifying key) |
-| `timestamp` | Long | Epoch milliseconds |
-| `signature` | String | Signature over `followedPublicKeyB64|followerPublicKeyB64|timestamp` |
-| `action` | String | `"follow"` or `"unfollow"` |
+No Legacy or MVP build sent these. Following a creator is a
+`CONNECTION_REQUEST` from the secondary identity (and, for a creator hosted
+on a Home HUB, the Hub's follower notice). `FollowPayload`, its handler and
+its verifier rule are removed (`NOSLOP_NO_FOLLOW_PROTOCOL_V1`); a receiver
+logs either type as unknown and ignores it. The `peers.isFollowing` column stays so the Room
+schema doesn't change; nothing sets it.
 
 ### DM_ACK (Direct Message Delivery Acknowledgment)
 **Type:** `DM_ACK` · class `DmAckPayload`
@@ -866,17 +880,12 @@ or the other way round.
 | `is_typing` | Boolean | Whether the indicator should show |
 | `timestamp` | Long | Epoch milliseconds |
 
-### READ_RECEIPT
-**Type:** `READ_RECEIPT` · class `ReadReceiptPayload` · **unsigned**
+### READ_RECEIPT (retired 2026-12-08)
 
-| Field | Type | Description |
-|---|---|---|
-| `message_id` | String | The specific message being acknowledged |
-| `reader_public_key` | String | Reader's public key |
-| `timestamp` | Long | Epoch milliseconds |
-
-Blank `message_id` is rejected. Neither of these two types is signed, so
-neither should be treated as evidence of anything.
+No Legacy or MVP build sent it, and the unsigned handler marked any message
+named in it as read, whoever sent the receipt. `ReadReceiptPayload` and the
+handler are removed; a receiver logs it as an unknown type and ignores it. `TYPING` is unsigned,
+so it shouldn't be treated as evidence of anything.
 
 ### PEER_REMOVED
 **Type:** `PEER_REMOVED` · class `PeerRemovedPayload`
@@ -885,7 +894,7 @@ neither should be treated as evidence of anything.
 |---|---|---|
 | `user_id` | String | Public key of the peer initiating the removal |
 | `timestamp` | Long | Epoch milliseconds |
-| `signature` | String | Signature over `userId\|timestamp` (supporting both `encodeForSigning` and pipe) |
+| `signature` | String | Signature over `encodeForSigning(userId, timestamp)` |
 
 Directly informs a connected peer that they have been removed from contacts, triggering symmetric peer deletion and complete local content/media purging.
 
@@ -897,7 +906,7 @@ Directly informs a connected peer that they have been removed from contacts, tri
 | `message_id` | String | ID of the message to delete |
 | `author_id` | String | Public key of the user requesting deletion |
 | `timestamp` | Long | Epoch milliseconds |
-| `signature` | String | Signature over `messageId\|authorId\|timestamp` |
+| `signature` | String | Signature over `encodeForSigning(messageId, authorId, timestamp)` |
 | `group_id` | String? | Optional. When present, enables group-mode authorization: the deleter may be either the message's original author or the group admin. When absent, only the message's original sender may delete it (DM mode). |
 
 **DM mode** (`group_id` absent): `authorId` must equal `packet.senderId` and
@@ -1007,7 +1016,7 @@ format. Accepted items are inserted via `commentDao` / `reactionDao`.
 
 - Broadcast on `logout()` and from `NoSlopForegroundService.onDestroy()`.
 - Payload: `UserExitPayload {userId, timestamp, signature}`, signed string
-  `userId|timestamp`.
+  `encodeForSigning(userId, timestamp)`.
 - `handleUserExit`: rejects if `exitPay.userId != packet.senderId` (logged as
   `"Rejected USER_EXIT: userId does not match packet sender"`); otherwise
   verifies the signature and, on success, immediately sets
@@ -1024,7 +1033,7 @@ format. Accepted items are inserted via `commentDao` / `reactionDao`.
 
 | Type | Payload | Role |
 |---|---|---|
-| `MEDIA_REQUEST` | `MediaRequestPayload {media_id, chunk_index, chunk_size, byte_offset?, byte_length?, access_key?, hls_file?, origin_onion?, timestamp?}` | Requests a byte range of a media item, addressed (`targetUserId`, hops=1) to the media's holder. `chunk_size` and `byte_length` must be in `1..262144` (256 KB, `MAX_CHUNK_BYTES`) and `byte_offset ≥ 0`; `chunk_size = 0` with no `byte_length` is a metadata request. Since Round B the packet is **signed** (see "Signed media requests" below) and carries `timestamp` (ms). The reply goes to the requester's stored onion, or — for a non-contact with a valid signature — to the onion derived from its public key (C03/R6b); `origin_onion` is never used as a reply target. `access_key` is ignored (see "Who is served"). |
+| `MEDIA_REQUEST` | `MediaRequestPayload {media_id, chunk_index, chunk_size, byte_offset?, byte_length?, access_key?, hls_file?, origin_onion?, timestamp?}` | Requests a byte range of a media item, addressed (`targetUserId`, hops=1) to the media's holder. `chunk_size` and `byte_length` must be in `1..262144` (256 KB, `MAX_CHUNK_BYTES`) and `byte_offset ≥ 0`; `chunk_size = 0` with no `byte_length` was a metadata request; nothing sends one, and since 2026-12-08 it gets no answer (`NOSLOP_NO_METADATA_RESPONSE_V1`: the `MEDIA_METADATA_RESPONSE` it used to get was handled by nothing). Since Round B the packet is **signed** (see "Signed media requests" below) and carries `timestamp` (ms). The reply goes to the requester's stored onion, or — for a non-contact with a valid signature — to the onion derived from its public key (C03/R6b); `origin_onion` is never used as a reply target. `access_key` is ignored (see "Who is served"). |
 | `MEDIA_CHUNK` | `MediaChunkPayload {media_id, chunk_index, total_chunks, data (Base64), total_size?}` | Carries one chunk's bytes. `total_size` (optional Long) communicates the sender's known file size so receivers with indeterminate metadata can compute accurate download progress. |
 | `MEDIA_RELAY_REQUEST` | `MediaRelayRequestPayload {media_id}` (other fields of the class are no longer populated) | "Do you hold this media?" — sent hops=1, addressed, to each **direct** trusted peer (or member of the owning group) when the author is unreachable. Never forwarded (Round B, D03). |
 | `MEDIA_RECOVERY_FOUND` | `MediaRecoveryFoundPayload {media_id, onion_address?}` | Direct answer (hops=1, addressed) from a peer that holds the file **and** whose own ACL authorises the asker. The receiver downloads from the answering peer's **stored** onion; `onion_address` is informational only. |
@@ -1036,7 +1045,7 @@ format. Accepted items are inserted via `commentDao` / `reactionDao`.
 > the DM identity for DM media, the **burnable** identity for a temporary
 > contact or a contact bound to the burnable identity, the burnable identity
 > (falling back to main) when the holder is not a contact at all, and main
-> otherwise. The responder answers (`MEDIA_METADATA_RESPONSE`, `MEDIA_CHUNK`,
+> otherwise. The responder answers (`MEDIA_CHUNK`,
 > `MEDIA_RECOVERY_FOUND`) as `MediaManager.responderIdentity`: the local
 > identity the request was addressed to (`targetUserId`) if it is one of ours,
 > else the burnable identity for a temporary/burnable-bound peer, else main —
@@ -1146,40 +1155,45 @@ and still accurate.
 | Packet type | Signed string |
 |---|---|
 | *every packet* (envelope, since E2) | `encodeForSigning("noslop-env-v1", id, type, senderId, targetUserId, signature, envTs, sha256(payload))` in `env_sig`, by `senderId` (§1.1) |
-| `POST` / `SYNC_RESPONSE.posts[i]` | **v2** (when `media_metadata.sha256` is set): `encodeForSigning(id, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl, sha256)`. Otherwise canonical 8-field `encodeForSigning(id, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl)`. Both forms are accepted by the live handler and, since 2026-10-08, by sync. Legacy unauthenticated fallback restricted strictly to public posts without attachments (`id\|authorId\|content\|timestamp` + optional avatar). |
-| `COMMENT` / `SYNC_RESPONSE.comments[i]` | **v2** (when `media_metadata.sha256` is set): `encodeForSigning(postId, commentId, content, timestamp, authorAvatarB64, sha256)`. Otherwise `encodeForSigning(postId, commentId, content, timestamp, authorAvatarB64)`, `encodeForSigning(postId, commentId, content, timestamp)`, or pipe `postId\|commentId\|content\|timestamp` (+`\|authorAvatarB64`) |
-| `REACTION` / `SYNC_RESPONSE.reactions[i]` | `postId\|reactionType\|authorId\|timestamp` |
-| `CHAT_REACTION` | `messageId\|reactionType\|authorId\|timestamp` |
-| `COMMENT_REACTION` | `commentId\|reactionType\|authorId\|timestamp` |
-| `VOTE` | `postId\|voteType\|authorId\|timestamp` |
-| `COMMENT_VOTE` | `commentId\|voteType\|authorId\|timestamp` |
-| `ANNOUNCE_PEER` | `encodeForSigning("noslop-announce-v2", authorId, onionAddress, timestamp)` (v2 only since E2; v1 `authorId\|timestamp` refused) |
-| `IDENTITY_UPDATE` | `userId\|handle\|timestamp` (+`\|authorAvatarB64` if set) (+`\|bio` if set) |
-| `USER_EXIT` | `userId\|timestamp` |
-| `ANNOUNCE_DISCOVERABLE` | `authorId:handle:onionAddress:encPublicKey:isCreator:fundMeLink:authorAvatarB64:bio:timestamp` (using colons `:` instead of pipes) |
-| `EDIT_POST` | **v2** (when `media_metadata.sha256` is set): `encodeForSigning(postId, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl, sha256)`. Otherwise canonical 8-field `encodeForSigning(postId, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl)`. Legacy fallbacks strictly eliminated; complete signed state is atomically persisted to database. A caption-only edit of a media post carries the recorded digest, so it is v2-signed (D08). |
-| `DELETE_POST` | `postId\|authorId\|timestamp` |
-| `CONNECTION_REJECTED` | `fromUserId\|timestamp` (supporting encodeForSigning and pipe) |
-| `CONNECTION_REQUEST` / `USER_HANDSHAKE` | **v2 only** (D07 hard break): `encodeForSigning("noslop-hs-v2", fromUserId, fromUsername, fromHomeNode, fromEncryptionPublicKey, targetUserId, nonce, timestamp, authorAvatarB64?, bio?[, intro])` with `nonce` = `request_nonce` (request) or `in_reply_to_nonce` (handshake); `intro` only when present (D10b). The legacy `fromUserId\|fromUsername\|fromHomeNode\|timestamp` forms are rejected. |
-| `GROUP_INVITE` | Canonical `canonicalGroupInvitePayload(groupId, title, adminPublicKeyB64, signerPublicKeyB64, timestamp, sortedMembers, allowMemberInvites, allowMemberSelfRemove, description, avatarB64, adminOnion, adminEncPublicKey, sortedMemberDetails, sortedMemberHandles)`. Legacy 7-field fallback strictly restricted to admin self-signed payloads with empty unsigned fields. |
-| `GROUP_UPDATE` | Canonical 13-field presence-encoded `canonicalGroupUpdatePayload(groupId, encodeOptString(wireTitle), signerPublicKeyB64, timestamp, sortedAdded, sortedRemoved, encodeOptBanned(banned), encodeOptString(wireDesc), encodeOptString(wireAvatar), encodeOptBool(wireAllowInvites), encodeOptBool(wireAllowSelfRemove), sortedMemberDetails, sortedMemberHandles)`. Distinguishes absent (`ABSENT`) from cleared (`CLEAR`) values per W03. |
-| `GROUP_SYNC` | Canonical `canonicalGroupSyncPayload(groupId, groupChatJson, timestamp, sortedMemberDetails)`. Legacy fallback only permitted when `memberDetails` is empty. |
-| `GROUP_DELETE` | `groupId\|delete\|adminPublicKeyB64\|timestamp` |
-| `PEER_REMOVED` | `userId\|timestamp` (supporting encodeForSigning and pipe) |
+| `POST` / `SYNC_RESPONSE.posts[i]` | **v2** (when `media_metadata.sha256` is set): `encodeForSigning(id, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl, sha256)`. Otherwise the 8-field `encodeForSigning(id, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl)`. Both are accepted by the live handler and by sync. |
+| `COMMENT` / `SYNC_RESPONSE.comments[i]` | `SigningPayloads.comment`: `encodeForSigning(postId, commentId, content, timestamp, authorAvatarB64, sha256)` when the comment carries media and was signed with its digest, otherwise `encodeForSigning(postId, commentId, content, timestamp, authorAvatarB64)`. The forms without the avatar and the `\|`-joined forms are refused since 2026-12-08 |
+| `REACTION` / `SYNC_RESPONSE.reactions[i]` | `encodeForSigning(postId, reactionType, authorId, timestamp)` (`SigningPayloads.reaction`) |
+| `CHAT_REACTION` | `encodeForSigning(messageId, reactionType, authorId, timestamp)` |
+| `COMMENT_REACTION` | `encodeForSigning(commentId, reactionType, authorId, timestamp)` |
+| `VOTE` | `encodeForSigning(postId, voteType, authorId, timestamp)` |
+| `COMMENT_VOTE` | `encodeForSigning(commentId, voteType, authorId, timestamp)` |
+| `ANNOUNCE_PEER` | `encodeForSigning("noslop-announce-v2", authorId, onionAddress, timestamp)` (v2 only since E2) |
+| `IDENTITY_UPDATE` | `encodeForSigning(userId, handle, timestamp, authorAvatarB64, bio)` |
+| `USER_EXIT` | `encodeForSigning(userId, timestamp)` |
+| `ANNOUNCE_DISCOVERABLE` | `encodeForSigning("noslop-announce-discoverable-v2", authorId, handle, onionAddress, encPublicKey, isCreator, fundMeLink, authorAvatarB64, bio, timestamp)` (`SigningPayloads.announceDiscoverable`, since 2026-12-08). The `:`-joined forms it replaces were ambiguous when a handle or bio held `:`, and two of them left the link, avatar and bio unsigned; they are refused |
+| `EDIT_POST` | **v2** (when `media_metadata.sha256` is set): `encodeForSigning(postId, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl, sha256)`. Otherwise the 8-field `encodeForSigning(postId, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl)`. The complete signed state is persisted atomically. A caption-only edit of a media post carries the recorded digest, so it is v2-signed (D08). |
+| `DELETE_POST` | `encodeForSigning(postId, authorId, timestamp)` |
+| `CONNECTION_REJECTED` | `encodeForSigning(fromUserId, timestamp)` |
+| `CONNECTION_REQUEST` / `USER_HANDSHAKE` | **v2 only** (D07 hard break): `encodeForSigning("noslop-hs-v2", fromUserId, fromUsername, fromHomeNode, fromEncryptionPublicKey, targetUserId, nonce, timestamp, authorAvatarB64?, bio?[, intro])` with `nonce` = `request_nonce` (request) or `in_reply_to_nonce` (handshake); `intro` only when present (D10b). Older forms are recognised only to report "peer must update". |
+| `GROUP_INVITE` | `canonicalGroupInvitePayload(groupId, title, adminPublicKeyB64, signerPublicKeyB64, timestamp, sortedMembers, allowMemberInvites, allowMemberSelfRemove, description, avatarB64, adminOnion, adminEncPublicKey, sortedMemberDetails, sortedMemberHandles)`, signed by the admin or a member. The 7-field form is refused since 2026-12-08 |
+| `GROUP_UPDATE` | 13-field presence-encoded `canonicalGroupUpdatePayload(groupId, encodeOptString(wireTitle), signerPublicKeyB64, timestamp, sortedAdded, sortedRemoved, encodeOptBanned(banned), encodeOptString(wireDesc), encodeOptString(wireAvatar), encodeOptBool(wireAllowInvites), encodeOptBool(wireAllowSelfRemove), sortedMemberDetails, sortedMemberHandles)`. Distinguishes absent (`ABSENT`) from cleared (`CLEAR`) values per W03. |
+| `GROUP_SYNC` | `canonicalGroupSyncPayload(groupId, groupChatJson, timestamp, sortedMemberDetails)`. The 3-field and `\|`-joined forms that skipped the member directory are refused since 2026-12-08 |
+| `GROUP_DELETE` | `encodeForSigning(groupId, "delete", adminPublicKeyB64, timestamp)` |
+| `PEER_REMOVED` | `encodeForSigning(userId, timestamp)` |
 | `DM_ACK` | AEAD authenticated with directional key `HKDF-SHA256(sharedSecret, recipientEdPub -> senderEdPub)` and AAD `encodeForSigning("noslop-dm-ack-v3", recipientEdPub, senderEdPub, msgId, "", timestamp)` in `ack_ciphertext`; legacy form with label `"noslop-dm-v2"` in `ciphertext` (accepted only until the peer sends the new form; plaintext must be `"ACK"`) |
-| `DELETE_MESSAGE` | `messageId\|authorId\|timestamp` — DM: only message author; Group (if `group_id` set): author or admin |
-| `GROUP_MESSAGE` | `groupId|id|content|timestamp|senderId` (legacy receive-only, verified against sender key) |
-| `EDIT_COMMENT` | `postId|commentId|content|timestamp` (+`|authorAvatarB64` if set) (supporting encodeForSigning and pipe) |
-| `DELETE_COMMENT` | `postId|commentId|authorId|timestamp` (supporting encodeForSigning and pipe) |
-| `FOLLOW` / `UNFOLLOW` | `followedPublicKeyB64|followerPublicKeyB64|timestamp` (supporting encodeForSigning and pipe) |
-| `TYPING` / `READ_RECEIPT` | *(no inner signature by design; envelope signature only)* |
+| `DELETE_MESSAGE` | `encodeForSigning(messageId, authorId, timestamp)` — DM: only message author; Group (if `group_id` set): author or admin |
+| `GROUP_MESSAGE` | *(retired, C22; no handler — group messages are pairwise `MESSAGE` legs)* |
+| `EDIT_COMMENT` | `encodeForSigning(postId, commentId, content, timestamp, authorAvatarB64)`: the comment's own form without a media hash, so the signature an edit leaves in the comments table still verifies when sync re-serves the comment |
+| `DELETE_COMMENT` | `encodeForSigning(postId, commentId, authorId, timestamp)` |
+| `FOLLOW` / `UNFOLLOW`, `READ_RECEIPT` | *(retired 2026-12)* |
+| `TYPING` | *(no inner signature by design; envelope signature only)* |
 
 All signature operations use Ed25519 (`CryptoService.sign`/`verify`), Base64
-no-wrap encoding, over the UTF-8 bytes of the literal pipe-delimited string.
-Reconstructing the exact same string from received fields is the verifier's
-job — field reordering or extra fields do not automatically invalidate or
-validate a signature; each packet type's verifier must know its precise
-format (this table is the canonical list).
+no-wrap encoding, over the UTF-8 bytes of the signed string.
+`CryptoService.encodeForSigning(a, b, …)` joins `<length>:<value>` for each
+field with nothing between them, where `<length>` is the field's
+`String.length` (UTF-16 code units) and a null field is `0:`. Reconstructing
+the exact same string from received fields is the verifier's job; each packet
+type has exactly one accepted form (two for posts and comments with media),
+and this table is the canonical list. Where sender, handler and
+`MeshPacketVerifier` share a format, it lives in one function
+(`mesh/SigningPayloads.kt`, the `canonical*` helpers), so the copies can't
+drift apart.
 
 ---
 

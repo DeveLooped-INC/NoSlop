@@ -366,7 +366,7 @@ fun FullScreenFeedCard(
 
         val upvotes = votes.count { it.voteType == "upvote" }
         val downvotes = votes.count { it.voteType == "downvote" }
-        val explicitNegativeReactions = reactions.count { it.reactionType in setOf("downvote", "slop", "vomit", "clown", "noslop") }
+        val explicitNegativeReactions = reactions.count { it.reactionType in com.noslop.app.data.Reactions.NEGATIVE }
         val totalSignals = reactions.size + votes.size
         val negativeSignals = downvotes + explicitNegativeReactions
         val negativeRatio = if (totalSignals > 0) negativeSignals.toFloat() / totalSignals else 0f
@@ -857,7 +857,7 @@ fun FullScreenMeshCardV2(
                         }
                     }
                     Text(displayHandle, color = AccentGreen, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
-                    // D08/D10: media the author's signature does not cover can't be checked after download.
+                    // Media the author's signature does not cover can't be checked after download.
                     if (post.mediaUrl != null && !isMyPost && viewModel != null) {
                         val mediaVerified by produceState(initialValue = true, post.id, post.signature) {
                             value = viewModel.isMeshPostMediaVerified(post)
@@ -1191,7 +1191,7 @@ fun FullScreenMeshCardV2(
 
         val upvotes = votes.count { it.voteType == "upvote" }
         val downvotes = votes.count { it.voteType == "downvote" }
-        val explicitNegativeReactions = reactions.count { it.reactionType in setOf("downvote", "slop", "vomit", "clown", "noslop") }
+        val explicitNegativeReactions = reactions.count { it.reactionType in com.noslop.app.data.Reactions.NEGATIVE }
         val totalSignals = reactions.size + votes.size
         val negativeSignals = downvotes + explicitNegativeReactions
         val negativeRatio = if (totalSignals > 0) negativeSignals.toFloat() / totalSignals else 0f
@@ -1276,7 +1276,7 @@ fun FullScreenMeshCardV2(
     }
 }
 
-/** D08/D10: marks mesh media whose file can't be checked against what the author signed. */
+/** Marks mesh media whose file can't be checked against what the author signed. */
 @Composable
 private fun UnverifiedMediaChip() {
     var showInfo by remember { mutableStateOf(false) }

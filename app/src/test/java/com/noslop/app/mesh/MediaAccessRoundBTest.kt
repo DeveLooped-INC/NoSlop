@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/MediaAccessRoundBTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -25,7 +24,7 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Round B — media access (review D02/D03, register R6b/R6c). Real repository, real Room database and
+ * Media access: the deny-by-default media ACL, point-to-point media and answers to unknown requesters. Real repository, real Room database and
  * real Ed25519 keys; nothing under test is mocked.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -58,7 +57,7 @@ class MediaAccessRoundBTest {
                 onionAddress = follower.onionAddress, relationship = PeerRelationship.ACCEPTED, isTemporary = true
             )
         )
-        // A follower's contact is bound to our creator identity (acceptConnectionRequest does this). D04
+        // A follower's contact is bound to our creator identity (acceptConnectionRequest does this). Identity routing
         // decides the identity by this binding, not by isTemporary alone.
         db.appSettingDao().insertSetting(AppSetting("contact_identity_${follower.publicKeyB64}", "burnable"))
     }
@@ -89,7 +88,7 @@ class MediaAccessRoundBTest {
         )
     )
 
-    // ------------------------------------------------------------------ D02: decisive, deny-by-default ACL
+    // ------------------------------------------------------------------ Decisive, deny-by-default ACL
 
     @Test
     fun friendsOnlyMedia_isNotServedToTemporaryContacts() = runBlocking<Unit> {
@@ -143,7 +142,7 @@ class MediaAccessRoundBTest {
         assertFalse(allowed("group_image_1.gif", follower))
     }
 
-    // ------------------------------------------------------------------ R6b: answering requesters we do not know
+    // ------------------------------------------------------------------ Answering requesters we do not know
 
     private fun request(mediaId: String, ts: Long = System.currentTimeMillis()) = MediaRequestPayload(
         mediaId = mediaId, chunkIndex = 0, chunkSize = 65536, byteOffset = 0L, byteLength = 65536, timestamp = ts
@@ -203,7 +202,7 @@ class MediaAccessRoundBTest {
         assertEquals(alice.publicKeyB64, MediaManager.requesterIdentity(repo, "unknown_1.jpg", bobRow)!!.publicKeyB64)
     }
 
-    // ------------------------------------------------------------------ D03 / flood: media is point-to-point
+    // ------------------------------------------------------------------ Flood: media is point-to-point
 
     private fun mediaPacket(type: String, target: String?, payload: Any) = NetworkPacket(
         id = UUID.randomUUID().toString(), hops = 3, senderId = bob.publicKeyB64, targetUserId = target,

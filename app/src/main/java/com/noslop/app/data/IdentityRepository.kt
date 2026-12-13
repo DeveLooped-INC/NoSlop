@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/IdentityRepository.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -12,7 +11,6 @@ import java.io.File
 
 sealed class IdentityRestoreResult {
     object Success : IdentityRestoreResult()
-    object RecoveryRequired : IdentityRestoreResult()
     data class Failure(val reason: String) : IdentityRestoreResult()
 }
 
@@ -137,7 +135,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
         }
     }
 
-    // C16: Hardware-backed raw AES-256-GCM master key from AndroidKeyStore without Tink
+    // Hardware-backed raw AES-256-GCM master key from AndroidKeyStore without Tink
     private fun getOrCreateFallbackKeystoreKey(): javax.crypto.SecretKey? {
         return try {
             val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -236,7 +234,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
     }
 
     /**
-     * Creates the account. R6: the only place a Word Cloud is first written; called only from onboarding
+     * Creates the account. The only place a Word Cloud is first written; called only from onboarding
      * (NoSlopRepository.saveLocalIdentity <- NoSlopViewModel.completeOnboarding), see WordCloudGuard.
      */
     suspend fun saveIdentity(handle: String, keys: CryptoService.IdentityKeys, mnemonic: String) {
@@ -328,7 +326,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
 
             if (identityObj.has("burnable")) {
                 val bObj = identityObj.getJSONObject("burnable")
-                // D10d: the same checks as a creator identity restore (burnableIdentityProblem).
+                // The same checks as a creator identity restore (burnableIdentityProblem).
                 burnableIdentityProblem(bObj, probePayload)?.let { return IdentityRestoreResult.Failure(it) }
             }
             IdentityRestoreResult.Success
@@ -338,21 +336,16 @@ class IdentityRepository(private val context: Context, private val appSettingDao
     }
 
     /**
-     * U01 / U02: Atomically restore identity credentials with strict validation and verified persistence.
-     * R6: [fallbackMnemonic] is the phrase typed to open the backup. It is stored only when the archive
+     * Atomically restore identity credentials with strict validation and verified persistence.
+     * [fallbackMnemonic] is the phrase typed to open the backup. It is stored only when the archive
      * carries no Word Cloud and it derives the restored keys (WordCloudGuard).
      */
     suspend fun restoreAuthoritativeIdentity(identityObj: JSONObject, fallbackMnemonic: String): IdentityRestoreResult {
         try {
-            val requiredFields = listOf(
-                "publicKeyB64", "privateKeyB64", "encPublicKeyB64", "encPrivateKeyB64",
-                "handle", "tripcode", "onionAddress", "displayName"
-            )
-            for (rf in requiredFields) {
-                if (!identityObj.has(rf) || identityObj.getString(rf).isBlank()) {
-                    return IdentityRestoreResult.Failure("Missing required identity field: $rf")
-                }
-            }
+            // NOSLOP_ONE_IDENTITY_VALIDATOR_V1: the same checks as validateIdentityObject (required fields, both
+            // keypairs, tripcode, onion, the creator identity), which this used to repeat line for line.
+            val validation = validateIdentityObject(identityObj, fallbackMnemonic)
+            if (validation is IdentityRestoreResult.Failure) return validation
 
             val pubEd = identityObj.getString("publicKeyB64")
             val privEd = identityObj.getString("privateKeyB64")
@@ -360,41 +353,12 @@ class IdentityRepository(private val context: Context, private val appSettingDao
             val privEnc = identityObj.getString("encPrivateKeyB64")
             val tripcode = identityObj.getString("tripcode")
             val onion = identityObj.getString("onionAddress")
-
-            // Validate main Ed25519 signing keypair consistency
-            val probePayload = "noslop_probe_${System.currentTimeMillis()}"
-            val probeSig = CryptoService.sign(probePayload, privEd)
-            if (!CryptoService.verify(probePayload, probeSig, pubEd)) {
-                return IdentityRestoreResult.Failure("Main Ed25519 keypair consistency check failed")
-            }
-
-            // V01: Validate main X25519 encryption keypair consistency with independent ephemeral key agreement
-            if (!CryptoService.verifyX25519Keypair(pubEnc, privEnc)) {
-                return IdentityRestoreResult.Failure("Main X25519 keypair consistency check failed")
-            }
-
-            // V01: Validate tripcode and onion address match public key
-            val pubBytes = try { android.util.Base64.decode(pubEd, android.util.Base64.DEFAULT) } catch (_: Exception) { null }
-            if (pubBytes == null || !CryptoService.isTripcodeOf(pubBytes, tripcode)) {
-                return IdentityRestoreResult.Failure("Main identity tripcode does not match public key")
-            }
-            if (CryptoService.deriveOnionAddress(pubBytes) != onion) {
-                return IdentityRestoreResult.Failure("Main identity onion address does not match public key")
-            }
-
-            // Validate burnable identity if present
-            var hasBurnable = false
-            if (identityObj.has("burnable")) {
-                val bObj = identityObj.getJSONObject("burnable")
-                // D10d: the same checks as a creator identity restore (burnableIdentityProblem).
-                burnableIdentityProblem(bObj, probePayload)?.let { return IdentityRestoreResult.Failure(it) }
-                hasBurnable = true
-            }
+            val hasBurnable = identityObj.has("burnable")
 
             val handle = identityObj.getString("handle")
             val displayName = identityObj.getString("displayName")
             val idVersion = identityObj.optString("identity_version", "2")
-            // R6: the restored account keeps its own Word Cloud; the typed words never replace it.
+            // The restored account keeps its own Word Cloud; the typed words never replace it.
             val archivePhrase = if (identityObj.has("mnemonic") && !identityObj.isNull("mnemonic")) identityObj.getString("mnemonic") else null
             val wordCloud = WordCloudGuard.decideRestored(archivePhrase, fallbackMnemonic, pubEd)
             when (wordCloud) {
@@ -486,7 +450,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
             return null
         }
 
-        // C15: Reconcile public key with private key to detect and repair cache desync
+        // Reconcile public key with private key to detect and repair cache desync
         val rawFromPriv = try { CryptoService.getPublicKeyFromPrivateKey(privEd) } catch (_: Exception) { null }
         val pubBytes = try { android.util.Base64.decode(pubEd, android.util.Base64.DEFAULT) } catch (_: Exception) { null }
         val rawStored = if (pubBytes != null && pubBytes.size == 44) pubBytes.copyOfRange(12, 44) else pubBytes
@@ -506,7 +470,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
             pubEd
         }
 
-        // D09: the same reconciliation for the X25519 encryption key. A diverged cached public key was
+        // The same reconciliation for the X25519 encryption key. A diverged cached public key was
         // advertised in handshakes while DMs were decrypted with the private key, so peers encrypted to a
         // key we couldn't use.
         val finalPubEnc = reconcileEncPublicKey(pubEnc, privEnc) { repaired ->
@@ -518,7 +482,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
         val derivedTripcode = CryptoService.deriveTripcode(rawForTripcode)
         val derivedOnion = CryptoService.deriveOnionAddress(rawForTripcode)
 
-        // D10b: the tag is now 8 characters (Argon2id). A display name that still ends in the stored
+        // The tag is now 8 characters (Argon2id). A display name that still ends in the stored
         // tag or the legacy 6-character one gets the new tag, once, together with the caches.
         val staleTag = listOf(tripcode, CryptoService.deriveLegacyTripcode(rawForTripcode))
             .firstOrNull { it.isNotBlank() && it != derivedTripcode && displayName.endsWith(".$it") }
@@ -548,7 +512,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
     }
 
     /**
-     * D09: returns the X25519 public key that belongs to [privEnc]. When the cached [pubEnc] is a different
+     * Returns the X25519 public key that belongs to [privEnc]. When the cached [pubEnc] is a different
      * key, [repair] stores the derived one and the derived one is returned. If the private key can't be
      * read, the cached key is returned unchanged (the identity is unusable for DMs either way).
      */
@@ -633,7 +597,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
     }
 
     /**
-     * D10d: the handle the secondary identity goes by ([resolveSecondaryProfile]): the Studio name on a
+     * The handle the secondary identity goes by ([resolveSecondaryProfile]): the Studio name on a
      * creator node when one is set, otherwise the personal handle. The handle does not depend on the
      * personal bio or picture, so the empty profile stands in for the personal one here.
      */
@@ -670,11 +634,11 @@ class IdentityRepository(private val context: Context, private val appSettingDao
         val displayName = secondaryHandle()
         val privEd = secureFallbackRead(prefs.getString("burnable_ed25519_private_key", null)) ?: return null
         val privEnc = secureFallbackRead(prefs.getString("burnable_enc_private_key", null)) ?: return null
-        // D09: as for the personal identity.
+        // As for the personal identity.
         val finalPubEnc = reconcileEncPublicKey(pubEnc, privEnc) { repaired ->
             prefs.edit().putString("burnable_pub_enc", repaired).apply()
         }
-        // D10b: a creator identity made before D10b still has the 6-character tag stored.
+        // A creator identity made before the 8-character tag still has the 6-character tag stored.
         val derivedTripcode = try {
             CryptoService.deriveTripcode(android.util.Base64.decode(pubEd, android.util.Base64.DEFAULT))
         } catch (_: Exception) {
@@ -697,7 +661,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
     }
 
     /**
-     * D10d: why a burnable (creator) identity object cannot be used, or null when it can: every field
+     * Why a burnable (creator) identity object cannot be used, or null when it can: every field
      * present, both keypairs consistent, and the tag and onion address belonging to the public key. The
      * checks (and messages) a full backup restore always made, shared with the creator identity
      * restore. [probePayload] is signed and verified with the Ed25519 pair. Throws on malformed keys,
@@ -722,7 +686,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
         if (!CryptoService.verify(probePayload, bSig, bPubEd)) {
             return "Burnable Ed25519 keypair consistency check failed"
         }
-        // V01: Validate burnable X25519 encryption keypair consistency
+        // Validate burnable X25519 encryption keypair consistency
         if (!CryptoService.verifyX25519Keypair(bPubEnc, bPrivEnc)) {
             return "Burnable X25519 keypair consistency check failed"
         }
@@ -737,7 +701,7 @@ class IdentityRepository(private val context: Context, private val appSettingDao
     }
 
     /**
-     * D10d: installs a creator identity from a creator identity file (CreatorIdentityArchive), after
+     * Installs a creator identity from a creator identity file (CreatorIdentityArchive), after
      * the checks a full backup restore makes. Replaces any secondary identity stored here; the caller
      * asks the user first. The stored display name is informational; the handle always comes from
      * [secondaryHandle].

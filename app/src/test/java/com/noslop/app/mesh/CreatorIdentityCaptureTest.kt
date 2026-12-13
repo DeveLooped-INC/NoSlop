@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/CreatorIdentityCaptureTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -25,7 +24,7 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Review D04 capture test. A node with a personal and a creator identity has one creator contact (a
+ * Identity-routing capture test. A node with a personal and a creator identity has one creator contact (a
  * follower) and one friend. It posts, comments, reacts, sends and syncs DMs, answers a sync, signals
  * typing, accepts a new follower, announces itself and updates both profiles. Every packet the
  * transport is asked to send is recorded, and nothing sent to a creator contact may contain the

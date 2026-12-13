@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/feeds/GuidedKeysTest.kt
 package com.noslop.app.feeds
 
 import com.google.gson.JsonParser

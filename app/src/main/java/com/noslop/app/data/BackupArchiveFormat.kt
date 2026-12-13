@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/BackupArchiveFormat.kt
 package com.noslop.app.data
 
 import com.noslop.app.crypto.MnemonicGenerator
@@ -16,7 +15,7 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * C07 / C06 (round E3): the encrypted container around a full backup (the zip [BackupManager] writes).
+ * The encrypted container around a full backup (the zip [BackupManager] writes).
  *
  * New exports are "NSG2" (integers big-endian):
  *
@@ -39,7 +38,7 @@ import javax.crypto.spec.SecretKeySpec
  * - pre-NSG1 AES-256-CBC: header = IV (16), key = seed[0:32]. Unauthenticated, so only after the user
  *   confirms ([Opened.ConfirmLegacy]).
  *
- * R5: a restore tries every form of the Word Cloud in [MnemonicGenerator.restoreCandidates]. For NSG2
+ * A restore tries every form of the Word Cloud in [MnemonicGenerator.restoreCandidates]. For NSG2
  * the first chunk decides (only the right key authenticates it); for NSG1 and CBC the first cipher block
  * chooses the key ([firstBlockIsZip]) and the full decryption decides.
  */
@@ -210,7 +209,7 @@ internal object BackupArchiveFormat {
     }
 
     private fun openLegacy(input: InputStream, head: ByteArray, isGcm: Boolean, candidates: List<String>): Opened {
-        // R5: archives used to be encrypted under the Word Cloud exactly as typed at export (an
+        // Archives used to be encrypted under the Word Cloud exactly as typed at export (an
         // auto-capitalised first word, a trailing space). Pick the form whose key turns the first cipher
         // block into a zip header; the full decryption (GCM tag, or CBC padding plus zip parsing) decides.
         val firstBlock = ByteArray(16)
@@ -247,7 +246,7 @@ internal object BackupArchiveFormat {
     }
 
     /**
-     * R5: whether [key] turns the archive's first cipher block into a zip local-file header
+     * Whether [key] turns the archive's first cipher block into a zip local-file header
      * ("PK\u0003\u0004"); a wrong key does so with probability 2^-32. Unauthenticated by itself — it only
      * chooses the key; the full decryption (GCM tag, or CBC padding plus zip parsing) is the check.
      * GCM is CTR mode: block 0 of the payload is XORed with AES(key, IV || 00000002). CBC: block 0

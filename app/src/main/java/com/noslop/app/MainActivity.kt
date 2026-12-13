@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/MainActivity.kt
 package com.noslop.app
 
 import android.os.Bundle
@@ -17,7 +16,7 @@ import com.noslop.app.ui.MainScreen
 import com.noslop.app.debug.Logger
 import com.noslop.app.ui.NoSlopViewModel
 import com.noslop.app.ui.OnboardingScreen
-import com.noslop.app.ui.theme.MyApplicationTheme
+import com.noslop.app.ui.theme.NoSlopTheme
 import com.noslop.app.util.tr
 
 class MainActivity : ComponentActivity() {
@@ -34,7 +33,7 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("target_route")?.let { _routeFlow.value = it + "-" + System.currentTimeMillis() }
 
         setContent {
-            MyApplicationTheme {
+            NoSlopTheme {
                 // NOSLOP_DB_ENCRYPTION_V1: nothing is decided from the database before it is open. "Onboarded or
                 // not" is read from it, and until that answer arrives the app would show onboarding; during a
                 // long one-time conversion an existing user could start a new account over their own. So the
@@ -49,7 +48,7 @@ class MainActivity : ComponentActivity() {
                 val locked = lockedStatus.value
                 if (locked != null) {
                     com.noslop.app.ui.components.LockedDatabaseScreen(viewModel, locked)
-                    return@MyApplicationTheme
+                    return@NoSlopTheme
                 }
                 if (dbStatus.state == com.noslop.app.data.DbEncryption.State.NOT_OPENED ||
                     dbStatus.state == com.noslop.app.data.DbEncryption.State.CONVERTING
@@ -61,7 +60,7 @@ class MainActivity : ComponentActivity() {
                             com.noslop.app.util.LanguageManager.translate("Initializing NoSlop...")
                         }
                     )
-                    return@MyApplicationTheme
+                    return@NoSlopTheme
                 }
 
                 val isOnboarded by viewModel.isOnboardingComplete.collectAsState()

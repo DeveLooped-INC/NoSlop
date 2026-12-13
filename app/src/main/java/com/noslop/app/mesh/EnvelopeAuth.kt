@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/EnvelopeAuth.kt
 package com.noslop.app.mesh
 
 import com.google.gson.JsonArray
@@ -8,18 +7,18 @@ import com.noslop.app.crypto.CryptoService
 import java.security.MessageDigest
 
 /**
- * C09 (review round 2, D12; round E2): the envelope signature.
+ * The envelope signature.
  *
  * Every packet that crosses the wire carries `env_v`, `env_ts` and `env_sig`: an Ed25519 signature,
  * by the identity named in `sender_id`, over the packet id, type, sender, target, inner `signature`,
  * the envelope timestamp and a SHA-256 of the payload. Only `hops` is left out, because relays change
  * it. Before this, `sender_id` was taken on trust: anyone who could reach an onion could claim to be
  * one of its contacts for the packet types that carry no signature of their own (TYPING,
- * READ_RECEIPT, SYNC_REQUEST, INVENTORY_SYNC_REQUEST, DM_SYNC_REQUEST, GROUP_QUERY,
+ * SYNC_REQUEST, INVENTORY_SYNC_REQUEST, DM_SYNC_REQUEST, GROUP_QUERY,
  * MEDIA_TRANSFER_ACK), and the firewall, rate limits and cooldown reset all trusted it.
  *
  * Hard protocol break (owner's decision, 2026-10-13): a packet without a valid envelope is dropped
- * on arrival, so builds before E2 can no longer talk to E2 builds.
+ * on arrival, so builds without envelope signatures can no longer talk to builds with them.
  *
  * Where it is applied: [MeshTransport] only. Outbound, [MeshTransport.prepareForWire] signs with
  * whichever of our identities is the sender; a relay of someone else's packet that keeps the original
@@ -129,7 +128,8 @@ object EnvelopeAuth {
         synchronized(seen) { seen[replayKey(packet)] = now }
     }
 
-    fun resetForTesting() {
+    @androidx.annotation.VisibleForTesting
+    internal fun resetForTesting() {
         synchronized(seen) { seen.clear() }
         clock = { System.currentTimeMillis() }
     }

@@ -53,7 +53,7 @@ Sub-documents detailing historical phases and architectural decision records are
 
 ## 5. Working Between `app/` and `mvp/`
 
-Carried over from the merge handoff of 2026-10-30 (`docs/archived/HANDOFF_GABOR.md`).
+Carried over from the merge handoff of 2026-10-30 (`docs/archived/HANDOFF_GABOR.md`, removed from the repo in December 2026; it is in the git history).
 
 - **Ownership.** Gabor owns `app/` and the `mvp/` team owns `mvp/`. The `mvp/` team merges `main` into its branch before every handoff, so Gabor always receives a fast-forward.
 - **Protocol changes.** Wire changes are the one thing that breaks the iOS side silently: packets get dropped with no error on either phone. A one-line heads-up in the commit message works, for example `wire:` or `protocol:`. Better still, regenerate the vectors, so `jvmTest` catches the break before anyone's phone does.

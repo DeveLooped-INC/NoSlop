@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/feeds/FeedParser.kt
 package com.noslop.app.feeds
 
 import android.util.Xml

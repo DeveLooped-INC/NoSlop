@@ -8,11 +8,13 @@ and falls back to a direct request when the Worker refuses or fails:
 
 | Route | Method | What the app asks for |
 |---|---|---|
-| `/youtubei/v1/search` (and `/player`) | POST | YouTube search, through the InnerTube interface |
+| `/youtubei/v1/search` | POST | YouTube search, through the InnerTube interface |
 | `/jamendo/v3.0/tracks/` | GET | Jamendo track search |
 
 Nothing else is forwarded. Video and audio bytes never go through the Worker; the app
-streams them from the source.
+streams them from the source. YouTube's `/player` call is not forwarded either (removed in
+December 2026; the app never sent it): the stream addresses it returns work only for the address
+that asked, so the app asks over the same route it then streams from. Update a deployed Worker.
 
 The Reddit route (`/reddit/...`) was removed in December 2026: Reddit closed its RSS feeds
 and answers its `.json` listings only to signed-in users, so there was nothing left to fetch.

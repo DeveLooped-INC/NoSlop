@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/util/UpdatePolicy.kt
 package com.noslop.app.util
 
 /** One file attached to a GitHub release. */
@@ -47,7 +46,7 @@ internal object UpdatePolicy {
 
     /**
      * --- NOSLOP_UPDATE_CERT_FAIL_CLOSED_V1 ---
-     * C23: is the downloaded APK signed by the installed app's key? Until 0.8.7 an empty list on either
+     * Is the downloaded APK signed by the installed app's key? Until 0.8.7 an empty list on either
      * side (certificates that couldn't be read) was logged as "Skipping cert check" and the update went
      * through. Now that is [CertCheck.UNREADABLE] and the update is refused like a mismatch: the check
      * is the only thing tying a download to this app's developer, so it must not pass by failing.

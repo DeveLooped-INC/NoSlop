@@ -3,7 +3,7 @@ package com.noslop.app.feeds.api
 import com.google.gson.JsonObject
 
 /**
- * P4-5: Shared JSON parsing and string utilities across API clients.
+ * Shared JSON parsing and string utilities across API clients.
  */
 fun JsonObject.str(key: String): String? =
     get(key)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }

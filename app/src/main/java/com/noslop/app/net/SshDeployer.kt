@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/net/SshDeployer.kt
 package com.noslop.app.net
 
 import com.jcraft.jsch.JSch
@@ -213,6 +212,8 @@ object SshDeployer {
         onLog: (String) -> Unit = {},
         onHostKeyPrompt: (suspend (host: String, fingerprint: String) -> Boolean)? = null
     ): Result<String> {
+        // NOSLOP_HUB_COMPILE_TIME_V1: a build without the HUB has no installer.
+        if (!com.noslop.app.HubFeature.enabled) return Result.failure(IllegalStateException("This build has no HUB"))
         val appContext = try { com.noslop.app.NoSlopApp.repository.context.applicationContext } catch (_: Throwable) { null }
         val keptAlive = appContext != null && com.noslop.app.mesh.NoSlopForegroundService.startKeepAlive(appContext)
         if (keptAlive) Logger.info(TAG, "Keeping NoSlop in the foreground while the Hub is deployed")

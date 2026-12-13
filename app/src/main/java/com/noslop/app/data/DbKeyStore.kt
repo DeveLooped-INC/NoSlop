@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/DbKeyStore.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -63,11 +62,6 @@ internal object DbKeyStore {
         data class Unavailable(val why: String) : Result()
     }
 
-    /** Test hook: an in-memory wrapping key instead of the Android Keystore. */
-    @VisibleForTesting
-    @Volatile
-    var testWrapKeyOverride: (() -> SecretKey)? = null
-
     /**
      * Returns this device's database key.
      *
@@ -81,7 +75,7 @@ internal object DbKeyStore {
      * [fileName], wrapped by the same Keystore key. Used for the media key (MediaVault).
      */
     fun load(context: Context, mayCreate: Boolean, fileName: String): Result =
-        load(context.noBackupFilesDir, mayCreate, testWrapKeyOverride ?: ::keystoreWrapKey, fileName = fileName)
+        load(context.noBackupFilesDir, mayCreate, ::keystoreWrapKey, fileName = fileName)
 
     @VisibleForTesting
     @Synchronized

@@ -30,7 +30,7 @@ import com.noslop.app.ui.theme.*
 import com.noslop.app.util.tr
 
 /**
- * D10d: asks for the passphrase of a creator identity file. For a backup ([confirmTwice]) it is typed
+ * Asks for the passphrase of a creator identity file. For a backup ([confirmTwice]) it is typed
  * twice and must have CreatorIdentityArchive.MIN_PASSPHRASE_LENGTH characters; for a restore, once.
  * Spaces at either end are ignored, as they are when the file is written and read.
  */
@@ -106,7 +106,7 @@ fun CreatorPassphraseDialog(
     )
 }
 
-/** D10d: this device already has a different secondary identity; restoring replaces it. */
+/** This device already has a different secondary identity; restoring replaces it. */
 @Composable
 fun CreatorReplaceConfirmDialog(onReplace: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
@@ -131,7 +131,7 @@ fun CreatorReplaceConfirmDialog(onReplace: () -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-/** D10d: what a creator identity restore brought in, and the old device to switch off. */
+/** What a creator identity restore brought in, and the old device to switch off. */
 @Composable
 fun CreatorRestoreResultDialog(result: CreatorRestoreResult.Restored, onDismiss: () -> Unit) {
     val summary = result.summary

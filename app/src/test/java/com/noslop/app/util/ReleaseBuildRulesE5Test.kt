@@ -7,7 +7,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Round E5 (review C24 / D10 / D11): source rules for the release build.
+ * Source rules for the release build.
  *
  * 1. Bouncy Castle is not kept whole. App code calls its lightweight API directly, which R8 follows;
  *    only the JCA provider (registered in NoSlopApp and CryptoService) finds classes by name at run

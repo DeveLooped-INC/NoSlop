@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/util/UpdatePolicyTest.kt
 package com.noslop.app.util
 
 import org.junit.Assert.assertEquals

@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/KeepSwipedPolicy.kt
 package com.noslop.app.ui
 
 import androidx.media3.common.Player

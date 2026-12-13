@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/net/TorLeakArchitectureTest.kt
 package com.noslop.app.net
 
 import org.junit.Assert.assertTrue

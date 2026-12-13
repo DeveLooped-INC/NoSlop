@@ -22,7 +22,7 @@ import java.io.OutputStream
 import java.security.SecureRandom
 
 /**
- * C07 / C06 (round E3), end to end through BackupManager: exports are NSG2 and leave no plaintext file
+ * The backup format, end to end through BackupManager: exports are NSG2 and leave no plaintext file
  * behind, a restore streams the archive straight into staging, and a modified, truncated or unfinished
  * archive changes nothing on the device. Older NSG1 and CBC backups still restore.
  */

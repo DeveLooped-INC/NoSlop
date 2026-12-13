@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/feeds/HonestUserAgentArchitectureTest.kt
 package com.noslop.app.feeds
 
 import org.junit.Assert.assertEquals
@@ -8,7 +7,7 @@ import java.io.File
 
 /**
  * NOSLOP_HONEST_USER_AGENT_V1: requests name NoSlop. A browser User-Agent is allowed only in the
- * clients whose source the owner kept as it is (YouTube, Invidious), in NoSlopUserAgent's
+ * clients whose source the owner kept as it is (YouTube), in NoSlopUserAgent's
  * own fallback, and for media downloads (images and streams). Scans the sources, so a new client that pretends to be a browser fails here.
  */
 class HonestUserAgentArchitectureTest {
@@ -19,10 +18,10 @@ class HonestUserAgentArchitectureTest {
     // Media downloads keep a browser User-Agent, because many image and stream hosts refuse other
     // clients; they are file downloads, not API use. MediaComponents loads images; VideoPlayer opens
     // streams (and reads Vimeo's player config, kept by the owner); HttpClientProvider gives requests
-    // that name no User-Agent (streams, update downloads) the browser one.
+    // that name no User-Agent (streams, update downloads) the browser one. They all take it from
+    // NoSlopUserAgent (BROWSER, BROWSER_MOBILE), so only that file and YouTube's client identities hold one.
     private val allowedBrowser = setOf(
-        "YouTubeInternalClient.kt", "InvidiousApiClient.kt", "NoSlopUserAgent.kt",
-        "MediaComponents.kt", "VideoPlayer.kt", "HttpClientProvider.kt"
+        "YouTubeInternalClient.kt", "NoSlopUserAgent.kt",
     )
 
     private fun kotlinFiles() = src.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()

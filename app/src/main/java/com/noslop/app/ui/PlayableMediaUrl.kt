@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/PlayableMediaUrl.kt
 package com.noslop.app.ui
 
 import com.noslop.app.mesh.MediaCrypto

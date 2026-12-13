@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/ReplayAndOriginP1Test.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -26,7 +25,7 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * P1 receiver-side fixes, real repository and in-memory Room database:
+ * Receiver-side replay and origin fixes, real repository and in-memory Room database:
  *  A. a replayed COMMENT (or EDIT_COMMENT) cannot restore a deleted comment or roll back an edit;
  *  B. a replayed old reaction/vote "add" cannot undo a later "remove" (newest signed timestamp wins);
  *  C. ANNOUNCE_DISCOVERABLE is refused unless its onion is derived from the announcing key;
@@ -252,7 +251,8 @@ class ReplayAndOriginP1Test {
 
     private fun discoverable(onion: String): NetworkPacket {
         val ts = System.currentTimeMillis()
-        val signed = "${bob.publicKeyB64}:bobby:$onion:${bob.encPublicKeyB64}:false:$ts"
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: what the announce senders sign.
+        val signed = SigningPayloads.announceDiscoverable(bob.publicKeyB64, "bobby", onion, bob.encPublicKeyB64, false, null, null, null, ts)
         val sig = CryptoService.sign(signed, bob.privateKeyB64)
         return packet(
             "ANNOUNCE_DISCOVERABLE",

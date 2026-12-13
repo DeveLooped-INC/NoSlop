@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/Entities.kt
 package com.noslop.app.data
 
 import androidx.room.Entity
@@ -64,15 +63,17 @@ data class Peer(
     val isCreator: Boolean = false,
     val fundMeLink: String? = null,
     val bio: String? = null,
+    // NOSLOP_NO_FOLLOW_PROTOCOL_V1: nothing sets this since FOLLOW/UNFOLLOW went (Dec 2026); the column
+    // stays so no migration is needed, and a peer marked earlier is still kept by the stranger cleanup.
     val isFollowing: Boolean = false,
     val relationship: String = PeerRelationship.NONE, // NONE, OUTGOING_PENDING, INCOMING_PENDING, ACCEPTED, BLOCKED
     val pendingNonce: String? = null,
     val pendingEncKey: String? = null,
-    /** D10: safety fingerprint the user confirmed out-of-band; stale as soon as either key changes. */
+    /** Safety fingerprint the user confirmed out-of-band; stale as soon as either key changes. */
     val verifiedFingerprint: String? = null
 ) {
     /**
-     * D01: a direct, consented, non-temporary contact. This is the single rule for
+     * A direct, consented, non-temporary contact. This is the single rule for
      * "may receive friends-only content" (posts, sync, friends-only media). Temporary
      * contacts (creator followers, burnable-identity contacts) are never friends; the
      * 18->19 migration and every write path keep `isTemporary = true` for burnable contacts.
@@ -81,7 +82,7 @@ data class Peer(
         get() = relationship == PeerRelationship.ACCEPTED && !isTemporary
 
     /**
-     * D01: `relationship` is the only source of truth for trust. `isTrusted` is a
+     * `relationship` is the only source of truth for trust. `isTrusted` is a
      * denormalised mirror kept for queries and the UI; [PeerDao.insertPeer] always
      * stores the output of this function, so no write path can set the two out of step.
      */
@@ -91,7 +92,7 @@ data class Peer(
     }
 }
 
-/** D01: peer relationship states. `ACCEPTED` is the only state that grants trust. */
+/** Peer relationship states. `ACCEPTED` is the only state that grants trust. */
 object PeerRelationship {
     const val NONE = "NONE"
     const val OUTGOING_PENDING = "OUTGOING_PENDING"
@@ -101,7 +102,7 @@ object PeerRelationship {
 }
 
 /**
- * D10b: how a connection request came about. Only [QR_CAMERA] ever goes on the wire, signed into the
+ * How a connection request came about. Only [QR_CAMERA] ever goes on the wire, signed into the
  * CONNECTION_REQUEST (`intro`, see CryptoService.canonicalHandshakePayloadV2); the others are local.
  */
 object ContactIntro {
@@ -118,13 +119,13 @@ object ContactIntro {
 private val IDENTITY_TAG_SUFFIX = Regex("""\.([a-z2-7]{8}|[a-z2-7]{6})$""")
 
 /**
- * D10b: a handle without a trailing identity tag ("alice.wdbuab42" and "alice.aufeq4" both give
+ * A handle without a trailing identity tag ("alice.wdbuab42" and "alice.aufeq4" both give
  * "alice"). Only for comparing names; the tag shown next to a name always comes from the key.
  */
 fun handleWithoutTag(handle: String): String = handle.trim().replace(IDENTITY_TAG_SUFFIX, "")
 
 /**
- * D10b: an accepted contact other than [exceptPub] with the same name as [handle] once tags are
+ * An accepted contact other than [exceptPub] with the same name as [handle] once tags are
  * removed (ignoring case), or null. A new contact with a familiar name is the easy way to pose as
  * someone, so the scan and approval screens warn about it.
  */
@@ -138,15 +139,15 @@ fun sameNameContact(peers: List<Peer>, handle: String, exceptPub: String): Peer?
 }
 
 /**
- * D02: index of who a media file belongs to, so the media ACL is one indexed lookup
+ * Index of who a media file belongs to, so the media ACL is one indexed lookup
  * instead of a full scan + substring match on every chunk request.
  *
  * ownerType / ownerId:  POST -> post id, COMMENT -> comment id,
  *                       DM -> counterparty public key, GROUP -> group id.
  * privacy:              public | friends | private | group (deny-by-default for anything else).
- * accessKey:            capability carried only inside signed/encrypted payloads (D02); null for
+ * accessKey:            capability carried only inside signed/encrypted payloads; null for
  *                       media attached before v0.7.0.
- * sha256:               signed whole-file digest when the owning record carried one (C17/D08).
+ * sha256:               signed whole-file digest when the owning record carried one.
  *
  * Rows are written by the DAOs themselves (PostDao.insertPost, CommentDao.insertComment,
  * MessageDao.insertMessage), so no caller can forget to register an attachment.
@@ -237,6 +238,7 @@ data class ChatMessage(
     val mediaId: String? = null,
     val mediaType: String? = null,
     val replyToMessageId: String? = null,
+    /** Always false since NOSLOP_V1_DM_REFUSED_V1 (v1 DMs are refused); the column stays to avoid a migration. */
     @androidx.room.ColumnInfo(defaultValue = "0") val isLegacy: Boolean = false,
     @androidx.room.ColumnInfo(defaultValue = "'DELIVERED'") val deliveryStatus: String = "DELIVERED"
 )

@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/feeds/FlickrTagFeed.kt
 package com.noslop.app.feeds
 
 import java.net.URLEncoder

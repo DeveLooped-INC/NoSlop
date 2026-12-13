@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/feeds/ChannelDatesTest.kt
 package com.noslop.app.feeds
 
 import com.noslop.app.feeds.api.YouTubeInternalClient

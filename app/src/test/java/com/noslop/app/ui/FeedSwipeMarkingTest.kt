@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/FeedSwipeMarkingTest.kt
 package com.noslop.app.ui
 
 import com.noslop.app.data.FeedItem

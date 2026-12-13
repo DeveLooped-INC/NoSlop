@@ -1,11 +1,8 @@
-// FILE: app/src/main/java/com/noslop/app/net/HttpClientProvider.kt
 package com.noslop.app.net
 
 import com.noslop.app.debug.Logger
 import okhttp3.Dns
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.dnsoverhttps.DnsOverHttps
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetAddress
@@ -19,121 +16,32 @@ import java.util.concurrent.TimeUnit
 object HttpClientProvider {
 
     private const val TAG = "DNS"
-    private const val BROWSER_USER_AGENT =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    private const val BROWSER_USER_AGENT = NoSlopUserAgent.BROWSER // NOSLOP_ONE_BROWSER_UA_V1
 
     /**
-     * Bootstrap InetAddress values for DoH servers, constructed from raw byte
-     * arrays rather than via InetAddress.getByName("1.1.1.1").
-     *
-     * InetAddress.getByName() on a bare IP string goes through the JVM's
-     * hostname resolution path on some Android versions — it can call into the
-     * system resolver and block (or fail) when the network is in a restricted
-     * state (captive portal, VPN, Tor bootstrap). Using getByAddress() with
-     * the literal bytes bypasses that path entirely.
+     * DNS for the direct (Tor off) clients: the Android system resolver. NOSLOP_NO_DOH_V1: the opt-in
+     * Cloudflare / Google DNS-over-HTTPS fallback was never switched on (nothing set enableDohFallback) and is
+     * removed with its dependency. NXDOMAIN, e.g. a Pi-hole block, stays final; an empty answer fails.
      */
-    private fun ipv4(a: Int, b: Int, c: Int, d: Int): InetAddress =
-        InetAddress.getByAddress(byteArrayOf(a.toByte(), b.toByte(), c.toByte(), d.toByte()))
-
-    /** A plain OkHttpClient with NO custom DNS — used only to bootstrap DoH.
-     *  It falls through to system DNS, which is fine: it only ever contacts
-     *  numeric-IP DoH endpoints so no hostname resolution is needed in practice.
-     *  Short timeouts so a dead bootstrap doesn't stall app start. */
-    private val bootstrapClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .proxy(Proxy.NO_PROXY)
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .writeTimeout(8, TimeUnit.SECONDS)
-            .build()
-    }
-
-    /** Cloudflare DoH — bootstrapped to 1.1.1.1 / 1.0.0.1 via raw bytes */
-    private val cloudflareDoh: DnsOverHttps by lazy {
-        DnsOverHttps.Builder()
-            .client(bootstrapClient)
-            .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
-            .bootstrapDnsHosts(listOf(ipv4(1, 1, 1, 1), ipv4(1, 0, 0, 1)))
-            .build()
-    }
-
-    /** Google DoH — bootstrapped to 8.8.8.8 / 8.8.4.4 via raw bytes */
-    private val googleDoh: DnsOverHttps by lazy {
-        DnsOverHttps.Builder()
-            .client(bootstrapClient)
-            .url("https://dns.google/dns-query".toHttpUrl())
-            .bootstrapDnsHosts(listOf(ipv4(8, 8, 8, 8), ipv4(8, 8, 4, 4)))
-            .build()
-    }
-
-    /**
-     * Cascading DNS resolver used by [clearnetClient].
-     *
-     * Resolution order (each level tried only if the previous throws):
-     *   1. Android system DNS  — fastest on a normal network; always tried first.
-     *   2. Cloudflare DoH      — bypasses captive portals / broken system resolvers.
-     *   3. Google DoH          — independent fallback if Cloudflare is unreachable.
-     *
-     * Any NXDOMAIN from system DNS is re-thrown immediately (the domain doesn't
-     * exist, DoH won't help). Only network-level failures (timeout, IOException)
-     * cascade to the next resolver.
-     */
-    internal val cascadingDns = object : Dns {
+    internal val systemDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
-            // 1. System DNS — fast path; works on almost every network
-            try {
-                val result = Dns.SYSTEM.lookup(hostname)
-                if (result.isNotEmpty()) return result
-            } catch (e: java.net.UnknownHostException) {
-                // C21: Respect NXDOMAIN. If a domain does not exist or is blocked by Pi-hole / local DNS,
-                // re-throw immediately rather than overriding user blocking and leaking hostnames to DoH.
-                throw e
-            } catch (e: Exception) {
-                if (!enableDohFallback) {
-                    throw e
-                }
-                Logger.warn(TAG, "System DNS transport error for $hostname (${e.message}), trying DoH…")
-            }
-
-            if (!enableDohFallback) {
-                throw java.net.UnknownHostException("DNS resolution failed for $hostname")
-            }
-
-            // 2. Cloudflare DoH (only if enableDohFallback is opt-in and network error occurred)
-            try {
-                val result = cloudflareDoh.lookup(hostname)
-                if (result.isNotEmpty()) return result
-            } catch (e: Exception) {
-                Logger.warn(TAG, "Cloudflare DoH failed for $hostname (${e.message}), trying Google DoH…")
-            }
-
-            // 3. Google DoH — last resort if enabled
-            return try {
-                val result = googleDoh.lookup(hostname)
-                if (result.isNotEmpty()) return result
-                throw java.net.UnknownHostException("All DNS resolvers returned empty for $hostname")
-            } catch (e: Exception) {
-                Logger.error(TAG, "All DNS resolvers failed for $hostname: ${e.message}")
-                throw e
-            }
+            val result = Dns.SYSTEM.lookup(hostname)
+            if (result.isEmpty()) throw java.net.UnknownHostException("DNS resolution failed for $hostname")
+            return result
         }
     }
 
     /**
-     * The main HTTP client used for all clearnet requests (feeds, Invidious API,
+     * The main HTTP client used for all clearnet requests (feeds, YouTube,
      * archive.org, Vimeo config, etc.).
      *
-     * - Custom cascading DNS resolver (system → Cloudflare DoH → Google DoH)
+     * - The system DNS resolver ([systemDns])
      * - Browser User-Agent injected via interceptor so every request looks like
      *   a desktop browser (some RSS hosts and APIs reject non-browser UAs)
      * - 30 s connect / read timeouts — generous enough for slow servers, tight
      *   enough to surface failures instead of hanging indefinitely
      */
     
-    @Volatile
-    var enableDohFallback: Boolean = false
-
     @Volatile
     var useTorForClearnet: Boolean = true
 
@@ -149,10 +57,8 @@ object HttpClientProvider {
     // handing the user's IP to the very services the project exists to keep at
     // arm's length.
     //
-    // Media and its resolution share this one client so that the ip= lock on a
-    // googlevideo URL is issued to, and used by, the same exit.
-    val activeMediaClient: OkHttpClient
-        get() = activeClearnetClient
+    // Media and its resolution both use activeClearnetClient, so that the ip= lock
+    // on a googlevideo URL is issued to, and used by, the same exit.
 
     private val isolatedMediaClientCache = ConcurrentHashMap<String, OkHttpClient>()
 
@@ -233,7 +139,7 @@ object HttpClientProvider {
     val rawClearnetClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .proxy(Proxy.NO_PROXY) // Force direct connection for LAN/clearnet, ignoring Tor system properties
-            .dns(cascadingDns)
+            .dns(systemDns)
             .addInterceptor(userAgentInterceptor)
             .addInterceptor(com.noslop.app.feeds.SourceHealth.interceptor) // NOSLOP_SOURCE_STATUS_V1
             .connectTimeout(30, TimeUnit.SECONDS)
@@ -386,7 +292,7 @@ internal class TorSocksSocket(
             // 5. Read SOCKS5 reply
             val repVer = inStream.read()
             val repCode = inStream.read()
-            val repRsv = inStream.read()
+            inStream.read() // RSV (reserved), ignored
             val repAtyp = inStream.read()
             if (repVer < 0 || repCode < 0) {
                 throw IOException("Unexpected EOF from SOCKS5 proxy")

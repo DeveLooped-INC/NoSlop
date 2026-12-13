@@ -58,7 +58,7 @@ class GroupMessageSecurityTest {
 
     @Test
     fun groupLeave_canonicalSigning_verified() {
-        // R3: this test used to sign and verify the same (11-field) string, so it passed while every
+        // This test used to sign and verify the same (11-field) string, so it passed while every
         // receiver rejected real leaves. It now checks the shipped leave against the receiver's form.
         val timestamp = 1700000000L
         val leave = com.noslop.app.data.NoSlopRepository.groupLeavePayload(groupId, alice, timestamp)
@@ -94,7 +94,7 @@ class GroupMessageSecurityTest {
         )
         val sig = CryptoService.sign(originalPayload, admin.privateKeyB64)
 
-        // Altering members list invalidates signature (S02)
+        // Altering members list invalidates signature
         val tamperedMembers = listOf(admin.publicKeyB64, alice.publicKeyB64, mallory.publicKeyB64).sorted()
         val tamperedPayload1 = canonicalGroupInvitePayload(
             groupId, "Test Group", admin.publicKeyB64, admin.publicKeyB64, 1000L,
@@ -102,14 +102,14 @@ class GroupMessageSecurityTest {
         )
         assertFalse(CryptoService.verify(tamperedPayload1, sig, admin.publicKeyB64))
 
-        // Altering permission invalidates signature (S02)
+        // Altering permission invalidates signature
         val tamperedPayload2 = canonicalGroupInvitePayload(
             groupId, "Test Group", admin.publicKeyB64, admin.publicKeyB64, 1000L,
             members.joinToString(","), false, true, null, null, null, null
         )
         assertFalse(CryptoService.verify(tamperedPayload2, sig, admin.publicKeyB64))
 
-        // Altering admin contact keys invalidates signature (S07)
+        // Altering admin contact keys invalidates signature
         val tamperedPayload3 = canonicalGroupInvitePayload(
             groupId, "Test Group", admin.publicKeyB64, admin.publicKeyB64, 1000L,
             members.joinToString(","), true, true, null, null, "attacker.onion", null
@@ -127,7 +127,7 @@ class GroupMessageSecurityTest {
         )
         val sig = CryptoService.sign(payloadToSign, admin.privateKeyB64)
 
-        // W03: Altering banned list from absent to non-empty fails verification
+        // Altering banned list from absent to non-empty fails verification
         val tamperedBannedStr = encodeOptBanned(listOf(mallory.publicKeyB64))
         val tamperedPayload = canonicalGroupUpdatePayload(
             groupId, "Updated Title", admin.publicKeyB64, timestamp,
@@ -135,7 +135,7 @@ class GroupMessageSecurityTest {
         )
         assertFalse(CryptoService.verify(tamperedPayload, sig, admin.publicKeyB64))
 
-        // W03: Altering banned list from absent to cleared empty list also fails verification
+        // Altering banned list from absent to cleared empty list also fails verification
         val clearedBannedStr = encodeOptBanned(emptyList())
         val clearedPayload = canonicalGroupUpdatePayload(
             groupId, "Updated Title", admin.publicKeyB64, timestamp,
@@ -197,7 +197,7 @@ class GroupMessageSecurityTest {
         )
         val sig = CryptoService.sign(payloadToSign, admin.privateKeyB64)
 
-        // U03: Mallory modifies Alice's encryption public key in directory
+        // Mallory modifies Alice's encryption public key in directory
         val tamperedDetails = mapOf(
             alice.publicKeyB64 to GroupMemberInfo(handle = "Alice", encPublicKey = mallory.encPublicKeyB64, onionAddress = "alice.onion")
         )
@@ -212,7 +212,7 @@ class GroupMessageSecurityTest {
 
     @Test
     fun groupInvite_7fieldLegacyWithUnsignedFields_isRejected() {
-        // U03: 7-field signature only covered members and basic permissions
+        // 7-field signature only covered members and basic permissions
         val members = listOf(admin.publicKeyB64, alice.publicKeyB64).sorted()
         val enc7Field = CryptoService.encodeForSigning(
             groupId, "Test Group", admin.publicKeyB64, "1000",
@@ -233,7 +233,7 @@ class GroupMessageSecurityTest {
 
     @Test
     fun canonicalDirectoryStrings_injectiveEncoding_preventsDelimiterInjection() {
-        // V03: Test that delimiter characters in handles cannot trigger map structural collisions
+        // Test that delimiter characters in handles cannot trigger map structural collisions
         val pubA = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
         val pubB = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="
 
@@ -247,7 +247,7 @@ class GroupMessageSecurityTest {
 
         val s1 = canonicalMemberDetailsString(map1)
         val s2 = canonicalMemberDetailsString(map2)
-        assertNotEquals("Injective directory encoding must never collide on delimiter characters (V03)", s1, s2)
+        assertNotEquals("Injective directory encoding must never collide on delimiter characters", s1, s2)
     }
 
     @Test
@@ -264,7 +264,7 @@ class GroupMessageSecurityTest {
         )
         val sig = CryptoService.sign(payloadToSign, admin.privateKeyB64)
 
-        // V03: Mallory tampers with Alice's encryption key in GROUP_UPDATE directory
+        // Mallory tampers with Alice's encryption key in GROUP_UPDATE directory
         val tamperedDetails = mapOf(
             alice.publicKeyB64 to GroupMemberInfo(handle = "Alice", encPublicKey = mallory.encPublicKeyB64, onionAddress = "alice.onion")
         )
@@ -274,7 +274,7 @@ class GroupMessageSecurityTest {
             "", "", bannedStr, "Desc", "avatar", true, true,
             tamperedDetailsStr, ""
         )
-        assertFalse("Tampered member details in GROUP_UPDATE must fail signature verification (V03)", CryptoService.verify(tamperedPayload, sig, admin.publicKeyB64))
+        assertFalse("Tampered member details in GROUP_UPDATE must fail signature verification", CryptoService.verify(tamperedPayload, sig, admin.publicKeyB64))
     }
 
     @Test
@@ -287,12 +287,12 @@ class GroupMessageSecurityTest {
         val payloadToSign = canonicalGroupSyncPayload(groupId, groupJson, 1000L, sortedDetails)
         val sig = CryptoService.sign(payloadToSign, admin.privateKeyB64)
 
-        // V03: Mallory tampers with member details in GROUP_SYNC
+        // Mallory tampers with member details in GROUP_SYNC
         val tamperedDetails = mapOf(
             alice.publicKeyB64 to GroupMemberInfo(handle = "Alice", encPublicKey = mallory.encPublicKeyB64, onionAddress = "alice.onion")
         )
         val tamperedDetailsStr = canonicalMemberDetailsString(tamperedDetails)
         val tamperedPayload = canonicalGroupSyncPayload(groupId, groupJson, 1000L, tamperedDetailsStr)
-        assertFalse("Tampered member details in GROUP_SYNC must fail signature verification (V03)", CryptoService.verify(tamperedPayload, sig, admin.publicKeyB64))
+        assertFalse("Tampered member details in GROUP_SYNC must fail signature verification", CryptoService.verify(tamperedPayload, sig, admin.publicKeyB64))
     }
 }

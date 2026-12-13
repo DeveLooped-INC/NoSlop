@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/OnboardingScreen.kt
 package com.noslop.app.ui
 
 import android.content.ClipData
@@ -305,12 +304,12 @@ fun Step1Welcome(viewModel: NoSlopViewModel, onComplete: () -> Unit) {
     var mnemonicInput by remember { mutableStateOf("") }
     var isRestoring by remember { mutableStateOf(false) }
     var restoreError by remember { mutableStateOf<String?>(null) }
-    // R5: an unauthenticated (older) archive needs the user's confirmation, as in Settings. Onboarding
+    // An unauthenticated (older) archive needs the user's confirmation, as in Settings. Onboarding
     // passed no handler, so such a restore spun forever.
     var pendingLegacyUri by remember { mutableStateOf<android.net.Uri?>(null) }
 
     fun startRestore(uri: android.net.Uri, allowLegacy: Boolean) {
-        // R5: the Word Cloud as typed; BackupManager tries its canonical and as-typed forms.
+        // The Word Cloud as typed; BackupManager tries its canonical and as-typed forms.
         viewModel.importBackupFromUri(
             context,
             mnemonicInput,

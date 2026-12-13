@@ -132,7 +132,7 @@ class BackupManagerTest {
         assertTrue("Export data must succeed", BackupManager.exportData(context, testMnemonic, outStream, BackupMediaOption.NONE))
 
         val inStream = ByteArrayInputStream(outStream.toByteArray())
-        assertTrue("Import data must succeed without SQLite NOT NULL constraint failures (S01)",
+        assertTrue("Import data must succeed without SQLite NOT NULL constraint failures",
             BackupManager.importData(context, testMnemonic, inStream, allowLegacyUnauthenticated = false))
 
         // Verify message was restored with isRead preserved
@@ -178,7 +178,7 @@ class BackupManagerTest {
 
         val fullEncStream = ByteArrayInputStream("NSG1".toByteArray(Charsets.UTF_8) + iv + encZipBytes)
         val importResult = BackupManager.importData(context, testMnemonic, fullEncStream, allowLegacyUnauthenticated = false)
-        assertFalse("Import must fail validation and abort when identity schema is incomplete (S06)", importResult)
+        assertFalse("Import must fail validation and abort when identity schema is incomplete", importResult)
     }
 
     @Test
@@ -203,7 +203,7 @@ class BackupManagerTest {
         val inStream = ByteArrayInputStream(outStream.toByteArray())
         assertTrue(BackupManager.importData(context, testMnemonic, inStream, allowLegacyUnauthenticated = false))
 
-        // S10: Destination keys must be cleared by empty backup manifest
+        // Destination keys must be cleared by empty backup manifest
         assertEquals("", apiRepo.getKey("pexels"))
         assertEquals("", apiRepo.getKey("podcastindex_secret"))
     }
@@ -260,7 +260,7 @@ class BackupManagerTest {
         val inStream = ByteArrayInputStream(outStream.toByteArray())
         assertTrue("Import must report success", BackupManager.importData(context, testMnemonic, inStream, allowLegacyUnauthenticated = false))
 
-        // 5. U01: Re-instantiate repository and verify both identities load and function
+        // 5. Re-instantiate repository and verify both identities load and function
         val freshIdRepo = IdentityRepository(context, NoSlopDatabase.getDatabase(context).appSettingDao())
         val restoredMain = freshIdRepo.loadIdentity()
         val restoredBurnable = freshIdRepo.getBurnableIdentity()
@@ -326,7 +326,7 @@ class BackupManagerTest {
         // Clear failure override to inspect restored state
         com.noslop.app.crypto.GroupMessageCrypto.testKeyProviderOverride = null
 
-        // U02: Verify User A's identity, database, and API keys are rolled back completely!
+        // Verify User A's identity, database, and API keys are rolled back completely!
         val freshIdRepo = IdentityRepository(context, NoSlopDatabase.getDatabase(context).appSettingDao())
         val activeIdentity = freshIdRepo.loadIdentity()
         assertEquals("Identity must be rolled back to User A", userAKeys.publicKeyB64, activeIdentity?.publicKeyB64)
@@ -351,7 +351,7 @@ class BackupManagerTest {
         val userAKeys = com.noslop.app.crypto.CryptoService.generateIdentity("UserA")
         idRepo.saveIdentity("UserA", userAKeys, testMnemonic)
 
-        // Generate User B but tamper with X25519 keypair: assign Mallory's public key with B's private key (V01)
+        // Generate User B but tamper with X25519 keypair: assign Mallory's public key with B's private key
         val userBKeys = com.noslop.app.crypto.CryptoService.generateIdentity("UserB")
         val malloryKeys = com.noslop.app.crypto.CryptoService.generateIdentity("Mallory")
 
@@ -387,7 +387,7 @@ class BackupManagerTest {
         val fullEncStream = ByteArrayInputStream("NSG1".toByteArray(Charsets.UTF_8) + iv + encZipBytes)
 
         val importSuccess = BackupManager.importData(context, testMnemonic, fullEncStream, allowLegacyUnauthenticated = false)
-        assertFalse("Import must fail and reject mismatched X25519 keypair (V01)", importSuccess)
+        assertFalse("Import must fail and reject mismatched X25519 keypair", importSuccess)
 
         // Verify User A identity is intact
         val freshRepo = IdentityRepository(context, NoSlopDatabase.getDatabase(context).appSettingDao())
@@ -480,7 +480,7 @@ class BackupManagerTest {
 
         com.noslop.app.crypto.GroupMessageCrypto.testKeyProviderOverride = null
 
-        // V02: Verify media rollback!
+        // Verify media rollback!
         assertTrue("Overwritten media file must be restored to original content", existingMediaFile.exists())
         assertEquals("original-a-content", existingMediaFile.readText(Charsets.UTF_8))
         assertFalse("Newly created media file must be deleted on rollback", createdMediaFile.exists())

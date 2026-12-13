@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/feeds/api/JamendoApiClient.kt
 package com.noslop.app.feeds.api
 
 import com.google.gson.Gson
@@ -17,9 +16,6 @@ object JamendoApiClient {
     
     @Volatile
     var userClientId: String? = null
-
-    val CLIENT_ID: String?
-        get() = userClientId?.takeIf { it.isNotBlank() }
 
     private val gson = com.noslop.app.util.Json.gson
     private val client get() = com.noslop.app.net.HttpClientProvider.activeClearnetClient
@@ -44,7 +40,7 @@ object JamendoApiClient {
         sourceId: String = "api-jamendo-music",
         apiKeyRepo: com.noslop.app.data.ApiKeyRepository? = null
     ): SourcePage {
-        // C20: Disallow bundled third-party keys; strictly require user-configured client ID
+        // Disallow bundled third-party keys; strictly require user-configured client ID
         val effectiveClientId = apiKeyRepo?.getKey("jamendo")?.takeIf { it.isNotBlank() }
             ?: userClientId?.takeIf { it.isNotBlank() }
 
@@ -60,7 +56,9 @@ object JamendoApiClient {
             } else {
                 "search=" + java.net.URLEncoder.encode(cleanQuery, "UTF-8")
             }
-            val url = "$BASE_URL/tracks/?client_id=$effectiveClientId&format=json&limit=$PAGE_SIZE&$queryParam&include=musicinfo" +
+            // NOSLOP_AUDIO_QUALITY_V1: the stream encoding follows Settings > Media Quality > Audio Quality.
+            val audioFormat = com.noslop.app.data.AudioQuality.jamendoFormat(com.noslop.app.data.AudioQuality.current())
+            val url = "$BASE_URL/tracks/?client_id=$effectiveClientId&format=json&limit=$PAGE_SIZE&$queryParam&include=musicinfo&audioformat=$audioFormat" +
                 (if (page > 1) "&offset=${(page - 1) * PAGE_SIZE}" else "") +
                 (if (newestFirst && queryParam.startsWith("search=")) "&order=releasedate_desc" else "")
             

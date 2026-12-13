@@ -21,15 +21,15 @@ data class GroupChat(
     @ColumnInfo(defaultValue = "[]") val bannedMembersJson: String? = "[]",
     @ColumnInfo(defaultValue = "0") val revision: Long = 0L
 ) {
-    /** E2b: parsed without a Gson TypeToken (see [parseGroupMemberHandles]). */
+    /** Parsed without a Gson TypeToken (see [parseGroupMemberHandles]). */
     fun getMemberHandles(): Map<String, String> = parseGroupMemberHandles(memberHandlesJson)
 
-    /** E2b: parsed without a Gson TypeToken (see [parseGroupBannedMembers]). */
+    /** Parsed without a Gson TypeToken (see [parseGroupBannedMembers]). */
     fun getBannedMembers(): List<String> = parseGroupBannedMembers(bannedMembersJson)
 }
 
 /**
- * E2b: a group's member handles (public key -> handle) from their stored JSON object. Read as a
+ * A group's member handles (public key -> handle) from their stored JSON object. Read as a
  * JsonObject rather than through `object : TypeToken<Map<String, String>>() {}`, whose type argument R8
  * strips in release builds (every read then threw and the handles were always empty). Values that are
  * not strings are skipped.
@@ -50,9 +50,9 @@ internal fun parseGroupMemberHandles(json: String?): Map<String, String> {
 }
 
 /**
- * E2b: a group's banned members (public keys) from their stored JSON array. Read through an array class
+ * A group's banned members (public keys) from their stored JSON array. Read through an array class
  * for the same reason as [parseGroupMemberHandles]: in release builds the TypeToken read always failed, so
- * nobody was ever banned (G1's GROUP_QUERY check included).
+ * nobody was ever banned (the GROUP_QUERY membership check included).
  */
 internal fun parseGroupBannedMembers(json: String?): List<String> {
     if (json.isNullOrBlank()) return emptyList()

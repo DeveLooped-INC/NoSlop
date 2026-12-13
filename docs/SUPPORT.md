@@ -56,6 +56,16 @@ NoSlop checks the downloaded update against its published checksum, then saves i
 *   **Export Backup**: Go to Settings -> Backup to export an authenticated AES-256-GCM encrypted archive containing your identity, the full local database (peers, mesh posts, comments, DMs, votes/reactions), and any downloaded media files. The encryption key is derived from your Word Cloud mnemonic — see [TECHNICAL_REFERENCE.md §3.8](TECHNICAL_REFERENCE.md#38-bip39-mnemonic).
 *   **Import Backup**: Importing a `.zip` backup will restore your database and media files after verifying the AES-256-GCM authentication tag. Legacy unauthenticated CBC archives prompt for explicit confirmation before proceeding. When migrating across devices, Keystore-sealed identity files require re-deriving your identity from your Word Cloud mnemonic.
 
+### Moving to a new phone
+Android's own phone-to-phone transfer and cloud backup copy nothing of NoSlop's (since the pre-audit cleanup, December 2026). Your database and media are encrypted with keys kept in the old phone's secure hardware, so a copy couldn't be opened on the new phone anyway. Move with NoSlop's own backup instead:
+
+1.  **On the old phone**, open Settings → **Data & Backup** → **Export Profile (Zip)**. Choose **Full Backup** to bring the photos, videos and audio you created, or **IDs & Keys Only** for a small file (your contacts, groups, posts, comments and messages are in both; media from others downloads again from your contacts). Save the file somewhere you can reach from the new phone, such as a computer or a USB stick.
+2.  **Have your Word Cloud** (the 12 words). The backup is encrypted with it, and NoSlop can't open the backup without it.
+3.  **On the new phone**, install NoSlop and choose **Restore from Backup Archive** on the welcome screen (or, on a NoSlop already set up, Settings → **Data & Backup** → **Import Profile (Zip)**). Pick the file and enter your Word Cloud. The app restarts when it is done, and your identity is sealed again under the new phone's own keys.
+4.  **Stop using NoSlop on the old phone.** One identity's onion address can only be hosted by one phone at a time. Uninstall it there, or clear its data, once the new phone works.
+
+A creator identity is in the backup too. To move only a creator identity, use Studio → **Back Up Creator Identity** on the old phone and **Restore Creator Identity** on the new one.
+
 ## Known Issues
 *   WebView for "Read Full Article" might not block all trackers on the source website.
 *   Large mesh attachments (>5MB) may propagate slowly over Tor circuits.
@@ -159,9 +169,9 @@ Filters are applied in the logger to help isolate specific subsystem issues:
 *   **`FEED`**: Audits RSS/Atom XML parsing, HTML sanitization, API pipeline fetches (Jamendo, YouTube, Archive.org), and database insertions.
 *   **`FIREWALL`**: Audits our strict mesh packet filter rules. It lists sender pubkeys and drops packets that are not explicitly trusted.
 *   **`REPOSITORY` / `DATABASE`**: Audits CRUD actions, Room transactions, and synchronization locks.
-*   **`JANK`**: The main thread was silent for 600 ms or more. The line carries its stack, so it names the code that froze the app. Any `JANK` line is a bug.
+*   **`JANK`** (debug builds only since December 2026): The main thread was silent for 600 ms or more. The line carries its stack, so it names the code that froze the app. Any `JANK` line is a bug.
 *   **`VIDEO_AWAY`**: A video while the app is in the background: `App left`, `App returned`. Also any recovery in place, whether the app is away or on screen.
-*   **`AV_SYNC`**: Picture and sound timing for each player, as `warm#N` or `fresh#N`: decoders, when sound started, clock rate, and dropped or late frames. See [TECHNICAL_REFERENCE.md §16.34](TECHNICAL_REFERENCE.md).
+*   **`AV_SYNC`**: Picture and sound timing for each player (debug builds only since December 2026; a release build logs only the resyncs, such as `Resync at claim`), as `warm#N` or `fresh#N`: decoders, when sound started, clock rate, and dropped or late frames. See [TECHNICAL_REFERENCE.md §16.34](TECHNICAL_REFERENCE.md).
 *   **`VIDEO` / `PLAYBACK_DIAG`**: Resolves, stalls, first frames and buffer samples for the video on screen.
 *   **`PRELOAD`**: Warm-ups and claims. `Claimed preloaded video` means a swipe landed on a warm player.
 *   **`YT_INTERNAL_API`**: YouTube resolves over Tor. It shows circuits refused, rotations and which client won.

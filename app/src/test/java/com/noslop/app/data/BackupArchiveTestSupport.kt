@@ -10,7 +10,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.IvParameterSpec
 
-/** E3: opening and building backup archives in tests (exports are NSG2; NSG1 and CBC still restore). */
+/** Opening and building backup archives in tests (exports are NSG2; NSG1 and CBC still restore). */
 internal object BackupArchiveTestSupport {
 
     /** The zip inside [archive], read to the end (so the last chunk, or the NSG1 tag, is checked). */
@@ -47,7 +47,7 @@ internal object BackupArchiveTestSupport {
         return out.toByteArray()
     }
 
-    /** [zip] as an NSG1 archive (builds before E3) under exactly [mnemonicForm]. */
+    /** [zip] as an NSG1 archive (builds before NSG2) under exactly [mnemonicForm]. */
     fun nsg1(zip: ByteArray, mnemonicForm: String): ByteArray {
         val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

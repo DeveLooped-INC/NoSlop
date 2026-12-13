@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/data/PeerClockTest.kt
 package com.noslop.app.data
 
 import org.junit.Assert.assertEquals

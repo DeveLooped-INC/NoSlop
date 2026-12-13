@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/net/NoSlopUserAgentTest.kt
 package com.noslop.app.net
 
 import com.noslop.app.BuildConfig

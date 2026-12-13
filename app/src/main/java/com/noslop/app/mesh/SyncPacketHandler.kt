@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/SyncPacketHandler.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.data.*
@@ -21,19 +20,22 @@ class SyncPacketHandler(
     private val db: NoSlopDatabase
 ) {
     private val TAG = "MESH_HANDLER"
+
+    /** NOSLOP_ONE_SYNC_REPLY_PER_PEER_V1: see [handleInventorySyncRequest]. */
+    private val inventoryReplies = PerPeerReplyGate<Pair<NetworkPacket, CryptoService.IdentityKeys>>()
     private val postDao = db.postDao()
     private val peerDao = db.peerDao()
     private val commentDao = db.commentDao()
     private val reactionDao = db.reactionDao()
     private val engagementOrdering = EngagementOrdering(db.appSettingDao())
 
-    /** D10b fix 2: background re-sends of sync replies that were not delivered. */
+    /** Background re-sends of sync replies that were not delivered. */
     private val retryScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob() + com.noslop.app.util.AppScopes.exceptionHandler
     )
 
     /**
-     * D10b fix 2: sends one SYNC_RESPONSE. If it is not delivered (no bulk slot, the peer not reachable
+     * Sends one SYNC_RESPONSE. If it is not delivered (no bulk slot, the peer not reachable
      * yet) it is sent again in the background after [SYNC_RETRY_DELAYS_MS] instead of being lost; the
      * requester only asks again on its next full sync. Each re-send gets a fresh packet id, so the
      * receiver's duplicate filter never drops it; storing the same items twice is harmless.
@@ -57,7 +59,7 @@ class SyncPacketHandler(
     // NOSLOP_HUB_CREATOR_HOSTING_V1: the mappings live in SyncPayloads.kt, shared with the Hub upload.
     private suspend fun MeshComment.toCommentSyncData(): CommentSyncData = this.toSyncCommentData(repo)
 
-    /** D10b fix 2: what a sync reply carries, for the logs. */
+    /** What a sync reply carries, for the logs. */
     private fun SyncResponsePayload.describe(): String =
         "${posts.size} posts, ${comments?.size ?: 0} comments, ${reactions?.size ?: 0} reactions"
 
@@ -66,7 +68,7 @@ class SyncPacketHandler(
     private suspend fun MeshPost.toPostPayload(): PostPayload = this.toSyncPostPayload(repo)
 
     companion object {
-        /** D10b fix 2: waits before re-sending an undelivered sync reply. */
+        /** Waits before re-sending an undelivered sync reply. */
         internal val SYNC_RETRY_DELAYS_MS = listOf(30_000L, 90_000L)
 
         fun canSharePost(
@@ -86,10 +88,10 @@ class SyncPacketHandler(
         val syncPay = packet.getSyncRequestPayload() ?: return false
         val requestingPeer = peerDao.getPeerByPublicKey(packet.senderId)
         val contactIdentity = db.appSettingDao().getSetting("contact_identity_${packet.senderId}")
-        // D01: one friend rule everywhere (Peer.isFriend), plus the bound contact identity.
+        // One friend rule everywhere (Peer.isFriend), plus the bound contact identity.
         val isTrustedDirectPeer = requestingPeer?.isFriend == true && contactIdentity != "burnable"
         val myPub = localKeys.publicKeyB64
-        // D04: answer as the identity the requester knows; a creator contact gets nothing our personal
+        // Answer as the identity the requester knows; a creator contact gets nothing our personal
         // identity wrote (posts, comments on them, comments and reactions by it).
         val me = if (requestingPeer != null) repo.identityRouter.forPeer(packet.senderId, requestingPeer) else null
         val hiddenAuthor = if (me?.isCreator == true) myPub else null
@@ -126,7 +128,7 @@ class SyncPacketHandler(
         val reactionSyncList = recentReactions.map { it.toReactionSyncData() }
         if (requestingPeer != null && me != null) {
             val maxBatchSize = 25
-            // D04: the identity the requester knows. In creator mode this used to be the creator key for
+            // The identity the requester knows. In creator mode this used to be the creator key for
             // everyone, so friends saw the creator key answer for the personal one (and dropped the
             // friends-only posts in the answer, since the creator key isn't their friend).
             val effectiveSenderId = me.publicKeyB64
@@ -146,7 +148,7 @@ class SyncPacketHandler(
                 delay(500)
             }
             
-            // C10: Send comments in batches using effectiveSenderId to prevent identity leak to creator followers
+            // Send comments in batches using effectiveSenderId to prevent identity leak to creator followers
             for (commentBatch in commentSyncList.chunked(maxBatchSize)) {
                 val syncResp = SyncResponsePayload(posts = emptyList(), comments = commentBatch, reactions = emptyList())
                 val respPacket = NetworkPacket(
@@ -161,7 +163,7 @@ class SyncPacketHandler(
                 delay(500)
             }
             
-            // C10: Send reactions in batches using effectiveSenderId
+            // Send reactions in batches using effectiveSenderId
             for (reactionBatch in reactionSyncList.chunked(maxBatchSize)) {
                 val syncResp = SyncResponsePayload(posts = emptyList(), comments = emptyList(), reactions = reactionBatch)
                 val respPacket = NetworkPacket(
@@ -180,26 +182,55 @@ class SyncPacketHandler(
         return true
     }
 
+    /**
+     * NOSLOP_ONE_SYNC_REPLY_PER_PEER_V1: a reply to an inventory request can take minutes (hundreds of posts
+     * in batches of 25 over Tor), and a peer, typically a new connection, asks again whenever its user opens
+     * comments or refreshes. Each request used to start another full reply, so the bulk circuits stayed busy
+     * and live comments were dropped. Now one reply per peer runs at a time. A request that arrives meanwhile
+     * replaces any request already waiting, and is answered when the running reply ends, diffed against that
+     * newer inventory.
+     */
     suspend fun handleInventorySyncRequest(packet: NetworkPacket, localKeys: CryptoService.IdentityKeys): Boolean {
+        if (packet.getInventorySyncRequestPayload() == null) return false
+        val peerPub = packet.senderId
+        if (!inventoryReplies.start(peerPub, packet to localKeys)) {
+            Logger.info(TAG, "INVENTORY_SYNC_REQUEST from …${peerPub.takeLast(8)}: still answering its last request; this one is answered next")
+            return true
+        }
+        var finished = false
+        try {
+            var next: Pair<NetworkPacket, CryptoService.IdentityKeys>? = packet to localKeys
+            while (next != null) {
+                answerInventorySyncRequest(next.first, next.second)
+                next = inventoryReplies.nextOrFinish(peerPub)
+            }
+            finished = true
+        } finally {
+            if (!finished) inventoryReplies.abandon(peerPub)
+        }
+        return true
+    }
+
+    private suspend fun answerInventorySyncRequest(packet: NetworkPacket, localKeys: CryptoService.IdentityKeys): Boolean {
         val syncPay = packet.getInventorySyncRequestPayload() ?: return false
         val peerInventory = syncPay.inventory.associate { it.id to it.hash }
         
         val requestingPeer = peerDao.getPeerByPublicKey(packet.senderId)
         val contactIdentity = db.appSettingDao().getSetting("contact_identity_${packet.senderId}")
-        // D01: one friend rule everywhere (Peer.isFriend), plus the bound contact identity.
+        // One friend rule everywhere (Peer.isFriend), plus the bound contact identity.
         val isTrustedDirectPeer = requestingPeer?.isFriend == true && contactIdentity != "burnable"
 
         val syncCutoff = System.currentTimeMillis() - 365L * 24 * 60 * 60 * 1000L
         val myPub = localKeys.publicKeyB64
         val myBurnablePub = repo.getBurnableIdentity()?.publicKeyB64
-        // D04: as in handleSyncRequest — the identity the requester knows, nothing personal to a creator contact.
+        // As in handleSyncRequest — the identity the requester knows, nothing personal to a creator contact.
         val me = if (requestingPeer != null) repo.identityRouter.forPeer(packet.senderId, requestingPeer) else null
         val hiddenAuthor = if (me?.isCreator == true) myPub else null
         val recentPostRows = postDao.getPostsSince(syncCutoff).filter { !it.isOrphaned }
         val candidatePosts = recentPostRows.filter { post ->
             post.authorPublicKeyB64 != hiddenAuthor && canSharePost(post, isTrustedDirectPeer, myPub, packet.senderId)
         }.toMutableList()
-        // D10b fix 2: for the log — posts this peer may not have (our personal posts to a creator
+        // For the log — posts this peer may not have (our personal posts to a creator
         // contact, friends-only posts to anyone who isn't a friend).
         val withheldPosts = recentPostRows.size - candidatePosts.size
         // Always include own authored broadcasts regardless of age
@@ -213,13 +244,7 @@ class SyncPacketHandler(
         candidatePosts.forEach { postCache[it.id] = it }
         
         val missingOrUpdatedPosts = candidatePosts.filter { post ->
-            val hashInput = "${post.id}|${post.authorPublicKeyB64}|${post.content}|${post.timestamp}".toByteArray(Charsets.UTF_8)
-            val digest = org.bouncycastle.crypto.digests.SHA3Digest(256)
-            val hashBytes = ByteArray(digest.digestSize)
-            digest.update(hashInput, 0, hashInput.size)
-            digest.doFinal(hashBytes, 0)
-            val localHash = hashBytes.joinToString("") { "%02x".format(it) }
-            peerInventory[post.id] != localHash
+            peerInventory[post.id] != inventoryHash(post)
         }
 
         val postPayloads = missingOrUpdatedPosts.map { it.toPostPayload() }
@@ -264,7 +289,7 @@ class SyncPacketHandler(
                 delay(500)
             }
 
-            // C10: Send comments in batches using effectiveSenderId
+            // Send comments in batches using effectiveSenderId
             for (commentBatch in commentSyncList.chunked(maxBatchSize)) {
                 val syncResp = SyncResponsePayload(posts = emptyList(), comments = commentBatch, reactions = emptyList())
                 val respPacket = NetworkPacket(
@@ -279,7 +304,7 @@ class SyncPacketHandler(
                 delay(500)
             }
 
-            // C10: Send reactions in batches using effectiveSenderId
+            // Send reactions in batches using effectiveSenderId
             for (reactionBatch in reactionSyncList.chunked(maxBatchSize)) {
                 val syncResp = SyncResponsePayload(posts = emptyList(), comments = emptyList(), reactions = reactionBatch)
                 val respPacket = NetworkPacket(
@@ -306,7 +331,7 @@ class SyncPacketHandler(
 
         val filterSettings = try { repo.getMeshFilterSettings() ?: MeshFilterSettings() } catch (e: Exception) { MeshFilterSettings() }
         var stored = 0
-        // D10b fix 2: why posts were not stored, for the summary log line.
+        // Why posts were not stored, for the summary log line.
         var filtered = 0
         var rejected = 0
         var notInserted = 0
@@ -345,14 +370,6 @@ class SyncPacketHandler(
                 postPay.id, postPay.authorId, postPay.content, postPay.timestamp.toString(), postPay.authorAvatarB64,
                 postPay.privacy, postPay.mediaId, postPay.clearnetUrl
             )
-            val payloadToVerify = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                postPay.id, postPay.authorId, postPay.content, postPay.timestamp.toString(), postPay.authorAvatarB64
-            )
-            val payloadNoAvatar = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                postPay.id, postPay.authorId, postPay.content, postPay.timestamp.toString()
-            )
-            val legacyPipePayload = "${postPay.id}|${postPay.authorId}|${postPay.content}|${postPay.timestamp}"
-            val legacyPipeWithAvatar = "${postPay.id}|${postPay.authorId}|${postPay.content}|${postPay.timestamp}|${postPay.authorAvatarB64}"
             val sig = postPay.signature ?: ""
 
             if (postPay.mediaMetadata != null && postPay.mediaId != postPay.mediaMetadata.id) {
@@ -366,7 +383,7 @@ class SyncPacketHandler(
                 continue
             }
 
-            // R2: accept the C17 v2 signature (canonical fields + media SHA-256) as the live POST handler
+            // Accept the v2 signature (canonical fields + media SHA-256) as the live POST handler
             // does; since 3ff08c6 every media post was rejected here.
             val mediaHash = postPay.mediaMetadata?.sha256
             val isV2 = mediaHash != null && CryptoService.verify(
@@ -384,7 +401,7 @@ class SyncPacketHandler(
             }
             val pubBytes = Base64.decode(postPay.authorId, Base64.DEFAULT)
             val tripcode = CryptoService.deriveTripcode(pubBytes)
-            // P1-D: an unsigned origin is honoured only when it is the author's own onion; otherwise the
+            // An unsigned origin is honoured only when it is the author's own onion; otherwise the
             // sync responder (which re-serves the post and may hold the media) is asked, as before.
             val peerOnion = PostPacketHandler.verifiedOriginOnion(postPay.authorId, postPay.originNode, postPay.mediaMetadata?.originNode)
                 ?: peerDao.getPeerByPublicKey(packet.senderId)?.onionAddress
@@ -433,31 +450,16 @@ class SyncPacketHandler(
         // Process synced comments
         var storedComments = 0
         syncPay.comments?.forEach { c ->
-            val payloadToVerify = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                c.postId, c.id, c.content, c.timestamp.toString(), c.authorAvatarB64
-            )
-            val payloadNoAvatar = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                c.postId, c.id, c.content, c.timestamp.toString()
-            )
-            val legacyPipe = "${c.postId}|${c.id}|${c.content}|${c.timestamp}"
-            val legacyPipeWithAvatar = "${c.postId}|${c.id}|${c.content}|${c.timestamp}|${c.authorAvatarB64}"
-            val sig = c.signature
-            // R2: C17 v2 comment signature (… avatar, media SHA-256), as CommentPacketHandler accepts.
+            // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: exactly the forms CommentPacketHandler accepts.
             val commentHash = c.mediaMetadata?.sha256
-            val isV2 = commentHash != null && CryptoService.verify(
-                com.noslop.app.crypto.CryptoService.encodeForSigning(
-                    c.postId, c.id, c.content, c.timestamp.toString(), c.authorAvatarB64, commentHash
-                ),
-                sig, c.authorId
+            val matched = SigningPayloads.verifyComment(
+                c.postId, c.id, c.content, c.timestamp, c.authorAvatarB64, commentHash, c.signature, c.authorId
             )
-            val isValid = isV2 || CryptoService.verify(payloadToVerify, sig, c.authorId) ||
-                CryptoService.verify(payloadNoAvatar, sig, c.authorId) ||
-                CryptoService.verify(legacyPipe, sig, c.authorId) ||
-                CryptoService.verify(legacyPipeWithAvatar, sig, c.authorId)
-            if (!isValid) {
+            if (matched == null) {
                 Logger.warn(TAG, "Sync: rejecting comment ${c.id} — invalid signature")
                 return@forEach
             }
+            val isV2 = matched == SigningPayloads.CommentSignature.WITH_MEDIA_HASH
             val meshComment = MeshComment(
                 id = c.id,
                 postId = c.postId,
@@ -471,13 +473,13 @@ class SyncPacketHandler(
                 mediaId = c.mediaId,
                 mediaType = c.mediaType
             )
-            // P1-A: as for gossip, a synced comment cannot restore a deleted one or roll back an edit.
+            // As for gossip, a synced comment cannot restore a deleted one or roll back an edit.
             if (!commentDao.insertCommentSafely(meshComment)) return@forEach
             if (isV2) repo.recordMediaDigest(c.mediaId, commentHash)
 
             // Trigger auto-download for comment media (GIFs, images)
             if (c.mediaMetadata != null && c.mediaId != null && c.mediaMetadata.id == c.mediaId) {
-                // P1-D: the unsigned origin is used only if it is the author's onion, and is not passed on otherwise.
+                // The unsigned origin is used only if it is the author's onion, and is not passed on otherwise.
                 val peerOnion = PostPacketHandler.verifiedOriginOnion(c.authorId, c.mediaMetadata.originNode)
                     ?: peerDao.getPeerByPublicKey(c.authorId)?.onionAddress
                 MediaManager.checkAndAutoDownload(
@@ -492,17 +494,15 @@ class SyncPacketHandler(
         // Process synced reactions
         var storedReactions = 0
         syncPay.reactions?.forEach { r ->
-            val payloadToVerify = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                r.postId, r.reactionType, r.authorId, r.timestamp.toString()
+            // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the canonical form only.
+            val isValid = SigningPayloads.verifies(
+                SigningPayloads.reaction(r.postId, r.reactionType, r.authorId, r.timestamp), r.signature, r.authorId
             )
-            val legacyPipePayload = "${r.postId}|${r.reactionType}|${r.authorId}|${r.timestamp}"
-            val isValid = CryptoService.verify(payloadToVerify, r.signature, r.authorId) ||
-                CryptoService.verify(legacyPipePayload, r.signature, r.authorId)
             if (!isValid) {
                 Logger.warn(TAG, "Sync: rejecting reaction ${r.id} — invalid signature")
                 return@forEach
             }
-            // P1-B: the row id is derived from the signed fields (the wire `id` is not signed), and the
+            // The row id is derived from the signed fields (the wire `id` is not signed), and the
             // reaction is applied only if newer than what we know, so a synced old reaction cannot
             // undo a later removal.
             val reactionId = "${r.postId}_${r.authorId}_${r.reactionType}"

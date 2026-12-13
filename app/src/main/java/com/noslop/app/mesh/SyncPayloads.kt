@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/SyncPayloads.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.data.MeshComment
@@ -13,6 +12,21 @@ import com.noslop.app.data.NoSlopRepository
  * (NoSlopRepository.syncCreatorContentToHub) is exactly what the phone itself would serve: the Hub
  * passes these on to the creator's followers unchanged, and they verify the creator's signatures.
  */
+/**
+ * NOSLOP_ONE_INVENTORY_HASH_V1 — the hash of a post in an INVENTORY_SYNC_REQUEST: SHA3-256 over
+ * "id|author|content|timestamp" in UTF-8, as lowercase hex. The requester (MeshSocialRepository) and the
+ * answerer (SyncPacketHandler) must compute exactly the same value, or every post is resent on every sync;
+ * both now call this one function. It travels the mesh: changing it is a protocol change.
+ */
+internal fun inventoryHash(post: MeshPost): String {
+    val input = "${post.id}|${post.authorPublicKeyB64}|${post.content}|${post.timestamp}".toByteArray(Charsets.UTF_8)
+    val digest = org.bouncycastle.crypto.digests.SHA3Digest(256)
+    val out = ByteArray(digest.digestSize)
+    digest.update(input, 0, input.size)
+    digest.doFinal(out, 0)
+    return out.joinToString("") { "%02x".format(it) }
+}
+
 internal suspend fun MeshComment.toSyncCommentData(repo: NoSlopRepository): CommentSyncData = CommentSyncData(
     id = id,
     postId = postId,
@@ -25,8 +39,8 @@ internal suspend fun MeshComment.toSyncCommentData(repo: NoSlopRepository): Comm
     parentCommentId = parentCommentId,
     mediaId = mediaId,
     mediaType = mediaType,
-    // R2: carry the media descriptor and its signed digest so a comment with a GIF/image verifies
-    // (C17 v2 signature) and its media can be fetched after a sync.
+    // Carry the media descriptor and its signed digest so a comment with a GIF/image verifies
+    // (v2 signature) and its media can be fetched after a sync.
     mediaMetadata = mediaId?.let { mid ->
         MediaMetadata(
             id = mid,
@@ -70,7 +84,7 @@ internal suspend fun MeshPost.toSyncPostPayload(repo: NoSlopRepository): PostPay
             size = mediaSize,
             chunkCount = 0,
             thumbnailB64 = thumbnailB64,
-            // R2: the signed media digest; without it a C17 v2 signature cannot be checked.
+            // The signed media digest; without it a v2 signature cannot be checked.
             sha256 = repo.mediaDigestFor(rawMediaId)
         ) else null,
         clearnetUrl = clearnetUrl,

@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/GossipServiceTest.kt
 package com.noslop.app.mesh
 
 import kotlinx.coroutines.runBlocking
@@ -328,7 +327,7 @@ class GossipServiceTest {
         assertFalse("Text post dropped due to strict filter", GossipService.processIncoming(textPost))
     }
 
-    // --- P1: dedup keyed on type + id + payload digest ---
+    // --- Dedup keyed on type + id + payload digest ---
 
     private fun json(vararg pairs: Pair<String, String>) =
         com.google.gson.JsonObject().apply { pairs.forEach { (k, v) -> addProperty(k, v) } }
@@ -376,7 +375,7 @@ class GossipServiceTest {
         }
     }
 
-    // --- P1 (1.8): firewall buffer release reaches the handler ---
+    // --- Firewall buffer release reaches the handler ---
 
     /**
      * Wires GossipService to a mocked transport whose repository behaves like MeshPacketHandler: it runs
@@ -436,7 +435,7 @@ class GossipServiceTest {
         assertEquals("m-2", got.id)
     }
 
-    // --- P1 (1.7): bounded per-sender state ---
+    // --- Bounded per-sender state ---
 
     @Test
     fun firewallBuffer_capsNumberOfBufferedSenders() = runBlocking {

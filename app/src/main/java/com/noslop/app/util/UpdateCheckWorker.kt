@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/util/UpdateCheckWorker.kt
 package com.noslop.app.util
 
 import android.content.Context

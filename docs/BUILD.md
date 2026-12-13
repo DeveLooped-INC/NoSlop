@@ -147,7 +147,7 @@ NOSLOP_ENABLE_HUB=true ./gradlew :app:assembleGithubDebug
 ./gradlew -PNOSLOP_ENABLE_HUB=true :app:assembleGithubDebug
 ```
 
-Without it there is no HUBs tab, the Alerts icon sits in the bottom menu on every page, and the app ignores any Hub it was linked to before (the link is kept for a later build with the HUB). The value is read at configuration time, so change it with a clean build or `--rerun-tasks` if Gradle reuses an old `BuildConfig`. See `docs/TECHNICAL_REFERENCE.md` §16.40.
+Without it there is no HUBs tab, the Alerts icon sits in the bottom menu on every page, and the app ignores any Hub it was linked to before (the link is kept for a later build with the HUB). The value is read at configuration time, so change it with a clean build or `--rerun-tasks` if Gradle reuses an old `BuildConfig`. It is a compile-time constant: a release build without the HUB has no Hub code at all (R8 removes it, with the SSH installer). See `docs/TECHNICAL_REFERENCE.md` §16.40 and §16.79.
 
 The GitHub release APK is built with the HUB (owner decision, 2026-12-04). The Hub itself is [HAI-Net](https://github.com/DeveLooped-INC/hai), which Deploy HUB clones and builds on your server.
 
@@ -218,9 +218,76 @@ Here are the top 5 common build/runtime issues and how to resolve them:
 
 ## 8. Releasing an Update
 
+### 8.0 Automated device checks and the step-through
+
+`scripts/device_checks.sh` runs, over adb, the checks of the Manual Test Check List
+(`docs/testing/CHECKLIST.md`) that adb can do on its own (`docs/TECHNICAL_REFERENCE.md` §16.80). It
+drives the app itself and asks nothing while it runs. It needs `adb` and one phone or emulator with
+USB debugging on (or `-s SERIAL`).
+
+```bash
+scripts/device_checks.sh                                   # the NoSlop app installed now
+scripts/device_checks.sh --apk NoSlop-0.8.8-alpha.apk --hub yes   # install (data kept), then check
+scripts/device_checks.sh --help                            # every option
+```
+
+It force-stops the app, records a whole start and `--soak` seconds of the feed scrolling (it swipes
+on to a new item every ten seconds or so), opens Settings and the DMs tab itself, then prints PASS / FAIL / SKIP / INFO per check with the check list numbers in brackets, and leaves
+`report.txt`, `logcat.txt` and `crash.txt` in `./device-checks/<package>-<time>/`. It never
+uninstalls anything or clears data. `--monkey N` adds N random taps, which can press anything
+(Factory Reset included): a test phone only.
+
+The owner's `release.sh` (kept outside the repository) calls it:
+
+* `./release.sh noslop device [debug|apk|<file>]`: installs this version's debug or release APK from
+  the release folder (or the file) and runs the checks with the HUB setting it was built with. With
+  no argument it checks the app installed now.
+* `./release.sh noslop ui [single|pair|trio|all] [release|debug]` (NoSlop menu → 7): the UI checks
+  below, with this version's release APK (the default: what ships, and it answers check 110, that
+  R8 kept what the screens need) or its debug APK; reports in the release folder's `ui-checks/`.
+* `./release.sh noslop checklist [auto|ask|summary|commit]` (NoSlop menu → 8): this version's check
+  list run, below.
+* `./release.sh noslop guided` (NoSlop menu → `s`): the step-through release. Status; version and
+  release notes (offers a bump); unit tests; the debug and the release APK; the device checks on
+  each; the UI checks on emulators with the release APK; the check list run (filled in from the
+  reports, then by you, then committed); then publishing (dev repo, public repo, tags) and the GitHub Release. Each step
+  asks first (Enter runs, `s` skips, `q` stops); a failed step offers retry, go on or stop. If any
+  step before publishing was skipped or failed, nothing is released until you type `RELEASE`.
+  With several devices connected the device checks take the first emulator (after a y/n), never a
+  phone unasked; `NOSLOP_DEVICE_SERIAL` (or `-s`) picks another.
+
+**The check list** (`docs/TECHNICAL_REFERENCE.md` §16.82). `docs/testing/CHECKLIST.md` lists every
+check a release goes through. `scripts/checklist.py` copies it for a version into
+`docs/testing/runs/<version>.md`, which is committed with the release. It fills in what the device
+and UI check reports proved, then asks you for the rest one check at a time; answers are saved as
+you go, so you can stop and carry on later.
+
+```bash
+python3 scripts/checklist.py auto 0.8.8-alpha ~/releases/NoSlop/0.8.8-alpha device-checks ui-checks
+python3 scripts/checklist.py ask 0.8.8-alpha --needs "One phone"   # p pass, f fail, s skip, Enter later
+python3 scripts/checklist.py set 0.8.8-alpha 57 fail "ticks stay grey"
+python3 scripts/checklist.py summary 0.8.8-alpha                    # exit 0: nothing failed or open
+```
+
+**UI checks** (`scripts/ui_checks.sh`, `docs/TECHNICAL_REFERENCE.md` §16.81) drive the app with
+[Maestro](https://maestro.dev) flows from `scripts/maestro/`: onboarding, settings, the feed and its
+filters, the Saved order across a restart, screenshots in other languages, and with two emulators a
+contact request, DMs, a deleted DM, a mesh post, a comment and a name change between them, and with
+three emulators in a chain (A – B – C, A and C not contacts) friends-only and public posts across it
+and a group chat. Onboarding clears the app's data, so they run on emulators only and ask for `WIPE`
+first.
+
+```bash
+curl -fsSL "https://get.maestro.mobile.dev" | bash           # once
+scripts/ui_checks.sh --suite single --apk <debug APK>       # one emulator, about 20 minutes
+scripts/ui_checks.sh --suite pair                            # two emulators, one to two hours
+scripts/ui_checks.sh --suite trio                            # three emulators, about an hour and a half
+scripts/ui_checks.sh --help                                  # every option
+```
+
 ### 8.1 Bump the version
 
-In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` (the current form is `0.8.7-alpha`; both flavours share these two values, and Play refuses a `versionCode` it has already seen, so never reuse one). Update the badge in `README.md` and the version in `docs/TECHNICAL_REFERENCE.md` (the header and §12).
+In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` (the current form is `0.8.8-alpha`; both flavours share these two values, and Play refuses a `versionCode` it has already seen, so never reuse one). Update the badge in `README.md` and the version in `docs/TECHNICAL_REFERENCE.md` (the header and §12).
 
 Then run the unit tests:
 
@@ -241,7 +308,8 @@ version, Gson models, or code that loads classes by name. It catches what unit t
 the debug build, which R8 never shrinks or renames.
 
 It takes about 20 minutes with two devices (or one device and an emulator). Device B can be a debug
-build.
+build. `scripts/device_checks.sh --apk <release APK>` (§8.0) does the install and the log searches at
+the end of this section for you; the two-device steps stay manual.
 
 #### Build and install
 
@@ -343,7 +411,7 @@ Then run `retrace` against `mapping.txt` on any obfuscated stack trace you find.
 
 Two more searches, which don't depend on R8:
 
-* `NoSlop/JANK`: there should be no matches. Each one names code that froze the main thread.
+* `NoSlop/JANK` (debug builds only; a release build never writes it): there should be no matches. Each one names code that froze the main thread.
 * `Feed retention:`: at most one line a day, and it should report rows removed or none, with no
   `Feed retention failed`. Note the `Feed batch built` times too.
 
@@ -359,7 +427,7 @@ Releases are published on the public repository, [DeveLooped-INC/NoSlop](https:/
 Sign with the same keystore as every earlier release. Android refuses an update signed with another key, and so does the app's own certificate check.
 
 ```bash
-VERSION=0.8.7-alpha   # the versionName from app/build.gradle.kts
+VERSION=0.8.8-alpha   # the versionName from app/build.gradle.kts
 NOSLOP_ENABLE_HUB=true ./gradlew clean :app:assembleGithubRelease
 cp app/build/outputs/apk/github/release/NoSlop-github-release.apk NoSlop-$VERSION.apk
 sha256sum NoSlop-$VERSION.apk > NoSlop-$VERSION.apk.sha256

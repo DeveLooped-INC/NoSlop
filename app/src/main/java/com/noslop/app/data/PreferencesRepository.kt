@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/PreferencesRepository.kt
 package com.noslop.app.data
 
 import com.noslop.app.debug.Logger
@@ -184,12 +183,12 @@ class PreferencesRepository(
         UserProfile() // Default empty profile
     }
 
-    /** D04: the creator identity's own profile, edited on the Studio page (D10d: blank fields fall back to the personal one). */
+    /** The creator identity's own profile, edited on the Studio page (blank fields fall back to the personal one). */
     suspend fun saveCreatorProfile(profile: UserProfile) = withContext(Dispatchers.IO) {
         appSettingDao.insertSetting(AppSetting(CREATOR_PROFILE_KEY, com.noslop.app.util.Json.gson.toJson(profile)))
     }
 
-    /** D04: the creator profile; the empty profile until one is set (see [resolveSecondaryProfile]). */
+    /** The creator profile; the empty profile until one is set (see [resolveSecondaryProfile]). */
     suspend fun getCreatorProfile(): UserProfile = withContext(Dispatchers.IO) {
         parseCreatorProfile(appSettingDao.getSetting(CREATOR_PROFILE_KEY))
     }
@@ -243,7 +242,7 @@ class PreferencesRepository(
         val json = appSettingDao.getSetting("banned_nodes") ?: ""
         if (json.isBlank()) return@withContext emptyList()
         try {
-            // E2b: an array class, not a TypeToken (see parseStringList). BannedNode is @Keep, so its
+            // An array class, not a TypeToken (see parseStringList). BannedNode is @Keep, so its
             // field names survive R8.
             com.noslop.app.util.Json.gson.fromJson(json, Array<BannedNode?>::class.java)?.filterNotNull() ?: emptyList()
         } catch (e: Exception) {
@@ -290,7 +289,7 @@ class PreferencesRepository(
     }
 
     /**
-     * E2b: a stored JSON list of strings, or null when the stored value is JSON `null`. Parsed through an
+     * A stored JSON list of strings, or null when the stored value is JSON `null`. Parsed through an
      * array class because `object : TypeToken<List<String>>() {}` loses its type argument when R8 strips
      * the generic signature of the anonymous class, and then throws on every read (release builds only).
      */

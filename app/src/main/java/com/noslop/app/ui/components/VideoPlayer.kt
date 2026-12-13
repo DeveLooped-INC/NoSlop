@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/components/VideoPlayer.kt
 package com.noslop.app.ui.components
 
 import com.noslop.app.util.tr
@@ -123,7 +122,7 @@ fun invalidateAllOnRouteTransition() {
     YouTubeInternalClient.forgetUnplayable()
     PreloadManager.clearUnplayable()
     try {
-        // U10: Cancel active clearnet calls and shut down prior Coil loader
+        // Cancel active clearnet calls and shut down prior Coil loader
         HttpClientProvider.rawClearnetClient.dispatcher.cancelAll()
         val appContext = com.noslop.app.NoSlopApp.repository.context
         val oldLoader = coil.Coil.imageLoader(appContext)
@@ -265,13 +264,13 @@ internal suspend fun resolveSource(rawUrl: String, forceRefresh: Boolean = false
     when (val r = resolved) {
         is VideoSource.Direct -> Logger.info(
             PLAYBACK_DIAG_TAG,
-            "resolved DIRECT in ${elapsedMs}ms ${describeStreamUrl(r.url)} | $rawUrl ${Logger.redact(rawUrl)}"
+            "resolved DIRECT in ${elapsedMs}ms ${describeStreamUrl(r.url)} | ${Logger.redact(rawUrl)}"
         )
         is VideoSource.Embed -> Logger.info(
             PLAYBACK_DIAG_TAG, "resolved EMBED in ${elapsedMs}ms | $rawUrl"
         )
         is VideoSource.Unavailable -> Logger.warn(
-            PLAYBACK_DIAG_TAG, "resolved UNAVAILABLE in ${elapsedMs}ms | $rawUrl ${Logger.redact(rawUrl)}"
+            PLAYBACK_DIAG_TAG, "resolved UNAVAILABLE in ${elapsedMs}ms | ${Logger.redact(rawUrl)}"
         )
     }
     return resolved
@@ -463,7 +462,7 @@ private fun resolveVimeoSource(url: String, quality: String): VideoSource {
         val configUrl = "https://player.vimeo.com/video/$videoId/config"
         val request = okhttp3.Request.Builder()
             .url(configUrl)
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36")
+            .header("User-Agent", com.noslop.app.net.NoSlopUserAgent.BROWSER_MOBILE)
             .header("Referer", "https://vimeo.com/")
             .build()
 
@@ -722,7 +721,7 @@ private fun VideoPlayerContent(
         // Offscreen next slide is warmed by PreloadManager; VideoPlayer only resolves for the visible slide
         if (!isVisible && !activeVisible) return@LaunchedEffect
 
-        // R14: Active player teardown on route change (do not early return!)
+        // Active player teardown on route change (do not early return!)
         val routeChanged = (isTorRouting != lastTorRouting)
         if (routeChanged) {
             lastTorRouting = isTorRouting
@@ -755,11 +754,11 @@ private fun VideoPlayerContent(
             return@LaunchedEffect
         }
         com.noslop.app.ui.PreloadManager.isVideoActive = true
-        Logger.info("VIDEO", "Resolving source for: $url ${Logger.redact(url)} (retry: $retryTrigger)")
+        Logger.info("VIDEO", "Resolving source for: ${Logger.redact(url)} (retry: $retryTrigger)")
         val resolvedSource = resolveSource(url, forceRefresh = forceRefresh, context = context)
         source = resolvedSource
         Logger.info("VIDEO", "Resolved source for $url → ${resolvedSource.javaClass.simpleName}")
-        // R3: only a mounted ExoVideoPlayer clears isVideoActive (onDispose). Embeds, unavailable sources
+        // Only a mounted ExoVideoPlayer clears isVideoActive (onDispose). Embeds, unavailable sources
         // and off-screen slides never mount one, which left the flag stuck on and stalled background work.
         if (resolvedSource !is VideoSource.Direct || !isVisible) {
             com.noslop.app.ui.PreloadManager.isVideoActive = false
@@ -1083,11 +1082,7 @@ private fun buildRecoverySource(
     // NOSLOP_CHUNKED_STREAM_V1 — googlevideo in 8 MiB pieces (ChunkedRangeDataSource)
     val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, ChunkedRangeDataSource.Factory(httpFactory))
         .setTransferListener(listener)
-    val mimeType = when {
-        streamUrl.contains(".m3u8", ignoreCase = true) || streamUrl.contains("hls", ignoreCase = true) -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
-        streamUrl.contains(".mpd", ignoreCase = true) -> androidx.media3.common.MimeTypes.APPLICATION_MPD
-        else -> androidx.media3.common.MimeTypes.VIDEO_MP4
-    }
+    val mimeType = com.noslop.app.feeds.MediaKind.streamMimeType(streamUrl)
     val mediaItem = androidx.media3.common.MediaItem.Builder().setUri(streamUrl).setMimeType(mimeType).build()
     return DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
 }
@@ -2152,7 +2147,7 @@ private fun EmbedWebViewPlayer(url: String, rawUrl: String, isVisible: Boolean, 
                             useWideViewPort = true
                             loadWithOverviewMode = true
                             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                            userAgentString = com.noslop.app.net.NoSlopUserAgent.BROWSER_MOBILE
                         }
 
                         webChromeClient = android.webkit.WebChromeClient()
@@ -2199,7 +2194,8 @@ private fun EmbedWebViewPlayer(url: String, rawUrl: String, isVisible: Boolean, 
                                     "vimeo.com", "player.vimeo.com", "archive.org",
                                     "noslop.me"
                                 )
-                                if (mediaFamily.any { targetHost.endsWith(it) }) return false
+                                // A bare endsWith("archive.org") also let "evilarchive.org" through.
+                                if (mediaFamily.any { targetHost == it || targetHost.endsWith(".$it") }) return false
 
                                 Logger.info("VIDEO", "Blocked outbound navigation to $targetHost")
                                 return true

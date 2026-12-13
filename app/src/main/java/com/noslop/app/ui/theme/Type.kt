@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/theme/Type.kt
 package com.noslop.app.ui.theme
 
 import androidx.compose.material3.Typography
@@ -7,7 +6,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Set of Material typography styles to start with
+// NoSlop's typography: the Material 3 defaults, with bodyLarge set explicitly.
 val Typography =
   Typography(
     bodyLarge =

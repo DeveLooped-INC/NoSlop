@@ -187,7 +187,7 @@ private fun PeerAvatar(peer: Peer, size: Int, modifier: Modifier = Modifier) {
 }
 
 /**
- * D10b: whether this contact is verified in person, and their safety fingerprint (C11) on request.
+ * Whether this contact is verified in person, and their safety fingerprint on request.
  * A contact is verified in person when one of you scanned the other's QR code with the camera and the
  * other approved (see NoSlopRepository.acceptConnectionRequest). The mark holds only while the stored
  * fingerprint equals the current one; after a key change it shows as changed until the next scan.
@@ -259,7 +259,7 @@ fun SafetyFingerprintPanel(peer: Peer, fingerprint: String) {
 }
 
 /**
- * D10b: who sent a connection request, for the user to compare before accepting: name.tag (the tag is
+ * Who sent a connection request, for the user to compare before accepting: name.tag (the tag is
  * derived from their key), the check code, a note when they scanned our QR code with the camera
  * (accepting then verifies them in person), and a warning when a contact already has this name.
  */
@@ -675,13 +675,13 @@ fun ContactCardDialog(
                 }
             }
 
-            // D10b: a pending request shows what to compare before accepting it.
+            // A pending request shows what to compare before accepting it.
             if (peer.relationship == com.noslop.app.data.PeerRelationship.INCOMING_PENDING && viewModel != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 ConnectionRequestIdentity(peer = peer, viewModel = viewModel)
             }
 
-            // D10/D10b: verified in person or not, and the safety fingerprint (C11) on request.
+            // Verified in person or not, and the safety fingerprint on request.
             val fingerprint = remember(peer.publicKeyB64, peer.encPublicKeyB64) {
                 com.noslop.app.crypto.CryptoService.deriveSafetyFingerprint(peer.publicKeyB64, peer.encPublicKeyB64)
             }
@@ -690,7 +690,7 @@ fun ContactCardDialog(
             }
 
             val authorPosts by (viewModel?.meshPosts?.collectAsState(initial = emptyList()) ?: mutableStateOf(emptyList()))
-            // D10b: by key only. Anyone can post under the same handle.
+            // By key only. Anyone can post under the same handle.
             val userPosts = remember(authorPosts, peer.publicKeyB64) {
                 authorPosts.filter { post -> !post.isOrphaned && post.authorPublicKeyB64 == peer.publicKeyB64 }
             }

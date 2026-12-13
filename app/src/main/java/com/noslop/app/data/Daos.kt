@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/Daos.kt
 package com.noslop.app.data
 
 import androidx.room.*
@@ -29,9 +28,6 @@ interface FeedDao {
 
     @Query("SELECT * FROM feed_items ORDER BY publishedAt DESC")
     fun getAllItems(): Flow<List<FeedItem>>
-
-    @Query("SELECT * FROM feed_items WHERE isSaved = 1 ORDER BY publishedAt DESC")
-    fun getSavedItems(): Flow<List<FeedItem>>
 
     @Query("SELECT * FROM feed_items WHERE isSaved = 1 ORDER BY publishedAt DESC")
     suspend fun getSavedItemsList(): List<FeedItem>
@@ -82,9 +78,6 @@ interface FeedDao {
 
     @Query("DELETE FROM feed_items WHERE isSaved = 0 AND (author = :author OR author LIKE '%' || :author || '%')")
     suspend fun deleteItemsByAuthor(author: String)
-
-    @Query("DELETE FROM feed_items WHERE isSaved = 0 AND isRead = 0")
-    suspend fun clearUnsavedItems()
 
     // --- NOSLOP_FEED_TYPES_V1 --- one-off repair of rows stored before the feed type rules
     // (FeedTypeRules). Saved items and anything in viewing history are kept.
@@ -150,20 +143,8 @@ interface PeerDao {
     @Query("SELECT * FROM peers ORDER BY lastSeenAt DESC")
     suspend fun getAllPeersList(): List<Peer>
 
-    @Query("SELECT * FROM peers WHERE isTrusted = 1")
-    fun getTrustedPeers(): Flow<List<Peer>>
-
-    @Query("SELECT * FROM peers WHERE isTemporary = 1 ORDER BY lastSeenAt DESC")
-    fun getTemporaryPeers(): Flow<List<Peer>>
-
     @Query("SELECT * FROM peers WHERE isDiscoverable = 1 AND isTrusted = 0 ORDER BY lastSeenAt DESC")
     fun getDiscoverablePeers(): Flow<List<Peer>>
-
-    @Query("SELECT * FROM peers WHERE isFollowing = 1 ORDER BY lastSeenAt DESC")
-    fun getFollowedPeers(): Flow<List<Peer>>
-
-    @Query("UPDATE peers SET isFollowing = :isFollowing WHERE publicKeyB64 = :pubKey")
-    suspend fun updateFollowState(pubKey: String, isFollowing: Boolean)
 
     @Query("SELECT * FROM peers WHERE isDiscoverable = 1 AND isTrusted = 0 ORDER BY lastSeenAt DESC")
     suspend fun getDiscoverablePeersList(): List<Peer>
@@ -176,30 +157,30 @@ interface PeerDao {
     suspend fun insertPeerRow(peer: Peer)
 
     /**
-     * D01: the single write path for peers. Whatever the caller put in `isTrusted`,
+     * The single write path for peers. Whatever the caller put in `isTrusted`,
      * the stored row satisfies `isTrusted == (relationship == ACCEPTED)`.
      */
     suspend fun insertPeer(peer: Peer) {
         insertPeerRow(peer.withNormalizedTrust())
     }
 
-    /** D10: records (or clears, with null) the safety fingerprint the user verified out-of-band. */
+    /** Records (or clears, with null) the safety fingerprint the user verified out-of-band. */
     @Query("UPDATE peers SET verifiedFingerprint = :fingerprint WHERE publicKeyB64 = :pubKey")
     suspend fun setVerifiedFingerprint(pubKey: String, fingerprint: String?)
 
     /**
-     * D10b: applies a contact's new encryption key and clears the in-person verification, which was
-     * for the old key. Used for keys still held in pendingEncKey from D10. Returns the rows changed.
+     * Applies a contact's new encryption key and clears the in-person verification, which was
+     * for the old key. Used for keys still held in pendingEncKey by older builds. Returns the rows changed.
      */
     @Query("UPDATE peers SET encPublicKeyB64 = :newKey, pendingEncKey = NULL, verifiedFingerprint = NULL WHERE publicKeyB64 = :pubKey")
     suspend fun applyEncKeyChange(pubKey: String, newKey: String): Int
 
-    /** D10b: the 8-character tag and the handle without a stale tag (one-time tag migration). */
+    /** The 8-character tag and the handle without a stale tag (one-time tag migration). */
     @Query("UPDATE peers SET tripcode = :tripcode, handle = :handle WHERE publicKeyB64 = :pubKey")
     suspend fun updateTagAndHandle(pubKey: String, tripcode: String, handle: String)
 
     /**
-     * D06: presence changes touch only presence columns. Re-inserting a whole row read moments
+     * Presence changes touch only presence columns. Re-inserting a whole row read moments
      * earlier could silently undo a concurrent relationship change (e.g. a handshake promotion).
      */
     @Query("UPDATE peers SET isOnline = :isOnline, lastSeenAt = :lastSeenAt WHERE publicKeyB64 = :pubKey")
@@ -226,7 +207,7 @@ interface PostDao {
     @Query("DELETE FROM mesh_posts WHERE authorPublicKeyB64 = :authorId")
     suspend fun deletePostsByAuthor(authorId: String)
 
-    /** Raw REPLACE. Use [insertPost], which also keeps the media_owner index (D02) in step. */
+    /** Raw REPLACE. Use [insertPost], which also keeps the media_owner index in step. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPostRow(post: MeshPost)
 
@@ -236,7 +217,7 @@ interface PostDao {
         syncPostMediaOwner(post.id, post.mediaUrl, post.privacy, post.authorPublicKeyB64, post.isOrphaned)
     }
 
-    // --- D02: media_owner maintenance for posts ---
+    // --- media_owner maintenance for posts ---
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMediaOwnerIgnore(owner: MediaOwner)
 
@@ -249,7 +230,7 @@ interface PostDao {
     @Query("DELETE FROM media_owner WHERE ownerType = :ownerType AND ownerId = :ownerId")
     suspend fun deleteMediaOwnersFor(ownerType: String, ownerId: String)
 
-    /** D08: the media digest recorded for this owner (a signed one, see NoSlopRepository.recordMediaDigest), if any. */
+    /** The media digest recorded for this owner (a signed one, see NoSlopRepository.recordMediaDigest), if any. */
     @Query("SELECT sha256 FROM media_owner WHERE ownerType = :ownerType AND ownerId = :ownerId AND sha256 IS NOT NULL LIMIT 1")
     suspend fun getRecordedMediaDigest(ownerType: String, ownerId: String): String?
 
@@ -316,20 +297,20 @@ interface PostDao {
     suspend fun updatePostDetails(id: String, newContent: String, newTimestamp: Long, newSignature: String, authorAvatarB64: String?, mediaUrl: String?, mediaType: String?, thumbnailB64: String?, mediaSize: Long, privacy: String, clearnetUrl: String?)
 
     /**
-     * [signedMediaHash] is the media digest the new signature covers (the C17 v2 encoding), or null
+     * [signedMediaHash] is the media digest the new signature covers (the v2 encoding), or null
      * when only the 8-field encoding verified. It matters only for a same-revision signature change.
      */
     @Transaction
     suspend fun insertPostSafely(post: MeshPost, signedMediaHash: String? = null): Boolean {
         val existing = getPostById(post.id)
         if (existing != null) {
-            // V06: Post IDs belong to their authentic author; foreign authors can never overwrite a known post, active or orphaned!
+            // Post IDs belong to their authentic author; foreign authors can never overwrite a known post, active or orphaned!
             if (existing.authorPublicKeyB64 != post.authorPublicKeyB64) return false
             if (existing.isOrphaned) return false
             if (existing.timestamp > post.timestamp) return false
             if (existing.timestamp == post.timestamp) {
-                // W07: Allow signature-only upgrade strictly if canonical content matches, and update signature only
-                // D08: every signed field must match: the avatar too, and the media digest (below).
+                // Allow signature-only upgrade strictly if canonical content matches, and update signature only
+                // Every signed field must match: the avatar too, and the media digest (below).
                 if (existing.signature == post.signature) return false
                 if (!signedFieldsMatch(existing, post)) return false
                 if (!signatureKeepsRecordedDigest(post.id, signedMediaHash)) return false
@@ -337,7 +318,7 @@ interface PostDao {
                 return true
             }
         } else {
-            // V06: Check author-scoped tombstone for delete-before-create delivery
+            // Check author-scoped tombstone for delete-before-create delivery
             val tombstoneKey = "tombstone_${post.authorPublicKeyB64}_${post.id}"
             val tombstoneTs = getTombstone(tombstoneKey)?.toLongOrNull()
             if (tombstoneTs != null && tombstoneTs >= post.timestamp) {
@@ -349,7 +330,7 @@ interface PostDao {
     }
 
     /**
-     * D08: the fields of a stored post that its signature covers (C17 8-field encoding: id, author,
+     * The fields of a stored post that its signature covers (8-field encoding: id, author,
      * content, timestamp, avatar, privacy, media id, clearnet URL; the digest is checked separately).
      * The full media URL is compared, as before, which is stricter than the media id alone.
      */
@@ -361,7 +342,7 @@ interface PostDao {
             existing.clearnetUrl == candidate.clearnetUrl
 
     /**
-     * D08: a signature may replace the stored one at the same revision only if it covers the media
+     * A signature may replace the stored one at the same revision only if it covers the media
      * digest we already hold for the post. Otherwise an old 8-field signature (no digest) could be
      * replayed over a v2 one, and the post would be re-served as unverifiable.
      */
@@ -391,7 +372,7 @@ interface PostDao {
         if (existing.authorPublicKeyB64 != authorId) return false
         if (existing.isOrphaned) return false
         if (existing.timestamp > newTimestamp) return false
-        // D08: a same-revision replay (same media) may not swap the signature for one without the digest.
+        // A same-revision replay (same media) may not swap the signature for one without the digest.
         if (existing.timestamp == newTimestamp && existing.signature != newSignature &&
             existing.mediaUrl == mediaUrl && !signatureKeepsRecordedDigest(id, signedMediaHash)
         ) return false
@@ -402,7 +383,7 @@ interface PostDao {
 
     @Transaction
     suspend fun deletePostSafely(id: String, authorId: String, timestamp: Long): Boolean {
-        // W06: Monotonic author-scoped tombstone retaining the maximum deletion revision
+        // Monotonic author-scoped tombstone retaining the maximum deletion revision
         val tombstoneKey = "tombstone_${authorId}_${id}"
         val existingTs = getTombstone(tombstoneKey)?.toLongOrNull() ?: 0L
         if (timestamp > existingTs) {
@@ -444,7 +425,7 @@ interface MessageDao {
     """)
     fun getConversations(): Flow<List<ChatMessage>>
 
-    /** Raw REPLACE. Use [insertMessage], which also registers attachments in media_owner (D02). */
+    /** Raw REPLACE. Use [insertMessage], which also registers attachments in media_owner. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMessageRow(message: ChatMessage)
 
@@ -505,7 +486,7 @@ interface CommentDao {
     @Query("SELECT COUNT(*) FROM mesh_comments WHERE id = :id")
     suspend fun hasComment(id: String): Int
 
-    /** Raw REPLACE. Use [insertComment], which also registers attachments in media_owner (D02). */
+    /** Raw REPLACE. Use [insertComment], which also registers attachments in media_owner. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCommentRow(comment: MeshComment)
 
@@ -545,6 +526,10 @@ interface CommentDao {
     @Query("SELECT * FROM mesh_comments WHERE id = :id LIMIT 1")
     suspend fun getCommentById(id: String): MeshComment?
 
+    /** NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: re-sign one of our comments only if nothing changed it since it was read. */
+    @Query("UPDATE mesh_comments SET signature = :newSignature WHERE id = :id AND authorPublicKeyB64 = :authorId AND signature = :oldSignature AND timestamp = :expectedTimestamp AND content = :expectedContent")
+    suspend fun updateSignatureIfUnchanged(id: String, authorId: String, oldSignature: String, expectedTimestamp: Long, expectedContent: String, newSignature: String): Int
+
     @Query("UPDATE mesh_comments SET content = :newContent, timestamp = :newTimestamp, signature = :newSignature WHERE id = :id")
     suspend fun updateCommentContent(id: String, newContent: String, newTimestamp: Long, newSignature: String)
 
@@ -557,7 +542,7 @@ interface CommentDao {
         deleteCommentMediaOwners(id)
     }
 
-    // --- P1-A: comment replay protection (receiver side; nothing on the wire changes) ---
+    // --- Comment replay protection (receiver side; nothing on the wire changes) ---
     // A deleted comment keeps its row (content "[Deleted]") and its original timestamp, and the
     // original COMMENT is still validly signed, so a raw REPLACE of a replayed COMMENT restored it.
     // Deletions are also remembered as an author-scoped tombstone in app_settings (the same store the
@@ -578,7 +563,7 @@ interface CommentDao {
      * Insert a gossiped / synced comment, mirroring [PostDao.insertPostSafely]: a comment id belongs to
      * its first author, a deleted comment stays deleted, and only a strictly newer signed revision
      * (an edit carries a new timestamp) replaces the stored one. Returns false when nothing was written.
-     * Goes through [insertComment] so the media_owner index (D02) stays in step.
+     * Goes through [insertComment] so the media_owner index stays in step.
      */
     @Transaction
     suspend fun insertCommentSafely(comment: MeshComment): Boolean {
@@ -634,16 +619,8 @@ interface CommentDao {
 
 @Dao
 interface ReactionDao {
-    data class ReactionCount(
-        val reactionType: String,
-        val count: Int
-    )
-
     @Query("SELECT * FROM mesh_reactions WHERE postId = :postId ORDER BY timestamp ASC")
     fun getReactionsForPost(postId: String): kotlinx.coroutines.flow.Flow<List<MeshReaction>>
-
-    @Query("SELECT reactionType, COUNT(*) as count FROM mesh_reactions WHERE postId = :postId GROUP BY reactionType")
-    fun getReactionSummaryForPost(postId: String): kotlinx.coroutines.flow.Flow<List<ReactionCount>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReaction(reaction: MeshReaction)
@@ -770,6 +747,10 @@ interface AppSettingDao {
 
     @Query("DELETE FROM app_settings WHERE `key` = :key")
     suspend fun removeSetting(key: String)
+
+    /** Every setting whose key starts with [prefix]. (substr, not LIKE: '_' is a LIKE wildcard.) */
+    @Query("SELECT * FROM app_settings WHERE substr(`key`, 1, length(:prefix)) = :prefix")
+    suspend fun getSettingsWithPrefix(prefix: String): List<AppSetting>
 }
 
 @Dao
@@ -824,9 +805,6 @@ interface ViewedHistoryDao {
 
     @Query("DELETE FROM viewed_history WHERE viewedAt < :timestamp")
     suspend fun deleteOlderThan(timestamp: Long)
-
-    @Query("DELETE FROM viewed_history")
-    suspend fun clearAllViewedHistory()
 }
 
 @Dao
@@ -842,9 +820,6 @@ interface SwipeTrackerDao {
 
     @Query("SELECT * FROM swipe_tracker WHERE itemId = :itemId LIMIT 1")
     suspend fun getSwipeForItem(itemId: String): SwipeTracker?
-
-    @Query("DELETE FROM swipe_tracker")
-    suspend fun clearAllSwipeHistory()
 }
 
 @Dao
@@ -883,14 +858,11 @@ interface PendingGroupMessageDao {
     suspend fun deleteForMember(memberPub: String)
 }
 
-/** D02: read/write access to the media ownership index used by the media ACL. */
+/** Read/write access to the media ownership index used by the media ACL. */
 @Dao
 interface MediaOwnerDao {
     @Query("SELECT * FROM media_owner WHERE mediaId = :mediaId")
     suspend fun getOwners(mediaId: String): List<MediaOwner>
-
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIgnore(owner: MediaOwner)
 
     /** Attaches the capability key / signed digest to an owner row without ever overwriting an existing one. */
     @Query(

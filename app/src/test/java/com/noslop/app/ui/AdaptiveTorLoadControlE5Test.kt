@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Round E5 (review C24 / D11, Media3 1.3.1 -> 1.11.1): Media3 1.4 moved LoadControl to methods that
+ * Media3 1.3.1 -> 1.11.1: Media3 1.4 moved LoadControl to methods that
  * take the PlayerId (or LoadControl.Parameters). The pre-1.4 methods AdaptiveTorLoadControl used to
  * implement still exist, but their defaults throw, so a wrapper that kept implementing them would
  * compile against 1.11.1 and then fail the first time a video played.

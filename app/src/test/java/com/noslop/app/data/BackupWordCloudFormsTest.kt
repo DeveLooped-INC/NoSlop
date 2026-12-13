@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/data/BackupWordCloudFormsTest.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -21,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * R5: a backup made with the Word Cloud typed differently (an auto-capitalised first word, a trailing
+ * A backup made with the Word Cloud typed differently (an auto-capitalised first word, a trailing
  * space) used to open only with that exact string, so restoring said the words were wrong. Exports now
  * use the canonical form, and a restore tries the canonical and the as-typed forms.
  */
@@ -55,7 +54,7 @@ class BackupWordCloudFormsTest {
     private fun restore(bytes: ByteArray, typed: String) =
         BackupManager.importBackup(context, typed, ByteArrayInputStream(bytes))
 
-    /** Re-encrypts an archive as NSG1 under exactly [typedAtExport], as builds before R5 (and E3) did. */
+    /** Re-encrypts an archive as NSG1 under exactly [typedAtExport], as older builds did (before NSG2 and the Word Cloud normalisation). */
     private fun asOldBuildWouldHaveWritten(canonicalArchive: ByteArray, typedAtExport: String): ByteArray =
         BackupArchiveTestSupport.nsg1(BackupArchiveTestSupport.zipOf(canonicalArchive, canonical), typedAtExport)
 
@@ -107,7 +106,7 @@ class BackupWordCloudFormsTest {
 
     @Test
     fun firstBlockProbe_recognisesTheRightKeyOnly() {
-        // E3: exports are NSG2 now; the probe is for NSG1 (and CBC) archives.
+        // Exports are NSG2 now; the probe is for NSG1 (and CBC) archives.
         val archive = BackupArchiveTestSupport.nsg1(BackupArchiveTestSupport.zipOf(export(canonical), canonical), canonical)
         val header = archive.copyOfRange(0, 16)
         val first = archive.copyOfRange(16, 32)

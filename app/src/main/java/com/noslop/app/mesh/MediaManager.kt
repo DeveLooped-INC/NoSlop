@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/MediaManager.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -27,7 +26,7 @@ object MediaManager {
     private val MEDIA_ID_REGEX = Regex("^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$")
 
     /**
-     * C17: Computes SHA-256 digest of a media file.
+     * Computes SHA-256 digest of a media file.
      */
     fun computeSha256(file: File): String? {
         if (!file.exists()) return null
@@ -57,7 +56,7 @@ object MediaManager {
     
     // Dynamic Chunk Sizing Bounds tuned for Tor (fewer sockets, larger payloads)
     const val MIN_CHUNK_SIZE = 128 * 1024
-    const val MAX_CHUNK_BYTES = 256 * 1024 // C03: Max chunk payload ceiling for incoming requests
+    const val MAX_CHUNK_BYTES = 256 * 1024 // Max chunk payload ceiling for incoming requests
     // The downloader's adaptive window must never outgrow what a sender will serve. It used to grow
     // to 1 MB while senders reject anything above MAX_CHUNK_BYTES, so every file needing more than
     // two chunks (e.g. any recorded video) stalled for good at 2 chunks (~9% of 5 MB). Pinned by
@@ -66,7 +65,7 @@ object MediaManager {
     const val DOWNLOAD_TIMEOUT_MS = 90000L // 90 seconds (generous for Tor, avoids dead time)
     private const val MAX_CONCURRENCY = 2
 
-    // C03: Outbound bandwidth rate limiting per requester
+    // Outbound bandwidth rate limiting per requester
     private val outboundMediaBytes = ConcurrentHashMap<String, Long>()
     @Volatile private var outboundBytesWindowStart = 0L
     // 16 MB per 60 s per requester (~270 KB/s). The former 5 MB (~85 KB/s) sat below normal Tor
@@ -75,7 +74,7 @@ object MediaManager {
     private const val MAX_OUTBOUND_BYTES_PER_WINDOW = 16L * 1024 * 1024
     private const val OUTBOUND_WINDOW_MS = 60_000L
 
-    // C03: Long-lived CoroutineExceptionHandler preventing unhandled exceptions from crashing the process
+    // Long-lived CoroutineExceptionHandler preventing unhandled exceptions from crashing the process
     private val coroutineExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Logger.error(TAG, "Uncaught coroutine exception in MediaManager: ${throwable.message}", throwable.stackTraceToString())
     }
@@ -88,7 +87,8 @@ object MediaManager {
     private val _downloadProgress = MutableStateFlow<Map<String, Int>>(emptyMap())
     val downloadProgress = _downloadProgress.asStateFlow()
 
-    fun resetForTesting() {
+    @androidx.annotation.VisibleForTesting
+    internal fun resetForTesting() {
         repository = null
         activeDownloads.clear()
         _downloadProgress.value = emptyMap()
@@ -216,7 +216,7 @@ object MediaManager {
         var consecutiveTimeouts = 0
         var lastAttemptAt = 0L
         var savedPeerOnion: String? = null // Remembered for fallback during recovery
-        // N2: onion -> the key we addressed our MEDIA_REQUESTs to there. A holder answers as the identity
+        // Onion -> the key we addressed our MEDIA_REQUESTs to there. A holder answers as the identity
         // a request was addressed to (responderIdentity), so only that key (or the key the onion is
         // derived from) may deliver chunks for this download.
         val addressedSenders = ConcurrentHashMap<String, String>()
@@ -480,7 +480,7 @@ object MediaManager {
         val mediaDir = getMediaDirectory(metadata.type)
         val dl = ActiveDownload(metadata, peerOnion, mediaDir)
         
-        // Round B (R6b): no more ANNOUNCE_DISCOVERABLE before downloading from a non-contact. It made us a
+        // No more ANNOUNCE_DISCOVERABLE before downloading from a non-contact. It made us a
         // "discoverable node" in their list just to give them an address to reply to; requests are now
         // signed, and a holder replies to a requester it does not know at the onion derived from the
         // requester's verified key (see replyOnionFor).
@@ -635,7 +635,7 @@ object MediaManager {
 
             scope.launch {
                 val targetPeer = repo.peerDao.getAllPeersList().find { it.onionAddress == peer }
-                // R3b: ask as the identity the owner of this media knows (see requesterIdentity).
+                // Ask as the identity the owner of this media knows (see requesterIdentity).
                 val me = requesterIdentity(repo, dl.metadata.id, targetPeer)
                 val myOnion = me?.onionAddress
                 val payload = MediaRequestPayload(
@@ -648,8 +648,8 @@ object MediaManager {
                     originOnion = myOnion,
                     timestamp = System.currentTimeMillis()
                 )
-                // Round B: always address the holder (media is never relayed), and sign the request so a
-                // holder that does not know us can still verify who asked (R6b).
+                // Always address the holder (media is never relayed), and sign the request so a
+                // holder that does not know us can still verify who asked.
                 val targetPubKey = targetPeer?.publicKeyB64 ?: dl.metadata.ownerId?.takeIf { it.isNotBlank() }
                 if (targetPubKey != null) dl.addressedSenders[peer] = targetPubKey
                 val mySenderId = me?.publicKeyB64 ?: ""
@@ -696,7 +696,7 @@ object MediaManager {
     }
 
     /**
-     * N2: whether [senderId] is the node this download is requesting from: the key we addressed our
+     * Whether [senderId] is the node this download is requesting from: the key we addressed our
      * requests to at the current peer onion, or the key that onion is derived from. The sender id is
      * authenticated by the envelope signature (EnvelopeAuth), so this binds chunks to the holder we asked.
      */
@@ -711,7 +711,7 @@ object MediaManager {
         val dl = activeDownloads[payload.mediaId] ?: return
         if (dl.status != ActiveDownload.Status.ACTIVE && dl.status != ActiveDownload.Status.RECOVERING) return
 
-        // N2: only the holder we asked may write into this download (before: any sender, at any offset).
+        // Only the holder we asked may write into this download (before: any sender, at any offset).
         if (!isExpectedChunkSender(dl, senderId)) {
             Logger.warn(TAG, "Dropping MEDIA_CHUNK for ${payload.mediaId} from ${senderId.take(12)}: not the peer we requested from")
             return
@@ -725,7 +725,7 @@ object MediaManager {
         }
 
         val offset = payload.byteOffset ?: (payload.chunkIndex.toLong() * dl.currentChunkSize)
-        // N2: the chunk must answer a request we made (inflightLengths keeps requested-but-unanswered
+        // The chunk must answer a request we made (inflightLengths keeps requested-but-unanswered
         // ranges, including timed-out / re-queued ones) and must not be longer than what we asked for.
         val requestedLength: Int
         synchronized(dl) {
@@ -744,7 +744,7 @@ object MediaManager {
         }
         dl.consecutiveTimeouts = 0
 
-        // N2: the declared size (from the post / message metadata) is authoritative; a chunk may only
+        // The declared size (from the post / message metadata) is authoritative; a chunk may only
         // supply the size when the metadata did not.
         if (dl.metadata.size <= 0 && payload.totalSize != null && payload.totalSize > dl.totalBytes) {
             dl.totalBytes = payload.totalSize
@@ -811,7 +811,7 @@ object MediaManager {
                 return
             }
             
-            // C17: Verify SHA-256 integrity hash if provided in metadata. Hash-before-rename: the part file
+            // Verify SHA-256 integrity hash if provided in metadata. Hash-before-rename: the part file
             // is checked first and only a verified file ever appears under the final name (before, it was
             // renamed first, so unverified bytes were briefly readable/servable as the media).
             val expectedHash = dl.metadata.sha256
@@ -884,7 +884,7 @@ object MediaManager {
     }
 
     /**
-     * Round B (D03): asks our direct peers whether one of them holds this media. Only the media id is
+     * Asks our direct peers whether one of them holds this media. Only the media id is
      * sent (no metadata), to direct peers only (hops = 1), each under the identity that peer knows us
      * by. A holder answers with MEDIA_RECOVERY_FOUND only if its own media ACL authorises us; we then
      * download from it directly. (Before: one 6-hop broadcast under the main key, carrying the full
@@ -925,7 +925,7 @@ object MediaManager {
     }
 
     /**
-     * Round B (D03): a direct peer asks whether we hold [payload].mediaId. We answer only when we have
+     * A direct peer asks whether we hold [payload].mediaId. We answer only when we have
      * the complete file, the ACL authorises the asker, and we know the asker's onion. The answer names
      * the onion of the identity the asker knows us by (never the main onion to a burnable contact).
      */
@@ -956,7 +956,7 @@ object MediaManager {
         val dl = activeDownloads[mediaId] ?: return
         if (dl.status == ActiveDownload.Status.RECOVERING) {
             scope.launch {
-                // Round B: download only from the stored onion of the peer that answered. The onion in
+                // Download only from the stored onion of the peer that answered. The onion in
                 // the payload is unsigned and could otherwise redirect our download to any address.
                 val recoveryPeer = repository?.peerDao?.getPeerByPublicKey(senderId)
                 val onion = recoveryPeer?.onionAddress?.takeIf { it.isNotBlank() && it.endsWith(".onion") }
@@ -974,13 +974,13 @@ object MediaManager {
     }
 
     /**
-     * C03: Validates whether a requesting peer is authorized to receive the requested mediaId.
+     * Validates whether a requesting peer is authorized to receive the requested mediaId.
      */
     /** Adaptive window growth after a successful chunk; never exceeds what senders serve. */
     internal fun grownChunkSize(current: Int): Int = Math.min(MAX_CHUNK_SIZE, current + 32 * 1024)
 
     /**
-     * C03 bounds check a sender applies to a MEDIA_REQUEST before serving it.
+     * The bounds check a sender applies to a MEDIA_REQUEST before serving it.
      * Returns the rejection reason, or null when the request is servable.
      */
     internal fun chunkRequestRejection(payload: MediaRequestPayload): String? {
@@ -1006,12 +1006,12 @@ object MediaManager {
     }
 
     /**
-     * R2: allow decision from the media_owner index. Public posts/comments: anyone. Friends-only:
+     * Allow decision from the media_owner index. Public posts/comments: anyone. Friends-only:
      * direct friends (not burnable/temporary contacts) and the item's author. DMs: the conversation
      * partner. Groups: members and admin. Anything not matched falls through to the legacy checks.
      */
     /**
-     * R3b: the identity to request (and acknowledge) a media item as — the one its owner authorises:
+     * The identity to request (and acknowledge) a media item as — the one its owner authorises:
      *  - group media: our member key in that group (NoSlopRepository.groupMemberIdentity). In an open
      *    group we are listed (and the admin is) under the burnable key, but requests went out under
      *    the main key, so the owner's ACL refused them ("Rejected unauthorized MEDIA_REQUEST") and
@@ -1039,15 +1039,15 @@ object MediaManager {
         owners.firstOrNull { it.ownerType == MediaOwner.TYPE_DM }?.let { owner ->
             return if (burnable != null && repo.getAppSetting("contact_identity_${owner.ownerId}") == "burnable") burnable else main
         }
-        // Round B: a holder we have no peer row for (e.g. the author of a public post relayed to us) is a
+        // A holder we have no peer row for (e.g. the author of a public post relayed to us) is a
         // stranger: ask as the burnable identity when we have one, so our personal key is not handed out.
         if (targetPeer == null) return burnable ?: main
-        // D04: the same rule as every other send path (IdentityRouter.knowsUsAsCreator).
+        // The same rule as every other send path (IdentityRouter.knowsUsAsCreator).
         return if (repo.identityRouter.knowsUsAsCreator(targetPeer.publicKeyB64, targetPeer)) burnable ?: main else main
     }
 
     /**
-     * Round B: the identity we answer a peer as (MEDIA_CHUNK, MEDIA_RECOVERY_FOUND, metadata). The
+     * The identity we answer a peer as (MEDIA_CHUNK, MEDIA_RECOVERY_FOUND, metadata). The
      * identity the request was addressed to when that is one of ours; otherwise the identity bound to
      * that contact. (Before: the main key unless the requester was a temporary contact — so a stranger
      * asking our creator identity for a public file got the answer from our personal key.)
@@ -1064,11 +1064,11 @@ object MediaManager {
             if (burnable != null && addressedTo == burnable.publicKeyB64) return burnable
         }
         val peer = repo.peerDao.getPeerByPublicKey(requesterId)
-        // D04: the same rule as every other send path (IdentityRouter.knowsUsAsCreator).
+        // The same rule as every other send path (IdentityRouter.knowsUsAsCreator).
         return if (burnable != null && repo.identityRouter.knowsUsAsCreator(requesterId, peer)) burnable else main
     }
 
-    /** Round B: the canonical string a MEDIA_REQUEST is signed over (envelope `signature`). */
+    /** The canonical string a MEDIA_REQUEST is signed over (envelope `signature`). */
     internal fun mediaRequestSigningString(senderId: String, targetUserId: String?, p: MediaRequestPayload): String =
         CryptoService.encodeForSigning(
             "noslop-media-req-v1", senderId, targetUserId ?: "", p.mediaId,
@@ -1086,7 +1086,7 @@ object MediaManager {
     )
 
     /**
-     * Round B (R6b): where to send our answer to a MEDIA_REQUEST. A known peer: its stored onion (C03,
+     * Where to send our answer to a MEDIA_REQUEST. A known peer: its stored onion (
      * never the attacker-chosen originOnion). A requester we do not know: only when the request is
      * signed by the requester's key, fresh and not replayed — then the onion derived from that key (a
      * NoSlop onion address *is* the requester's public key), so nobody can aim our answer at a third
@@ -1110,7 +1110,7 @@ object MediaManager {
         } catch (_: Exception) { null }
     }
 
-    /** N1: stands for "one of our own identities" when comparing media_owner authors. */
+    /** Stands for "one of our own identities" when comparing media_owner authors. */
     private const val SELF_AUTHOR = "\u0000self"
 
     internal suspend fun isAuthorizedByOwnerIndex(repo: NoSlopRepository, mediaId: String, senderId: String): Boolean {
@@ -1118,9 +1118,9 @@ object MediaManager {
         if (owners.isEmpty()) return false
         val peer = repo.peerDao.getPeerByPublicKey(senderId)
         if (peer?.relationship == com.noslop.app.data.PeerRelationship.BLOCKED) return false
-        // D01 friend rule (Peer.isFriend), plus the bound contact identity.
+        // The friend rule (Peer.isFriend), plus the bound contact identity.
         val isDirectFriend = peer?.isFriend == true && repo.getAppSetting("contact_identity_$senderId") != "burnable"
-        // N1: post/comment rows are created from remote content for a media id the remote side chooses
+        // Post/comment rows are created from remote content for a media id the remote side chooses
         // (an attacker's own signed public post, or a comment, whose mediaId is unsigned), and they sit
         // beside the rows of a DM/group/private item that uses the same id. Such a row may only open the
         // media up when its author is the author of every restricted row for that id. Our own identities
@@ -1158,7 +1158,7 @@ object MediaManager {
     }
 
     /**
-     * Round B (D02): the media ACL is decisive and deny-by-default. Our own identities are always
+     * The media ACL is decisive and deny-by-default. Our own identities are always
      * allowed; otherwise the media_owner index decides (isAuthorizedByOwnerIndex), and media that is not
      * attached to any post, comment, DM or group message we know is refused.
      *
@@ -1191,7 +1191,7 @@ object MediaManager {
     ) {
         val repo = repository ?: return
         scope.launch {
-            // C03: the reply never goes to the attacker-chosen originOnion. Round B (R6b): a known peer's
+            // The reply never goes to the attacker-chosen originOnion. A known peer's
             // stored onion, or — for a requester we do not know — the onion derived from its key when the
             // request is signed by that key (replyOnionFor).
             val targetOnion = replyOnionFor(repo, senderId, targetUserId, payload, signature)
@@ -1201,7 +1201,7 @@ object MediaManager {
             }
             val replyAs = responderIdentity(repo, senderId, targetUserId)
 
-            // C03: Bounds validation on chunk sizes and byte offsets
+            // Bounds validation on chunk sizes and byte offsets
             val isMetadataReq = payload.chunkSize == 0 && (payload.byteLength == null || payload.byteLength == 0)
             val rejection = chunkRequestRejection(payload)
             if (rejection != null) {
@@ -1209,29 +1209,15 @@ object MediaManager {
                 return@launch
             }
 
-            // C03: Media Access Control (ACL)
+            // Media Access Control (ACL)
             if (!isMediaAuthorizedForSender(repo, payload.mediaId, senderId, payload.accessKey)) {
                 Logger.warn(TAG, "Rejected unauthorized MEDIA_REQUEST for ${payload.mediaId} from $senderId")
                 return@launch
             }
 
-            // Handle Metadata requests
-            if (isMetadataReq) {
-                val file = findLocalFile(repo, payload.mediaId)
-                if (file != null) {
-                    val metadata = getMetadataSync(payload.mediaId)
-                    val packet = NetworkPacket(
-                        id = UUID.randomUUID().toString(),
-                        hops = 1,
-                        senderId = replyAs?.publicKeyB64 ?: "",
-                        targetUserId = senderId,
-                        type = "MEDIA_METADATA_RESPONSE", 
-                        payload = com.noslop.app.util.Json.gson.toJsonTree(metadata)
-                    )
-                    repo.meshTransport.sendPacket(targetOnion, Constants.MESH_PORT, packet)
-                }
-                return@launch
-            }
+            // NOSLOP_NO_METADATA_RESPONSE_V1: a chunk-size-0 "metadata" request is sent by nothing, and the
+            // MEDIA_METADATA_RESPONSE it used to get was handled by nothing (Legacy or MVP); ignore it.
+            if (isMetadataReq) return@launch
 
             val file = findLocalFile(repo, payload.mediaId)
             if (file != null && file.exists()) {
@@ -1239,14 +1225,14 @@ object MediaManager {
                 val offset = payload.byteOffset ?: (payload.chunkIndex.toLong() * payload.chunkSize)
                 val reqLength = payload.byteLength ?: payload.chunkSize
 
-                // C03: Strictly bound actualLength to [0, MAX_CHUNK_BYTES]
+                // Strictly bound actualLength to [0, MAX_CHUNK_BYTES]
                 val actualLength = if (offset >= totalSize || offset < 0) {
                     0
                 } else {
                     Math.min(reqLength.toLong(), totalSize - offset).toInt().coerceIn(0, MAX_CHUNK_BYTES)
                 }
 
-                // C03: Outbound byte rate limit per requester. Round B (R6c): a request over the limit
+                // Outbound byte rate limit per requester. A request over the limit
                 // waits for the next window (at most two) instead of being dropped silently, which cost
                 // the requester a 90 s timeout and halved its window each time.
                 var admitted = false

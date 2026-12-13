@@ -41,7 +41,7 @@ class TranslationParityTest {
     }
 
     /**
-     * D10: report (never fail) how many English keys each other language is missing. Missing keys
+     * Report (never fail) how many English keys each other language is missing. Missing keys
      * fall back to English at runtime. The report is printed and also written to
      * app/build/reports/translation-parity.txt. Unreadable JSON still fails the test.
      */
@@ -76,6 +76,31 @@ class TranslationParityTest {
         } catch (e: Exception) {
             println("Could not write translation-parity.txt: ${e.message}")
         }
+    }
+
+    /**
+     * NOSLOP_NO_DEAD_TRANSLATIONS_V1: every English key must still be used by the app. A key is used when
+     * its text appears in app/src/main/java, as written or as a Kotlin string literal (some keys reach
+     * .tr through a variable, such as the genre lists). Remove a key from all languages when its screen
+     * goes; 54 such leftovers were removed on 2026-12-09.
+     */
+    @Test
+    fun everyEnglishKey_isStillUsedByTheApp() {
+        val projectRoot = findProjectRoot()
+        val enKeys = JsonParser.parseString(
+            File(projectRoot, "app/src/main/assets/languages/content_en.json").readText()
+        ).asJsonObject.keySet()
+        val source = File(projectRoot, "app/src/main/java").walkTopDown()
+            .filter { it.extension == "kt" }
+            .joinToString("\n") { it.readText() }
+        fun asKotlinLiteral(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("\n", "\\n").replace("$", "\\$")
+        val unused = enKeys.filter { it !in source && asKotlinLiteral(it) !in source }.sorted()
+        assertTrue(
+            "${unused.size} English key(s) are no longer used by the app; remove them from every content_*.json:\n" +
+                unused.joinToString("\n") { "  - $it" },
+            unused.isEmpty()
+        )
     }
 
     private fun findProjectRoot(): File {

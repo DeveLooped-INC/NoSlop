@@ -32,6 +32,8 @@ target/
 *.tmp
 *.swp
 *.bak
+/device-checks/
+/ui-checks/
 
 # Editors
 .vscode/
@@ -75,14 +77,16 @@ test_parse/
 local.properties
 *.keystore
 .kotlin/
-*.py
-*.sh
-*.patch
+# Patch and helper scripts dropped into the repo root while working are not committed; scripts that
+# belong to the project live in subfolders (proxy/, …) and are tracked (December 2026: these rules
+# used to match every .py/.sh/.patch/.diff anywhere, and the whole scripts/ folder).
+/*.py
+/*.sh
+/*.patch
 
 # Captured device logs — never commit these, they contain onion addresses,
 # peer keys and the full process list of the capturing device.
 tmp_logs/
 *.logcat
-*.diff
+/*.diff
 _workspace/
-scripts/

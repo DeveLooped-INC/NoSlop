@@ -12,16 +12,29 @@ object GossipService {
     private const val TAG = "GOSSIP"
     private const val DEFAULT_MAX_HOPS = 6
 
+    /**
+     * NOSLOP_OWN_CONTENT_NEVER_DROPPED_V1: what we write ourselves. [broadcast] only ever sends packets we
+     * originate (relays go through [forwardPacket]). A copy of one of these that the transport could not
+     * send (it drops a bulk packet after a short wait for a free circuit, and sync replies to a new
+     * connection can hold every circuit for minutes) is queued in the persistent outbox for that peer
+     * instead of being lost. The outbox retries with backoff and gives up after 7 days.
+     */
+    internal val OWN_CONTENT_TYPES = setOf(
+        "POST", "EDIT_POST", "DELETE_POST",
+        "COMMENT", "EDIT_COMMENT", "DELETE_COMMENT",
+        "REACTION", "VOTE", "COMMENT_REACTION", "COMMENT_VOTE"
+    )
+
     private val processedPacketIds = LinkedHashSet<String>()
     private val senderRateLimits = ConcurrentHashMap<String, MutableList<Long>>()
-    // P1-6: Dedicated rate limits for unauthenticated/untrusted lifecycle announcements (max 5 per 60s)
+    // Dedicated rate limits for unauthenticated/untrusted lifecycle announcements (max 5 per 60s)
     private val announcementRateLimits = ConcurrentHashMap<String, MutableList<Long>>()
     // Dedicated rate limits for unauthenticated directed DMs (max 10 per 60s per sender, 30 per 60s globally)
     private val dmRateLimits = ConcurrentHashMap<String, MutableList<Long>>()
     @Volatile private var globalUntrustedDmCount = 0
     @Volatile private var globalUntrustedDmWindowStart = 0L
 
-    // Round B (D03): the media relay-listener registry is gone. A relay node forwarded every chunk it
+    // The media relay-listener registry is gone. A relay node forwarded every chunk it
     // received for a media id (i.e. its own downloads) to whoever had registered for that id, with no
     // access check, and multi-hop recovery could never complete anyway (the holder can only answer
     // requesters it can reach). Recovery is now a direct-peer query answered under the media ACL
@@ -29,7 +42,7 @@ object GossipService {
 
     private val firewallBuffer = ConcurrentHashMap<String, MutableList<NetworkPacket>>()
 
-    // P1 (1.7): caps on per-sender state. Sender keys are free to mint, so without a cap a flood of
+    // Caps on per-sender state. Sender keys are free to mint, so without a cap a flood of
     // distinct senders grows these maps without bound. Buffering is best-effort (new senders are simply
     // not buffered once full); the rate-limit tables prune first and then fail closed for new senders.
     private const val MAX_BUFFERED_SENDERS = 256
@@ -37,7 +50,7 @@ object GossipService {
     private const val FIREWALL_BUFFER_TTL_MS = 15_000L
     internal const val MAX_RATE_LIMITED_SENDERS = 4096
 
-    // P1 (1.8): dedup keys of buffered packets being replayed by [flushFirewallBuffer]. The release is
+    // Dedup keys of buffered packets being replayed by [flushFirewallBuffer]. The release is
     // the firewall decision for that packet, so processIncoming skips the trust check for it exactly once
     // (a trust read that lags the handshake must not re-buffer and lose it).
     private val releasedPacketKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -89,15 +102,11 @@ object GossipService {
         return PostContext(isFriendsOnly = false, targetPostAuthor = null)
     }
 
-    suspend fun isFriendsOnlyPacket(packet: NetworkPacket): Boolean {
-        return resolvePostContext(packet).isFriendsOnly
-    }
-
     // Track persistent send failures to avoid spamming unreachable peers
     private val peerSendFailures = ConcurrentHashMap<String, Pair<Int, Long>>() // count, lastFailureTime
     private val PEER_FAILURE_THRESHOLD = 3
     private val PEER_COOLDOWN_MS = 30 * 1000L // 30 seconds cooldown
-    // R1 (regression restore): failures only add up when they happen within 5 minutes of each other,
+    // Failures only add up when they happen within 5 minutes of each other,
     // as before 679a5a1. A 2-hour memory turned one failure per Tor restart into a permanent cooldown.
     internal const val PEER_FAILURE_WINDOW_MS = 5 * 60 * 1000L
     internal const val PEER_MAX_COOLDOWN_MS = 120_000L
@@ -106,7 +115,7 @@ object GossipService {
     internal var clock: () -> Long = { System.currentTimeMillis() }
 
     /**
-     * R5: asks Tor to fetch a peer's current hidden-service descriptor (TorService.refreshOnionDescriptor,
+     * Asks Tor to fetch a peer's current hidden-service descriptor (TorService.refreshOnionDescriptor,
      * wired in by the repository). When a peer's Tor restarts (a restore, a reboot) its .onion gets new
      * introduction points, but our Tor keeps using the cached descriptor; with our send timeouts shorter
      * than Tor's own retry cycle, every send timed out for minutes. Null in unit tests.
@@ -118,7 +127,7 @@ object GossipService {
     internal const val DESCRIPTOR_REFRESH_INTERVAL_MS = 60_000L
     private val descriptorRefreshedAt = ConcurrentHashMap<String, Long>()
 
-    /** R5: second failure in a row to an onion, or the peer reached us while our sends were failing. */
+    /** Second failure in a row to an onion, or the peer reached us while our sends were failing. */
     private fun maybeRefreshDescriptor(peerOnionAddress: String, reason: String) {
         val refresher = onionDescriptorRefresher ?: return
         if (!peerOnionAddress.endsWith(".onion")) return
@@ -191,7 +200,7 @@ object GossipService {
      */
     fun recordSendSuccess(peerOnionAddress: String) {
         val previous = peerSendFailures.remove(peerOnionAddress)
-        // R5: also called when an authenticated packet from the peer arrives. If our sends to it were
+        // Also called when an authenticated packet from the peer arrives. If our sends to it were
         // failing, our copy of its descriptor is the likely cause (it can reach us; we can't reach it).
         if (previous != null && previous.first >= 2) {
             maybeRefreshDescriptor(peerOnionAddress, "reachable again after ${previous.first} failed sends")
@@ -232,7 +241,7 @@ object GossipService {
     }
 
     /**
-     * R3: true when [packet] is a MESSAGE for a group we have stored and [senderId] is one of its
+     * True when [packet] is a MESSAGE for a group we have stored and [senderId] is one of its
      * members or its admin. Used only to exempt such messages from the untrusted-DM rate limit.
      */
     internal suspend fun isFromMemberOfStoredGroup(packet: NetworkPacket, senderId: String): Boolean {
@@ -248,10 +257,11 @@ object GossipService {
         } catch (_: Exception) { false }
     }
 
-    /** Round B: media packet types that travel only between the two nodes involved. */
+    /** Media packet types that travel only between the two nodes involved. */
     internal fun isPointToPointMediaType(type: String): Boolean = type.startsWith("MEDIA_")
 
-    fun resetForTesting() {
+    @androidx.annotation.VisibleForTesting
+    internal fun resetForTesting() {
         resetAllState()
         clock = { System.currentTimeMillis() }
         peerDao = null
@@ -285,7 +295,7 @@ object GossipService {
     /**
      * Release the MESSAGE packets buffered for [senderId] now that the sender is trusted.
      *
-     * P1 (1.8): the buffer used to be replayed through [processIncoming] alone, which only filters and
+     * The buffer used to be replayed through [processIncoming] alone, which only filters and
      * forwards — handler dispatch happens in [MeshPacketHandler.handleIncomingPacket] — so every buffered
      * message was marked processed and then dropped for good. Each packet now goes through the full
      * dispatch path (NoSlopRepository.handleIncomingPacket), the same entry MeshTransport uses after the
@@ -334,7 +344,7 @@ object GossipService {
 
     @Volatile private var cleanupJob: Job? = null
 
-    // P1 (1.7): written by initialize() on the startup thread, read on IO threads.
+    // Written by initialize() on the startup thread, read on IO threads.
     @Volatile private var peerDao: PeerDao? = null
     @Volatile private var transport: MeshTransport? = null
     @Volatile private var localPublicKeyB64: String = ""
@@ -372,7 +382,7 @@ object GossipService {
         cleanupJob = scope.launch {
             while (isActive) {
                 delay(60_000)
-                // P1 (1.7): one failing pass must not end pruning for the rest of the process lifetime.
+                // One failing pass must not end pruning for the rest of the process lifetime.
                 try {
                     cleanupFailureTracking()
                     cleanupRateLimitsAndFirewall()
@@ -414,7 +424,7 @@ object GossipService {
     }
 
     /**
-     * P1 (1.7): drop expired timestamps and empty entries. Every per-sender list is only touched inside a
+     * Drop expired timestamps and empty entries. Every per-sender list is only touched inside a
      * ConcurrentHashMap compute-family call (serialised per key) and under the list's own monitor — here
      * and in [checkRate] — so the cleaner can no longer race a rate check (the old unlocked removeAll could
      * throw ConcurrentModificationException, which killed the cleanup loop for good).
@@ -492,7 +502,7 @@ object GossipService {
 
         Logger.debug(TAG, "processIncoming: Analyzing ${packet.type} packet $packetId from ${senderId.take(16)}... (hops=${packet.hops ?: DEFAULT_MAX_HOPS})")
 
-        // 1. TTL Check — drop if expired; cap incoming hops to DEFAULT_MAX_HOPS (C09)
+        // 1. TTL Check — drop if expired; cap incoming hops to DEFAULT_MAX_HOPS
         val hops = (packet.hops ?: DEFAULT_MAX_HOPS).coerceIn(0, DEFAULT_MAX_HOPS)
         if (hops <= 0) {
             Logger.warn(TAG, "Dropping packet $packetId — TTL expired (hops == 0)")
@@ -526,7 +536,7 @@ object GossipService {
         // flushFirewallBuffer() replayed it after the peer became trusted, this
         // check dropped it as a duplicate and the message was lost. It now lands.
         //
-        // P1: keyed on type + id + payload digest ([dedupKey]), not the bare id. Verify-before-mark
+        // Keyed on type + id + payload digest ([dedupKey]), not the bare id. Verify-before-mark
         // alone did not stop id burning: a MEDIA_* packet is firewall-exempt and signature-unverifiable
         // here, so any node could send one under its own valid envelope with a victim packet's id.
         val dedupKey = dedupKey(packet)
@@ -565,15 +575,14 @@ object GossipService {
         val isDiscoverable = packet.type == "ANNOUNCE_DISCOVERABLE"
         val isIdentityUpdate = packet.type == "IDENTITY_UPDATE" || packet.type == "USER_EXIT" || packet.type == "PEER_REMOVED"
         val isDeletePacket = packet.type == "DELETE_POST" || packet.type == "DELETE_COMMENT"
-        val isFollowPacket = packet.type == "FOLLOW" || packet.type == "UNFOLLOW"
         val isDirectedMessageForUs = (packet.type == "MESSAGE" || packet.type == "DM_ACK") && !packet.targetUserId.isNullOrBlank() && 
             (checkIsLocalUser?.invoke(packet.targetUserId) ?: (packet.targetUserId == localPublicKeyB64))
 
         // Dedicated rate limit for untrusted incoming directed DMs (max 10 per 60s per sender, 30 per 60s globally)
         if (isDirectedMessageForUs) {
             val isTrusted = peerDao?.getPeerByPublicKey(senderId)?.isTrusted == true
-            // R3 (register R7c): a group message from a member of that group is not stranger traffic.
-            // Group members are usually not contacts (D01 keeps them at relationship NONE), group
+            // A group message from a member of that group is not stranger traffic.
+            // Group members are usually not contacts (they stay at relationship NONE), group
             // messages carry no ACK, and this limiter silently lost every message past 10/min.
             if (!isTrusted && !isFromMemberOfStoredGroup(packet, senderId)) {
                 val now = System.currentTimeMillis()
@@ -596,8 +605,8 @@ object GossipService {
             }
         }
 
-        // Dedicated rate limit for unauthenticated announcements, follows, & identity updates (5 per 60s per sender)
-        if (isDiscoverable || isIdentityUpdate || isFollowPacket) {
+        // Dedicated rate limit for unauthenticated announcements & identity updates (5 per 60s per sender)
+        if (isDiscoverable || isIdentityUpdate) {
             if (checkRate(announcementRateLimits, senderId, System.currentTimeMillis(), 60_000L, 5) != RateCheck.OK) {
                 Logger.warn("FIREWALL", "Announcement rate limit (5/60s) exceeded for $senderId. Dropping ${packet.type} $packetId.")
                 return false
@@ -642,7 +651,7 @@ object GossipService {
             if (dao != null) {
                 val peer = dao.getPeerByPublicKey(senderId)
                 val contactSetting = transport?.repository?.getAppSetting("contact_identity_${senderId}")
-                // D01: friends-only traffic is accepted from friends (Peer.isFriend) and from the post's author.
+                // Friends-only traffic is accepted from friends (Peer.isFriend) and from the post's author.
                 val isFriendSender = peer?.isFriend == true && contactSetting != "burnable"
                 val isPostAuthor = postContext.targetPostAuthor != null && senderId == postContext.targetPostAuthor
                 if (!isFriendSender && !isPostAuthor) {
@@ -652,7 +661,7 @@ object GossipService {
             }
         }
 
-        if (!isConnectionPacket && !isMediaRelayPacket && !isDiscoverable && !isIdentityUpdate && !isSyncPacket && !isDeletePacket && !isSenderInGroup && !isFollowPacket && !isDirectedMessageForUs && !isReleasedReplay) {
+        if (!isConnectionPacket && !isMediaRelayPacket && !isDiscoverable && !isIdentityUpdate && !isSyncPacket && !isDeletePacket && !isSenderInGroup && !isDirectedMessageForUs && !isReleasedReplay) {
             val dao = peerDao
             if (dao != null) {
                 val peer = dao.getPeerByPublicKey(senderId)
@@ -666,7 +675,7 @@ object GossipService {
             }
         } else if (isMediaRelayPacket) {
             val dao = peerDao
-            // Round B: chunks of a download we started ourselves are not stranger traffic. Group members
+            // Chunks of a download we started ourselves are not stranger traffic. Group members
             // and public-media holders are usually not contacts, and capping their replies at 2 MB/min
             // dropped the rest of any larger file (each drop costing a 90 s chunk timeout).
             val isChunkWeAskedFor = packet.type == "MEDIA_CHUNK" &&
@@ -675,7 +684,7 @@ object GossipService {
             if (dao != null && !isChunkWeAskedFor) {
                 val peer = dao.getPeerByPublicKey(senderId)
                 if (peer == null || !peer.isTrusted) {
-                    // P1-6: UTF-8 byte count instead of UTF-16 character length
+                    // UTF-8 byte count instead of UTF-16 character length
                     val payloadSize = packet.payload?.toString()?.toByteArray(Charsets.UTF_8)?.size ?: 0
                     val currentBytes = senderMediaBytes.getOrDefault(senderId, 0L)
                     val MEDIA_BYTE_LIMIT = 2 * 1024 * 1024 // 2MB per 60s window
@@ -701,7 +710,7 @@ object GossipService {
         //
         // MeshPacketVerifier returns UNVERIFIABLE for the types that genuinely
         // cannot be checked here (MESSAGE, MEDIA_*, SYNC_*, TYPING,
-        // READ_RECEIPT, GROUP_UPDATE, GROUP_SYNC) and for malformed payloads, so
+        // GROUP_UPDATE, GROUP_SYNC) and for malformed payloads, so
         // rejecting junk remains the handler's job. Only a real signature
         // failure stops here.
         //
@@ -728,7 +737,7 @@ object GossipService {
         // real packet it was impersonating.
         markProcessed(dedupKey)
 
-        // R1 (regression restore of F18, removed in 4579860): a packet from a known peer that survived
+        // A packet from a known peer that survived
         // authentication proves the peer is alive, so its failure cooldown is cleared.
         peerDao?.getPeerByPublicKey(senderId)?.onionAddress?.takeIf { it.isNotBlank() }?.let {
             recordSendSuccess(it)
@@ -803,10 +812,10 @@ object GossipService {
             }
         }
 
-        // Round B: media packets are point-to-point. They are never gossiped: an untargeted
+        // Media packets are point-to-point. They are never gossiped: an untargeted
         // MEDIA_REQUEST used to be processed by every node that saw it and re-broadcast to all of its
         // peers ("MEDIA_REQUEST for unknown media" everywhere), and a MEDIA_RELAY_REQUEST went 6 hops,
-        // publishing media ids mesh-wide (D02/D03). A media packet addressed to someone else is dropped.
+        // publishing media ids mesh-wide. A media packet addressed to someone else is dropped.
         if (isPointToPointMediaType(packet.type)) {
             val target = packet.targetUserId
             if (target != null) {
@@ -874,7 +883,7 @@ object GossipService {
 
     /**
      * Hold a MESSAGE from a not-yet-trusted sender for [FIREWALL_BUFFER_TTL_MS] so [flushFirewallBuffer]
-     * can release it if the handshake completes in time. P1 (1.7): every list mutation happens inside a
+     * can release it if the handshake completes in time. Every list mutation happens inside a
      * compute-family call on [firewallBuffer] (serialised per sender) and under the list's monitor, the
      * number of buffered senders is capped, and the TTL timer drops the entry once it is empty.
      */
@@ -965,7 +974,7 @@ object GossipService {
             signature = packet.signature,
             type = packet.type,
             payload = packet.payload,
-            // C09 (E2): a relay that keeps the original sender keeps that sender's envelope signature
+            // A relay that keeps the original sender keeps that sender's envelope signature
             // (`hops` is not covered). A relay stamped with our key is signed again by MeshTransport.
             envV = packet.envV,
             envTs = packet.envTs,
@@ -982,7 +991,7 @@ object GossipService {
             }
             
             scope.launch {
-                // D04: we relay as the identity this peer knows. The relay used to be stamped with the
+                // We relay as the identity this peer knows. The relay used to be stamped with the
                 // personal key for everyone, which handed creator contacts our personal key.
                 val outbound = if (creatorPub != null && router.knowsUsAsCreator(peer.publicKeyB64, peer)) {
                     forwardedPacket.copy(senderId = creatorPub)
@@ -1003,15 +1012,15 @@ object GossipService {
             type == "DELETE_MESSAGE" || type.startsWith("GROUP_")
 
     /**
-     * D04: packets that only make sense from the identity a peer knows: presence, profile, exit, follow,
+     * Packets that only make sense from the identity a peer knows: presence, profile, exit,
      * removal. They are never sent across identities, not even dressed as a relay.
      */
     internal fun isSameIdentityOnlyType(type: String): Boolean =
         type == "ANNOUNCE_PEER" || type == "IDENTITY_UPDATE" || type == "USER_EXIT" ||
-            type == "FOLLOW" || type == "UNFOLLOW" || type == "PEER_REMOVED"
+            type == "PEER_REMOVED"
 
     /**
-     * D04: what one of our own broadcasts looks like to [peer], or null when that peer must not get it
+     * What one of our own broadcasts looks like to [peer], or null when that peer must not get it
      * directly. [peerKnowsCreator] says whether the peer knows us by our creator identity
      * ([com.noslop.app.data.IdentityRouter.knowsUsAsCreator]).
      *
@@ -1083,7 +1092,7 @@ object GossipService {
         val targetPeers = if (isFriendsOnly) {
             activePeers.filter { peer ->
                 val contactSetting = tx.repository.getAppSetting("contact_identity_${peer.publicKeyB64}")
-                // D01: friends-only content goes to friends only (plus the author of the post it belongs to).
+                // Friends-only content goes to friends only (plus the author of the post it belongs to).
                 val isFriendTarget = peer.isFriend && contactSetting != "burnable"
                 val isPostAuthor = targetPostAuthor != null && peer.publicKeyB64 == targetPostAuthor
                 (isFriendTarget || (isPostAuthor && peer.isTrusted)) &&
@@ -1112,14 +1121,14 @@ object GossipService {
             }
             
             scope.launch {
-                // E4: a GROUP_QUERY names its requester in the payload, and the answering node requires the
-                // requester to be the sender (G1). Re-stamping its sender per peer (the group rule below) made
-                // the answer a refusal for every peer that knows our other identity. It takes the D04 route
+                // A GROUP_QUERY names its requester in the payload, and the answering node requires the
+                // requester to be the sender. Re-stamping its sender per peer (the group rule below) made
+                // the answer a refusal for every peer that knows our other identity. It takes the identity-routing path
                 // instead (outboundFor): sent unchanged, as a relay that keeps its sender, or not at all.
                 val outboundPacket = if ((isGroupPacket && packet.type != "GROUP_QUERY") || isFriendsOnly) {
                     // Group and friends-only traffic keeps its existing per-peer envelope rule.
                     val peerIdentitySetting = tx.repository.getAppSetting("contact_identity_${peer.publicKeyB64}")
-                    val isCreatorTraffic = tx.repository.getAppSetting("is_creator_enabled") == "true"
+                    val isCreatorTraffic = tx.repository.getAppSetting(com.noslop.app.data.CREATOR_MODE_KEY) == "true"
                     val peerSenderId = if (!isFriendsOnly && (peerIdentitySetting == "burnable" || (isCreatorTraffic && peer.isTemporary))) {
                         tx.repository.getBurnableIdentity()?.publicKeyB64 ?: packet.senderId
                     } else {
@@ -1138,7 +1147,11 @@ object GossipService {
                     Logger.debug(TAG, "Not sending ${packet.type} ${packet.id} to ${peer.publicKeyB64.take(12)}: written by the identity this peer doesn't know")
                     return@launch
                 }
-                tx.sendPacket(peer.onionAddress, Constants.MESH_PORT, outboundPacket)
+                val sent = tx.sendPacket(peer.onionAddress, Constants.MESH_PORT, outboundPacket)
+                if (!sent && outboundPacket.type in OWN_CONTENT_TYPES) {
+                    // NOSLOP_OWN_CONTENT_NEVER_DROPPED_V1
+                    tx.repository.enqueueForRetry(peer.publicKeyB64, outboundPacket)
+                }
             }
         }
     }

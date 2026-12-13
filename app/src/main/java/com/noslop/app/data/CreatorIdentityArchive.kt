@@ -22,7 +22,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** D10d: what a creator identity file holds, or what a restore brought in. */
+/** What a creator identity file holds, or what a restore brought in. */
 data class CreatorArchiveSummary(
     val handle: String,
     val contacts: Int,
@@ -32,7 +32,7 @@ data class CreatorArchiveSummary(
     val missingMedia: Int
 )
 
-/** D10d: the outcome of restoring a creator identity file. */
+/** The outcome of restoring a creator identity file. */
 sealed class CreatorRestoreResult {
     /** Restored. [skippedContacts] were already this device's personal contacts and were left alone. */
     data class Restored(val summary: CreatorArchiveSummary, val skippedContacts: Int) : CreatorRestoreResult()
@@ -48,7 +48,7 @@ sealed class CreatorRestoreResult {
 }
 
 /**
- * D10d: exports and restores the creator identity on its own, to back it up or move it to another
+ * Exports and restores the creator identity on its own, to back it up or move it to another
  * device. The file holds the creator keys, the Studio profile and donation link, the contacts bound to
  * the creator identity (followers, and creators it follows), the creator's posts and their media files.
  *
@@ -67,7 +67,7 @@ sealed class CreatorRestoreResult {
  *
  * Each chunk is authenticated on its own, so a large video never has to fit in memory. A restore stages
  * everything and changes nothing on the device until the whole file has been read and authenticated.
- * E3: the full backup (BackupArchiveFormat, NSG2) uses these same chunk streams.
+ * The full backup (BackupArchiveFormat, NSG2) uses these same chunk streams.
  */
 object CreatorIdentityArchive {
     private const val TAG = "CREATOR_ARCHIVE"
@@ -295,7 +295,7 @@ object CreatorIdentityArchive {
             // that stopped part way.
             if (!sameIdentity) {
                 if (existing != null) {
-                    // D10e: the replaced identity says goodbye to its contacts, which are then forgotten
+                    // The replaced identity says goodbye to its contacts, which are then forgotten
                     // (except those in the file), so the restored identity never talks to them.
                     repo.clearBurnableIdentity()
                     repo.dropCreatorContacts(keep = contacts.map { it.publicKeyB64 }.toSet())

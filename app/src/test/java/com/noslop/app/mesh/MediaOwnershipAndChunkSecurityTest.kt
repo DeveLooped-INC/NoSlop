@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/MediaOwnershipAndChunkSecurityTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -25,8 +24,8 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * N1 (public/friends media_owner rows minted by remote content must not unlock DM/group/private media),
- * N2 (chunks only from the holder we asked, only at offsets we asked for, size bounded by metadata) and
+ * Media ownership (public/friends media_owner rows minted by remote content must not unlock DM/group/private media),
+ * chunk requests (chunks only from the holder we asked, only at offsets we asked for, size bounded by metadata) and
  * hash-before-rename in finishDownload. Real repository, Room database and Ed25519 keys.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -91,7 +90,7 @@ class MediaOwnershipAndChunkSecurityTest {
             )
         )
 
-    // ------------------------------------------------------------------ N1
+    // ------------------------------------------------------------------ media ownership
 
     @Test
     fun attackerPublicPost_reusingAVictimsDmMediaId_doesNotUnlockIt() = runBlocking<Unit> {
@@ -165,7 +164,7 @@ class MediaOwnershipAndChunkSecurityTest {
         assertFalse(allowed("plain_friends.jpg", stranger))
     }
 
-    // ------------------------------------------------------------------ N2
+    // ------------------------------------------------------------------ chunk requests
 
     private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 

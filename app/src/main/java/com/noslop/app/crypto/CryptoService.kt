@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/crypto/CryptoService.kt
 package com.noslop.app.crypto
 
 import android.os.Build
@@ -127,7 +126,6 @@ object CryptoService {
         val rawXSeed = ByteArray(32)
         hkdfX.generateBytes(rawXSeed, 0, 32)
         val xPrivParams = org.bouncycastle.crypto.params.X25519PrivateKeyParameters(rawXSeed, 0)
-        val rawXPub = xPrivParams.generatePublicKey().encoded
 
         val pubB64 = Base64.encodeToString(ED25519_X509_HEADER + rawPub, Base64.NO_WRAP)
         val privB64 = Base64.encodeToString(ED25519_PKCS8_HEADER + rawSeed, Base64.NO_WRAP)
@@ -211,7 +209,7 @@ object CryptoService {
         return sb.toString()
     }
 
-    /** D10b: length of the identity tag shown after a handle ("alice.wdbuab42"). */
+    /** Length of the identity tag shown after a handle ("alice.wdbuab42"). */
     const val TRIPCODE_LENGTH = 8
     private const val LEGACY_TRIPCODE_LENGTH = 6
     private const val TRIPCODE_SALT = "noslop-tag-v2"
@@ -232,7 +230,7 @@ object CryptoService {
     }
 
     /**
-     * D10b: the identity tag, 8 characters of base32(Argon2id(raw Ed25519 public key,
+     * The identity tag, 8 characters of base32(Argon2id(raw Ed25519 public key,
      * salt "noslop-tag-v2", t=2, m=19456 KiB, p=1, 16-byte output)). Argon2id makes a key whose tag
      * copies someone else's about 2^40 Argon2 runs away, instead of 2^30 hashes for the old
      * 6-character SHA3 tag. Results are cached per key (the tag is derived on every load and for
@@ -263,7 +261,7 @@ object CryptoService {
     }
 
     /**
-     * D10b: the 6-character tag used before D10b (first 6 base32 characters of SHA3-256(raw key)).
+     * The 6-character tag used before the 8-character tag (first 6 base32 characters of SHA3-256(raw key)).
      * Only used to recognise old stored tags and handles so they can be rewritten.
      */
     fun deriveLegacyTripcode(encodedPubKeyBytes: ByteArray): String {
@@ -278,14 +276,14 @@ object CryptoService {
         return base32(hash).take(LEGACY_TRIPCODE_LENGTH)
     }
 
-    /** D10b: whether [tag] is this key's tag, in the current or the legacy (pre-D10b) form. */
+    /** Whether [tag] is this key's tag, in the current or the legacy 6-character form. */
     fun isTripcodeOf(encodedPubKeyBytes: ByteArray, tag: String): Boolean = try {
         tag.isNotBlank() && (tag == deriveTripcode(encodedPubKeyBytes) || tag == deriveLegacyTripcode(encodedPubKeyBytes))
     } catch (_: Exception) {
         false
     }
 
-    /** D10b: [handle] without a trailing ".tag" of this key (current or legacy form). */
+    /** [handle] without a trailing ".tag" of this key (current or legacy form). */
     fun stripIdentityTag(handle: String, encodedPubKeyBytes: ByteArray): String {
         val tags = try {
             listOf(deriveTripcode(encodedPubKeyBytes), deriveLegacyTripcode(encodedPubKeyBytes))
@@ -298,7 +296,7 @@ object CryptoService {
         return handle
     }
 
-    /** D10b: the tag of a Base64 public key, or null when the key can't be read. */
+    /** The tag of a Base64 public key, or null when the key can't be read. */
     fun tripcodeOfKey(publicKeyB64: String): String? = try {
         deriveTripcode(Base64.decode(publicKeyB64, Base64.DEFAULT))
     } catch (_: Exception) {
@@ -336,7 +334,7 @@ object CryptoService {
     }
 
     /**
-     * C02: Canonical v2 handshake signing encoder binding encryption keys, recipient, and nonce.
+     * Canonical v2 handshake signing encoder binding encryption keys, recipient, and nonce.
      */
     fun canonicalHandshakePayloadV2(
         fromUserId: String,
@@ -362,7 +360,7 @@ object CryptoService {
             authorAvatarB64,
             bio
         )
-        // D10b: the signed "intro" of a CONNECTION_REQUEST (ContactIntro.QR_CAMERA). Appended only
+        // The signed "intro" of a CONNECTION_REQUEST (ContactIntro.QR_CAMERA). Appended only
         // when present, so packets without it sign exactly as before. The length-prefixed encoding
         // keeps the two forms distinct: adding or removing the field breaks the signature.
         if (intro != null) parts.add(intro)
@@ -370,13 +368,13 @@ object CryptoService {
     }
 
     /**
-     * S2 (round E2): what an ANNOUNCE_PEER is signed over. v1 covered only the author and the time, so the
+     * What an ANNOUNCE_PEER is signed over. v1 covered only the author and the time, so the
      * onion address it carries (which receivers store) could be swapped by anyone relaying it.
      */
     fun canonicalAnnouncePeerV2(authorId: String, onionAddress: String?, timestamp: Long): String =
         encodeForSigning("noslop-announce-v2", authorId, onionAddress ?: "", timestamp.toString())
 
-    /** S2 (round E2): whether [onionAddress] is the onion address derived from [publicKeyB64]. */
+    /** Whether [onionAddress] is the onion address derived from [publicKeyB64]. */
     fun isOnionOf(publicKeyB64: String, onionAddress: String): Boolean = try {
         deriveOnionAddress(Base64.decode(publicKeyB64, Base64.DEFAULT)).equals(onionAddress.trim(), ignoreCase = true)
     } catch (_: Exception) {
@@ -426,7 +424,7 @@ object CryptoService {
     }
 
     /**
-     * D05: AAD domain labels. A `MESSAGE` keeps the label it always had (so peers on earlier builds
+     * AAD domain labels. A `MESSAGE` keeps the label it always had (so peers on earlier builds
      * still read it); a `DM_ACK` has its own, so an acknowledgement can never be passed off as a
      * message under the same id, or the other way round.
      */
@@ -434,8 +432,8 @@ object CryptoService {
     const val DM_AAD_ACK = "noslop-dm-ack-v3"
 
     /**
-     * C08: Authenticated Additional Data (AAD) binding sender, recipient, message ID, group ID, and timestamp.
-     * D05: [domain] separates messages from acknowledgements (see [DM_AAD_ACK]).
+     * Authenticated Additional Data (AAD) binding sender, recipient, message ID, group ID, and timestamp.
+     * [domain] separates messages from acknowledgements (see [DM_AAD_ACK]).
      */
     fun canonicalDmAadV2(
         senderEdPub: String,
@@ -457,7 +455,7 @@ object CryptoService {
     }
 
     /**
-     * C08: Derives a directional 32-byte ChaCha20-Poly1305 key via HKDF-SHA256 from X25519 shared secret.
+     * Derives a directional 32-byte ChaCha20-Poly1305 key via HKDF-SHA256 from X25519 shared secret.
      */
     fun deriveDirectionalKeyV2(
         sharedSecret: ByteArray,
@@ -526,7 +524,7 @@ object CryptoService {
     }
 
     /**
-     * C08: DM v2 Directional encryption with AAD binding.
+     * DM v2 Directional encryption with AAD binding.
      */
     fun encryptDMV2(
         plaintext: String,
@@ -552,7 +550,7 @@ object CryptoService {
     }
 
     /**
-     * C08: DM v2 Directional decryption with AAD authentication.
+     * DM v2 Directional decryption with AAD authentication.
      */
     fun decryptDMV2(
         ciphertextB64: String,
@@ -580,8 +578,9 @@ object CryptoService {
     }
 
     /**
-     * C08: Helper to decrypt a direct message for UI rendering, supporting both v2 directional keys
-     * and fallback v1 legacy messages.
+     * Helper to decrypt a direct message for UI rendering, supporting both v2 directional keys
+     * and fallback v1 legacy messages. NOSLOP_V1_DM_REFUSED_V1: v1 is no longer accepted from the network
+     * or written by the Hub sync; the fallback only keeps history stored before that readable.
      */
     fun decryptDMForDisplay(
         ciphertextB64: String,
@@ -655,7 +654,7 @@ object CryptoService {
     private const val SAFETY_FP_LABEL = "noslop-safety-fp-v1"
 
     /**
-     * C11/D10: the 20-character Base32 safety fingerprint of an identity, shown as five groups of
+     * The 20-character Base32 safety fingerprint of an identity, shown as five groups of
      * four (`ABCD-EFGH-IJKL-MNOP-QRST`): SHA3-256("noslop-safety-fp-v1" || raw Ed25519 public key ||
      * raw X25519 public key). Both keys are reduced to their raw 32 bytes first, so an identity has
      * the same fingerprint whether a key was stored raw or X.509/SPKI-wrapped.
@@ -683,7 +682,7 @@ object CryptoService {
     }
 
     /**
-     * D10b: the short check code people compare before approving a request: the first two groups
+     * The short check code people compare before approving a request: the first two groups
      * of the safety fingerprint (`ABCD-EFGH`). It is shown next to name.tag; matching both by
      * accident needs a key that matches the Argon2id tag as well. Null when the fingerprint is.
      */
@@ -691,7 +690,7 @@ object CryptoService {
         deriveSafetyFingerprint(edPublicKeyB64, encPublicKeyB64)?.take(9)
 
     /**
-     * D09: the X25519 public key of [privateB64], in the encoding identities store
+     * The X25519 public key of [privateB64], in the encoding identities store
      * (SubjectPublicKeyInfo, Base64 NO_WRAP, as [generateX25519Keypair]); null if the key can't be read.
      */
     fun x25519PublicKeyFromPrivate(privateB64: String): String? = try {
@@ -705,7 +704,7 @@ object CryptoService {
         null
     }
 
-    /** D09: whether two stored X25519 public keys are the same key, whatever their encoding (raw or SPKI). */
+    /** Whether two stored X25519 public keys are the same key, whatever their encoding (raw or SPKI). */
     fun sameX25519PublicKey(aB64: String, bB64: String): Boolean = try {
         val a = getX25519PublicKeyParams(Base64.decode(aB64, Base64.DEFAULT)).encoded
         val b = getX25519PublicKeyParams(Base64.decode(bB64, Base64.DEFAULT)).encoded

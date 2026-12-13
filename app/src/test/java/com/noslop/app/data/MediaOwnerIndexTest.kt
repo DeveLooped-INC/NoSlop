@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/data/MediaOwnerIndexTest.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -14,7 +13,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * D02: the media_owner index is maintained by the DAOs themselves, so every write path
+ * The media_owner index is maintained by the DAOs themselves, so every write path
  * (local compose, inbound POST/EDIT/DELETE, sync, DMs, group messages, comments) registers
  * attachments without the caller having to remember. Real Room, in memory.
  */

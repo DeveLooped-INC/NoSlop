@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/DmPacketHandler.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.data.*
@@ -49,31 +48,11 @@ class DmPacketHandler(
             )
         )
 
-        /**
-         * D05: AppSetting prefix marking a key that has proved it speaks DM v2 (a v2 message or an
-         * authenticated DM_ACK from it, or a v2-signed handshake). Legacy v1 DMs from such a key are
-         * refused: v1 binds neither the message id nor the direction, so a relay could reflect or
-         * re-label captured traffic. Kept in app settings rather than on the peer row so no peer
-         * rewrite can reset it.
-         */
-        const val DM_V2_SEEN_PREFIX = "dm_v2_seen_"
-
-        /** D05: AppSetting prefix marking a key that sent us a domain-separated DM_ACK (so it reads them). */
+        /** AppSetting prefix marking a key that sent us a domain-separated DM_ACK (so it reads them). */
         const val DM_ACK_V3_PREFIX = "dm_ack_v3_"
 
         /** The plaintext every DM_ACK carries; anything else is not an acknowledgement. */
         internal const val ACK_PLAINTEXT = "ACK"
-
-        suspend fun markDmV2Seen(db: NoSlopDatabase, peerPub: String) {
-            if (peerPub.isBlank()) return
-            val key = DM_V2_SEEN_PREFIX + peerPub
-            if (db.appSettingDao().getSetting(key) == null) {
-                db.appSettingDao().insertSetting(AppSetting(key, System.currentTimeMillis().toString()))
-            }
-        }
-
-        suspend fun isDmV2Seen(db: NoSlopDatabase, peerPub: String): Boolean =
-            db.appSettingDao().getSetting(DM_V2_SEEN_PREFIX + peerPub) != null
 
         suspend fun markAckV3Peer(db: NoSlopDatabase, peerPub: String) {
             val key = DM_ACK_V3_PREFIX + peerPub
@@ -115,7 +94,7 @@ class DmPacketHandler(
         if (existingMsg != null) {
             Logger.debug(TAG, "Dropping duplicate DM ${msgPay.id}: already delivered, echoing ACK")
             if (msgPay.groupId.isNullOrBlank()) {
-                // R1: never block inbound processing on the return path (see below).
+                // Never block inbound processing on the return path (see below).
                 com.noslop.app.util.AppScopes.io.launch { sendDmAck(msgPay.id, packet.senderId, myKeys) }
             }
             return true
@@ -137,7 +116,7 @@ class DmPacketHandler(
         val opponentEncPub = peer?.encPublicKeyB64?.takeIf { it.isNotBlank() }
         
         if (opponentEncPub == null) {
-            // D01/D06: never send a CONNECTION_REQUEST on our own initiative here. An automatic
+            // Never send a CONNECTION_REQUEST on our own initiative here. An automatic
             // OUTGOING_PENDING row would count as the user's consent if the sender's own request
             // then crossed it. Group members' keys come from the signed group directory instead.
             val groupIdHint = msgPay.groupId?.takeIf { it.isNotBlank() }
@@ -163,16 +142,15 @@ class DmPacketHandler(
         val effectiveTimestamp = msgPay.timestamp ?: System.currentTimeMillis()
         val seenKey = "${packet.senderId}:${msgPay.id}"
 
-        // C08: Replay attack prevention under protocol v2
+        // Replay attack prevention under protocol v2
         if (msgPay.v == 2 && seenV2Messages.contains(seenKey)) {
             Logger.warn(TAG, "Rejected replayed v2 message: $seenKey")
             return false
         }
 
         var plaintext: String? = null
-        var isLegacy = false
 
-        // C08: Receivers try v2 directional AAD decryption first
+        // Receivers try v2 directional AAD decryption first
         plaintext = CryptoService.decryptDMV2(
             ciphertextB64 = msgPay.ciphertext,
             nonceB64 = msgPay.nonce,
@@ -204,47 +182,24 @@ class DmPacketHandler(
             }
         }
 
-        // C08: Accept v1 only when groupId is null; reject legacy v1 group messages
-        // D05: ...and only from a key that has never shown it speaks v2 (see DM_V2_SEEN_PREFIX).
-        if (plaintext == null && msgPay.groupId.isNullOrBlank() && isDmV2Seen(db, packet.senderId)) {
-            Logger.warn(TAG, "Rejected DM ${msgPay.id} from ${packet.senderId.take(12)}: not v2-authenticated, and this sender speaks v2 (legacy v1 refused)")
-            return false
-        }
+        // NOSLOP_V1_DM_REFUSED_V1 (pre-audit cleanup, Dec 2026): only v2 DMs (authenticated, bound to
+        // the message id, direction and timestamp) are accepted. v1 DMs bind none of these, so a relay could
+        // reflect or re-label captured traffic; they used to be taken from senders never seen using v2. Every
+        // current Legacy and MVP sender uses v2, so v1 is now refused from everyone. Stored v1 history still
+        // opens: CryptoService.decryptDMForDisplay keeps reading it.
         if (plaintext == null) {
             if (msgPay.groupId.isNullOrBlank()) {
-                plaintext = CryptoService.decryptDM(msgPay.ciphertext, msgPay.nonce, opponentEncPub, myKeys.encPrivateKeyB64)
-                if (plaintext == null && burnableKeys != null) {
-                    val altKeys = if (myKeys.publicKeyB64 == localKeys.publicKeyB64) burnableKeys else localKeys
-                    val altPlaintext = CryptoService.decryptDM(msgPay.ciphertext, msgPay.nonce, opponentEncPub, altKeys.encPrivateKeyB64)
-                    if (altPlaintext != null) {
-                        plaintext = altPlaintext
-                        myKeys = altKeys
-                        Logger.info(TAG, "Decrypted follower DM (v1) using burnable identity keys")
-                    }
-                }
-                if (plaintext != null) {
-                    isLegacy = true
-                    Logger.warn(TAG, "Received legacy v1 unauthenticated DM ${msgPay.id} from ${packet.senderId.take(8)}...; flagged as legacy")
-                }
+                Logger.warn(TAG, "Rejected DM ${msgPay.id} from …${packet.senderId.takeLast(8)}: not v2-authenticated (v1 DMs are no longer accepted)")
             } else {
-                Logger.error(TAG, "FATAL: Group message ${msgPay.id} failed v2 authenticated decryption or has invalid AAD. Legacy v1 group messages rejected.")
-                return false
+                Logger.error(TAG, "FATAL: Group message ${msgPay.id} failed v2 authenticated decryption or has invalid AAD.")
             }
-        }
-
-        if (plaintext == null) {
-            Logger.error(TAG, "FATAL: DM Decryption failed for sender ${packet.senderId}.")
             return false
         }
 
-        if (!isLegacy) {
-            seenV2Messages.add(seenKey)
-            // D05: from now on this sender's v1 traffic is refused.
-            markDmV2Seen(db, packet.senderId)
-        }
+        seenV2Messages.add(seenKey)
         if (plaintext != null) {
             // Once cryptographically authenticated: remember that this sender reached our burnable identity,
-            // so our replies come from it too. D01: an accepted contact's bound identity is never changed
+            // so our replies come from it too. An accepted contact's bound identity is never changed
             // here, and for anyone else this is only the *requested* identity until the user accepts.
             if (myKeys.publicKeyB64 == burnableKeys?.publicKeyB64 && peer?.relationship != PeerRelationship.ACCEPTED) {
                 db.appSettingDao().insertSetting(AppSetting("requested_identity_${packet.senderId}", "burnable"))
@@ -342,7 +297,6 @@ class DmPacketHandler(
                 mediaId = mediaId,
                 mediaType = mediaType,
                 replyToMessageId = replyToMessageId,
-                isLegacy = isLegacy,
                 deliveryStatus = "DELIVERED"
             )
             // NOSLOP_DM_CLOCK_ORDER_V1: an authenticated DM bounds how far the sender's clock is from ours.
@@ -351,8 +305,8 @@ class DmPacketHandler(
             messageDao.insertMessage(msg)
             repo.triggerDmSync()
 
-            // C18: Send AEAD-authenticated DM_ACK for direct messages.
-            // R1: fire-and-forget. Sending it inline held the inbound handler (and a DM slot) for up to
+            // Send AEAD-authenticated DM_ACK for direct messages.
+            // Fire-and-forget. Sending it inline held the inbound handler (and a DM slot) for up to
             // ~2 minutes whenever the sender's onion was not reachable yet.
             if (msgPay.groupId.isNullOrBlank()) {
                 com.noslop.app.util.AppScopes.io.launch { sendDmAck(msgPay.id, packet.senderId, myKeys) }
@@ -372,27 +326,31 @@ class DmPacketHandler(
             val route = if (groupId != null) "group_chat/$groupId" else "chat/${packet.senderId}"
             val icon = if (groupId != null) "group" else "dm"
             
-            notificationDao.insertNotification(
-                NotificationItem(
-                    id = UUID.randomUUID().toString(),
-                    type = "DM",
-                    title = title,
-                    body = msgBody,
-                    targetRoute = route,
-                    iconType = icon,
-                    senderPub = packet.senderId
+            // NOSLOP_DM_NOTIFICATION_SWITCH_V1: the "Direct messages" switch in Settings > Notifications was
+            // saved and shown but never checked. It now covers direct and group messages alike (one alert type).
+            if (repo.notificationSettingsFlow.value.dms) {
+                notificationDao.insertNotification(
+                    NotificationItem(
+                        id = UUID.randomUUID().toString(),
+                        type = "DM",
+                        title = title,
+                        body = msgBody,
+                        targetRoute = route,
+                        iconType = icon,
+                        senderPub = packet.senderId
+                    )
                 )
-            )
 
-            com.noslop.app.util.NotificationHelper.showNotification(
-                context = repo.context,
-                title = title,
-                message = msgBody,
-                deepLinkRoute = route
-            )
-            
+                com.noslop.app.util.NotificationHelper.showNotification(
+                    context = repo.context,
+                    title = title,
+                    message = msgBody,
+                    deepLinkRoute = route
+                )
+            }
+
             if (mediaMetadata != null) {
-                // R3b: prefer the authenticated sender's current onion. The attachment's originNode is only a
+                // Prefer the authenticated sender's current onion. The attachment's originNode is only a
                 // hint written at send time (group attachments were stamped with the burnable onion even
                 // when the message came from the main identity), and both of a node's onions reach the
                 // same app, so the sender's known address is the reliable one.
@@ -415,14 +373,11 @@ class DmPacketHandler(
         val deletePay = packet.getDeleteMessagePayload() ?: return false
         val signature = packet.signature ?: return false
 
-        // NOSLOP_DM_DELETE_SIGNATURE_V1 (§16.65): every sender signs encodeForSigning(id, author, ts), which
-        // MeshPacketVerifier checks; this used to re-check the older "id|author|ts" text only, so no DM delete
-        // was ever applied here. Both forms are accepted.
+        // NOSLOP_DM_DELETE_SIGNATURE_V1 (§16.65) / NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: every sender signs
+        // encodeForSigning(id, author, ts), which MeshPacketVerifier checks; the older "id|author|ts" text is
+        // no longer accepted.
         val signedNow = CryptoService.encodeForSigning(deletePay.messageId, deletePay.authorId, deletePay.timestamp.toString())
-        val signedLegacy = "${deletePay.messageId}|${deletePay.authorId}|${deletePay.timestamp}"
-        if (!CryptoService.verify(signedNow, signature, deletePay.authorId) &&
-            !CryptoService.verify(signedLegacy, signature, deletePay.authorId)
-        ) {
+        if (!CryptoService.verify(signedNow, signature, deletePay.authorId)) {
             Logger.warn(TAG, "Rejected DELETE_MESSAGE ${deletePay.messageId}: signature does not verify")
             return false
         }
@@ -468,17 +423,6 @@ class DmPacketHandler(
         return true
     }
 
-    suspend fun handleReadReceipt(packet: NetworkPacket): Boolean {
-        val receipt = packet.getReadReceiptPayload() ?: return false
-        Logger.debug(TAG, "Received READ_RECEIPT for message ${receipt.messageId} from ${packet.senderId}")
-        // Was markAsRead(packet.senderId), which marked the entire conversation
-        // read and ignored the messageId the packet actually carries.
-        if (receipt.messageId.isBlank()) return false
-        messageDao.markAsReadById(receipt.messageId)
-        repo.triggerDmSync()
-        return true
-    }
-
     suspend fun handleDmSyncRequest(packet: NetworkPacket, localKeys: CryptoService.IdentityKeys): Boolean {
         val syncReq = packet.getDmSyncRequestPayload() ?: return false
         val peerPub = packet.senderId
@@ -490,7 +434,7 @@ class DmPacketHandler(
 
         GossipService.recordSendSuccess(peer.onionAddress)
 
-        // D04: the messages we sent as the identity this contact knows, re-sent as that identity. This
+        // The messages we sent as the identity this contact knows, re-sent as that identity. This
         // used to look up (and send as) the personal identity only, so a creator contact got nothing back
         // and every resend named the personal key.
         val me = repo.identityRouter.forPeer(peerPub, peer)?.keys
@@ -544,9 +488,9 @@ class DmPacketHandler(
     }
 
     /**
-     * D05: the wire form of one of our own messages for a DM sync answer. A message is normally stored
+     * The wire form of one of our own messages for a DM sync answer. A message is normally stored
      * as the v2 ciphertext it was sent as, and goes out unchanged. A message stored as v1 (one written
-     * via the Hub web UI before this round) is re-sealed as v2 under the same id and timestamp, since a
+     * via the Hub web UI by older builds) is re-sealed as v2 under the same id and timestamp, since a
      * v2 peer refuses v1. (It used to go out as v1 labelled v2.) If it can't be read, it goes out as stored.
      */
     private fun resendableCiphertext(msg: ChatMessage, me: CryptoService.IdentityKeys, peer: Peer): Pair<String, String> {
@@ -588,7 +532,7 @@ class DmPacketHandler(
         val onion = peer.onionAddress.takeIf { it.isNotBlank() } ?: return
         val now = System.currentTimeMillis()
 
-        // D05: the acknowledgement proper, under its own AAD label.
+        // The acknowledgement proper, under its own AAD label.
         val (ackCiphertext, ackNonce) = CryptoService.encryptDMV2(
             plaintext = ACK_PLAINTEXT,
             theirEncPubB64 = recipientEncPub,
@@ -694,7 +638,7 @@ class DmPacketHandler(
             return null
         }
 
-        // D05: the domain-separated form first. The legacy form (sealed exactly like a MESSAGE) is
+        // The domain-separated form first. The legacy form (sealed exactly like a MESSAGE) is
         // accepted only from a peer that has never sent the new one, and only if it says "ACK".
         val viaAckDomain = openAck(ackPay.ackCiphertext, ackPay.ackNonce, CryptoService.DM_AAD_ACK)
         val authenticated = if (viaAckDomain != null) {
@@ -711,10 +655,8 @@ class DmPacketHandler(
             return false
         }
         if (viaAckDomain != null) markAckV3Peer(db, packet.senderId)
-        // Only builds that speak DM v2 send DM_ACKs at all.
-        markDmV2Seen(db, packet.senderId)
 
-        // D05: an ACK settles only a message in this sender's own chat, never one in another chat.
+        // An ACK settles only a message in this sender's own chat, never one in another chat.
         val acked = messageDao.getMessageById(ackPay.msgId)
         if (acked != null && (acked.chatWithPeerPub != packet.senderId || acked.senderPub == packet.senderId)) {
             Logger.warn(TAG, "Rejected DM_ACK for ${ackPay.msgId}: not a message sent to ${packet.senderId.take(12)}")

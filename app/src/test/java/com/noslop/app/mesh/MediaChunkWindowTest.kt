@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/MediaChunkWindowTest.kt
 package com.noslop.app.mesh
 
 import org.junit.Assert.*
@@ -11,7 +10,7 @@ import org.robolectric.annotation.Config
  * Regression test for "recorded video stuck at 9%".
  *
  * The downloader grows its chunk window by 32 KB after every chunk; senders reject any request
- * above MAX_CHUNK_BYTES (C03). The window used to be allowed to reach 1 MB, so the third request
+ * above MAX_CHUNK_BYTES. The window used to be allowed to reach 1 MB, so the third request
  * (288 KB) and every one after it was rejected and re-queued at the same size forever: a 5.3 MB
  * video stopped at 2 of 21 chunks. These tests tie the downloader's sizes to the sender's check.
  */

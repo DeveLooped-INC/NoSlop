@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/OnionDescriptorRefreshTest.kt
 package com.noslop.app.mesh
 
 import org.junit.After
@@ -10,7 +9,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * R5: after a peer's Tor restarts (e.g. a restore), its .onion has new introduction points while our
+ * After a peer's Tor restarts (e.g. a restore), its .onion has new introduction points while our
  * Tor still holds the old descriptor, and sends time out for minutes. GossipService asks for a fresh
  * descriptor on the second failure in a row, and when the peer reaches us while our sends were failing,
  * at most once a minute per onion.

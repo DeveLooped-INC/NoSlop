@@ -10,7 +10,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * P0-2: App-scoped AES-256-GCM encryption for group chat message bodies stored in Room.
+ * App-scoped AES-256-GCM encryption for group chat message bodies stored in Room.
  * Uses Android Keystore so the decryption key is inaccessible to external processes.
  */
 object GroupMessageCrypto {
@@ -37,7 +37,7 @@ object GroupMessageCrypto {
      */
     @androidx.annotation.VisibleForTesting
     @Volatile
-    var testKeyProviderOverride: (() -> SecretKey)? = null
+    internal var testKeyProviderOverride: (() -> SecretKey)? = null
 
     @Synchronized
     private fun getOrCreateKey(): SecretKey {

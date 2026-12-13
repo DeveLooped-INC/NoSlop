@@ -6,7 +6,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** D11 / C19 (round E1): search terms and video ids are redacted in release logs. */
+/** Search terms and video ids are redacted in release logs. */
 class LoggerRedactTest {
 
     @Test

@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/data/OnionAddressUpdateTest.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -42,15 +41,15 @@ class OnionAddressUpdateTest {
         db = Room.inMemoryDatabaseBuilder(context, NoSlopDatabase::class.java).allowMainThreadQueries().build()
         repo = NoSlopRepository(context, db)
         repo.saveLocalIdentity("alice", alice, "mnemonic test word cloud phrase")
-        // This test drives the Hub push path, which only a build with the HUB has (NOSLOP_HUB_BUILD_SWITCH_V1).
-        com.noslop.app.HubFeature.enabled = true
+        // The Hub push path exists only in a build with the HUB (NOSLOP_HUB_BUILD_SWITCH_V1), which is how
+        // release.sh runs the tests. Without it nothing is pushed and the "no handshake" checks hold trivially
+        // (HubFeature.enabled is a compile-time constant now, NOSLOP_HUB_COMPILE_TIME_V1).
         repo.putAppSetting("hub_deployment_status", "deployed")
         GossipService.pushPacketToHub = { _, packet -> pushed.add(packet); true }
     }
 
     @After
     fun tearDown() {
-        com.noslop.app.HubFeature.enabled = com.noslop.app.BuildConfig.ENABLE_HUB
         repo.stopPresenceHeartbeat()
         GossipService.resetForTesting()
         db.close()

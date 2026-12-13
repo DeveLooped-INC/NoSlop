@@ -821,7 +821,7 @@ fun GroupChatThreadScreen(
                     isProcessingMedia = true
                     compressionProgress = null
                     coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        // R3b: stamp the attachment with the identity the message is actually sent as
+                        // Stamp the attachment with the identity the message is actually sent as
                         // (its member key). Using the burnable key whenever one existed pointed every
                         // download at an onion that is not the sender's member identity.
                         val activeSender = viewModel.groupSenderIdentity(group.groupId, privacy) ?: localKeys

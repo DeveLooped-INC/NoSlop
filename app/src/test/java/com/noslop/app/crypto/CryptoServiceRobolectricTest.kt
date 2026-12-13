@@ -33,7 +33,7 @@ class CryptoServiceRobolectricTest {
         val id = CryptoService.generateIdentity("alice")
 
         assertEquals("display name is handle.tripcode", "alice.${id.tripcode}", id.displayName)
-        assertEquals("tripcode is 8 chars (D10b)", 8, id.tripcode.length)
+        assertEquals("tripcode is 8 chars", 8, id.tripcode.length)
         assertEquals("onion is a v3 address", 62, id.onionAddress.length)
         assertTrue(id.onionAddress.endsWith(".onion"))
         assertTrue("public keys are present", id.publicKeyB64.isNotBlank() && id.encPublicKeyB64.isNotBlank())
@@ -167,7 +167,7 @@ class CryptoServiceRobolectricTest {
             timestamp = timestamp
         )
 
-        assertNull("Reflected DM ciphertext must fail directional decryption (C08)", reflectedDecrypted)
+        assertNull("Reflected DM ciphertext must fail directional decryption", reflectedDecrypted)
     }
 
     @Test
@@ -201,7 +201,7 @@ class CryptoServiceRobolectricTest {
             groupId = null,
             timestamp = timestamp
         )
-        assertNull("Tampered msgId must fail AAD verification (C08)", badMsgId)
+        assertNull("Tampered msgId must fail AAD verification", badMsgId)
 
         // Re-labeling 1:1 message as group message must fail
         val badGroupId = CryptoService.decryptDMV2(
@@ -215,7 +215,7 @@ class CryptoServiceRobolectricTest {
             groupId = "forged-group-id",
             timestamp = timestamp
         )
-        assertNull("Forged groupId must fail AAD verification (C08)", badGroupId)
+        assertNull("Forged groupId must fail AAD verification", badGroupId)
 
         // Altering timestamp must fail
         val badTs = CryptoService.decryptDMV2(
@@ -229,7 +229,7 @@ class CryptoServiceRobolectricTest {
             groupId = null,
             timestamp = 999999L
         )
-        assertNull("Altered timestamp must fail AAD verification (C08)", badTs)
+        assertNull("Altered timestamp must fail AAD verification", badTs)
     }
 
     @Test

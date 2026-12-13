@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/theme/Color.kt
 package com.noslop.app.ui.theme
 
 import androidx.compose.ui.graphics.Color

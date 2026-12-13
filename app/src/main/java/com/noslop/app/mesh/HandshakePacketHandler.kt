@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/HandshakePacketHandler.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.data.*
@@ -8,7 +7,7 @@ import com.noslop.app.debug.Logger
 import java.util.UUID
 
 /**
- * R3 (register R7b): the timestamp a GROUP_SYNC answer is signed with. The admin uses its signing
+ * The timestamp a GROUP_SYNC answer is signed with. The admin uses its signing
  * time, so members already at the same state revision still apply it (member-initiated changes
  * never advance the revision); a member answer keeps the state revision, so a stale member copy
  * never passes the receiver's freshness gate.
@@ -28,7 +27,7 @@ class HandshakePacketHandler(
     private val autoAcceptRateLimits = java.util.concurrent.ConcurrentHashMap<String, MutableList<Long>>()
 
     /**
-     * Round A2: newest request timestamp per sender that was answered on its own connection.
+     * Newest request timestamp per sender that was answered on its own connection.
      * The requester re-signs every probe with a fresh timestamp, so a replayed copy of an earlier
      * request (e.g. one that travelled through gossip) never collects a reply.
      */
@@ -50,7 +49,7 @@ class HandshakePacketHandler(
     }
 
     /**
-     * D07: legacy (pre-v0.7.0) handshakes are signed without the encryption key, target or nonce.
+     * Legacy (pre-v0.7.0) handshakes are signed without the encryption key, target or nonce.
      * They are never accepted — this only recognises them so the user can be told the other side
      * runs an older NoSlop version instead of the request vanishing silently.
      */
@@ -66,7 +65,7 @@ class HandshakePacketHandler(
             CryptoService.verify(pipePayload, signature, pay.fromUserId)
     }
 
-    /** D07: v2 is the only accepted handshake encoding; it binds enc key, recipient and nonce. */
+    /** v2 is the only accepted handshake encoding; it binds enc key, recipient and nonce. */
     private fun isV2HandshakeSignature(pay: PeerHandshakePayload, signature: String, target: String, nonce: String): Boolean {
         val v2Payload = CryptoService.canonicalHandshakePayloadV2(
             fromUserId = pay.fromUserId,
@@ -84,7 +83,7 @@ class HandshakePacketHandler(
     }
 
     /**
-     * D07: remember that this key spoke the legacy protocol, and tell the user (at most once a day).
+     * Remember that this key spoke the legacy protocol, and tell the user (at most once a day).
      * Read back by the "Sent requests" list in the DMs tab.
      */
     private suspend fun recordLegacyProtocolPeer(pay: PeerHandshakePayload) {
@@ -110,7 +109,7 @@ class HandshakePacketHandler(
     }
 
     /**
-     * [reply] is present only when the request arrived on a direct inbound connection (Round A2).
+     * [reply] is present only when the request arrived on a direct inbound connection (the handshake reply path).
      * It is used solely after the request passed the signature, target and freshness checks below,
      * and only once per request timestamp ([claimReplySlot]), so a forged or replayed request can
      * never collect our handshake.
@@ -123,7 +122,7 @@ class HandshakePacketHandler(
             return false
         }
 
-        // C02/D07: the request must name one of our identities, and the envelope may not disagree.
+        // The request must name one of our identities, and the envelope may not disagree.
         val targetUser = connPay.targetUserId ?: packet.targetUserId
         if (targetUser.isNullOrBlank() || !repo.isLocalUser(targetUser)) {
             Logger.warn(TAG, "Rejected CONNECTION_REQUEST: targetUserId ${targetUser?.take(12)} is not a local identity")
@@ -137,7 +136,7 @@ class HandshakePacketHandler(
         val signature = packet.signature ?: connPay.signature ?: return false
         val nonce = connPay.requestNonce ?: ""
 
-        // D07: hard protocol break — only v2 signatures (binding enc key, target and nonce) are accepted.
+        // Hard protocol break — only v2 signatures (binding enc key, target and nonce) are accepted.
         if (nonce.isBlank() || !isV2HandshakeSignature(connPay, signature, targetUser, nonce)) {
             if (isLegacyHandshakeSignature(connPay, signature)) {
                 Logger.warn(TAG, "Rejected CONNECTION_REQUEST from ${connPay.fromUserId.take(12)}: legacy (pre-v2) handshake — peer must update NoSlop")
@@ -147,24 +146,21 @@ class HandshakePacketHandler(
             }
             return false
         }
-        // D05: a key that signs v2 handshakes runs a client that speaks DM v2; its v1 DMs are refused.
-        DmPacketHandler.markDmV2Seen(db, connPay.fromUserId)
-
         val existingPeer = peerDao.getPeerByPublicKey(connPay.fromUserId)
         val isOldPacket = (System.currentTimeMillis() - connPay.timestamp) > 5 * 60 * 1000L
         val isVeryOldPacket = (System.currentTimeMillis() - connPay.timestamp) > 60 * 60 * 1000L // 1 hour
         val isFromFuture = (connPay.timestamp - System.currentTimeMillis()) > 5 * 60 * 1000L
-        // Round A2: the reply channel is usable only for a fresh request, once per timestamp.
+        // The reply channel is usable only for a fresh request, once per timestamp.
         fun replyChannelIfFresh(): ReplyChannel? =
             if (reply != null && !isOldPacket && !isFromFuture && claimReplySlot(connPay.fromUserId, connPay.timestamp)) reply else null
 
-        // D06: BLOCKED is only ever left by explicit user action.
+        // BLOCKED is only ever left by explicit user action.
         if (existingPeer?.relationship == PeerRelationship.BLOCKED) {
             Logger.info(TAG, "Ignored CONNECTION_REQUEST from blocked peer ${connPay.fromUserId.take(12)}")
             return true
         }
 
-        // Round A2: the requester keeps re-sending its pending request (same nonce) until it hears
+        // The requester keeps re-sending its pending request (same nonce) until it hears
         // back. Once the user declined that request, answer with the rejection instead of asking the
         // user again; a new request (new nonce, i.e. the requester tapped Re-send) is asked normally.
         val declinedNonce = db.appSettingDao().getSetting("declined_request_${connPay.fromUserId}")
@@ -203,7 +199,7 @@ class HandshakePacketHandler(
 
         if (existingPeer != null && existingPeer.relationship == PeerRelationship.ACCEPTED) {
             // A friend re-requesting (reinstall, lost our row). Re-send our handshake echoing THEIR
-            // nonce. D10b: a new encryption key signed by their identity key (C02) is applied, the
+            // nonce. A new encryption key signed by their identity key is applied, the
             // in-person verification (for the old key) is cleared and the chat shows a notice.
             if (isOldPacket) {
                 Logger.debug(TAG, "Ignored old CONNECTION_REQUEST from accepted peer ${existingPeer.handle}.")
@@ -232,7 +228,7 @@ class HandshakePacketHandler(
         }
 
         if (existingPeer != null && existingPeer.relationship == PeerRelationship.OUTGOING_PENDING) {
-            // D06: crossing requests. We asked them (user action — OUTGOING_PENDING is only ever
+            // Crossing requests. We asked them (user action — OUTGOING_PENDING is only ever
             // created by sendConnectionRequest from the UI) and they asked us with a valid v2 request
             // addressed to us: mutual consent. Stage the row as INCOMING_PENDING carrying THEIR nonce
             // and let acceptConnectionRequest promote it and answer with a USER_HANDSHAKE. Their
@@ -255,12 +251,12 @@ class HandshakePacketHandler(
 
         val isNewRequest = existingPeer?.relationship != PeerRelationship.INCOMING_PENDING
 
-        // D01: record which of our identities was asked — but do NOT bind the contact identity
+        // Record which of our identities was asked — but do NOT bind the contact identity
         // (contact_identity_*) until the user (or the creator auto-accept below) consents.
         db.appSettingDao().insertSetting(
             AppSetting("requested_identity_${connPay.fromUserId}", if (requestedBurnable) "burnable" else "main")
         )
-        // D10b: the requester says (signed, see isV2HandshakeSignature) that they scanned our QR code
+        // The requester says (signed, see isV2HandshakeSignature) that they scanned our QR code
         // with their camera. If the user accepts after comparing name and check code, the contact is
         // marked verified in person (NoSlopRepository.acceptConnectionRequest).
         if (connPay.intro == ContactIntro.QR_CAMERA) {
@@ -269,7 +265,7 @@ class HandshakePacketHandler(
             db.appSettingDao().removeSetting("request_intro_${connPay.fromUserId}")
         }
 
-        // C01/D06: INCOMING_PENDING, merged onto any existing row (group stub, discoverable node).
+        // INCOMING_PENDING, merged onto any existing row (group stub, discoverable node).
         val base = existingPeer ?: Peer(
             publicKeyB64 = connPay.fromUserId,
             handle = handleToUse,
@@ -290,9 +286,8 @@ class HandshakePacketHandler(
         )
         peerDao.insertPeer(peer)
 
-        val isLocalCreator = db.appSettingDao().getSetting("is_creator_enabled") == "true" ||
-                             db.appSettingDao().getSetting("is_creator") == "true"
-        // D01: creator auto-accept applies only to followers who addressed the burnable (creator) identity.
+        val isLocalCreator = db.appSettingDao().getSetting(com.noslop.app.data.CREATOR_MODE_KEY) == "true"
+        // Creator auto-accept applies only to followers who addressed the burnable (creator) identity.
         if (isLocalCreator && requestedBurnable) {
             val now = System.currentTimeMillis()
             val senderLimits = autoAcceptRateLimits.getOrPut(connPay.fromUserId) { mutableListOf() }
@@ -357,7 +352,7 @@ class HandshakePacketHandler(
         val myBurnablePubKey = repo.getBurnableIdentity()?.publicKeyB64
         if (myPubKey == handPay.fromUserId || myBurnablePubKey == handPay.fromUserId) return false
 
-        // C02/D07: the handshake must name one of our identities, and the envelope may not disagree.
+        // The handshake must name one of our identities, and the envelope may not disagree.
         val targetUser = handPay.targetUserId ?: packet.targetUserId
         if (targetUser.isNullOrBlank() || !repo.isLocalUser(targetUser)) {
             Logger.warn(TAG, "Rejected USER_HANDSHAKE: targetUserId ${targetUser?.take(12)} is not a local identity")
@@ -371,7 +366,7 @@ class HandshakePacketHandler(
         val nonce = handPay.inReplyToNonce ?: ""
         val encPub = handPay.fromEncryptionPublicKey ?: ""
 
-        // D07: hard protocol break — the nonce echo only proves consent when the signature covers it,
+        // Hard protocol break — the nonce echo only proves consent when the signature covers it,
         // so legacy encodings are never accepted for promotion or key updates (or at all).
         if (!isV2HandshakeSignature(handPay, signature, targetUser, nonce)) {
             if (isLegacyHandshakeSignature(handPay, signature)) {
@@ -382,9 +377,6 @@ class HandshakePacketHandler(
             }
             return false
         }
-        // D05: a key that signs v2 handshakes runs a client that speaks DM v2; its v1 DMs are refused.
-        DmPacketHandler.markDmV2Seen(db, handPay.fromUserId)
-
         var peer = peerDao.getPeerByPublicKey(handPay.fromUserId)
         if (peer == null) {
             peer = peerDao.getAllPeersList().find {
@@ -392,7 +384,7 @@ class HandshakePacketHandler(
             }
         }
 
-        // C01: Reject unsolicited handshakes if we don't have a record
+        // Reject unsolicited handshakes if we don't have a record
         if (peer == null) {
             // NOSLOP_HUB_CONTACT_REMOVE_V1: the in-memory record is lost on restart; the stored one is not.
             val isRecentlyDeleted = GossipService.isPeerRecentlyDeleted(handPay.fromUserId, handPay.timestamp) ||
@@ -443,7 +435,7 @@ class HandshakePacketHandler(
         var handleToUse = if (handPay.fromUsername.isNotBlank()) handPay.fromUsername else peer.handle
         handleToUse = CryptoService.stripIdentityTag(handleToUse, pubBytes)
 
-        // C01: Relationship state transition enforcement
+        // Relationship state transition enforcement
         val isOutgoingPending = peer.relationship == PeerRelationship.OUTGOING_PENDING
         val isAlreadyAccepted = peer.relationship == PeerRelationship.ACCEPTED
 
@@ -470,7 +462,7 @@ class HandshakePacketHandler(
                 bio = handPay.bio ?: peer.bio
             )
             peerDao.insertPeer(updated)
-            // E4: the answer to a "Share Permanent Identity" request moves the contact to that identity.
+            // The answer to a "Share Permanent Identity" request moves the contact to that identity.
             repo.meshSocialRepository.completeMainIdentityShare(handPay.fromUserId, handPay.inReplyToNonce)
 
             GossipService.recordSendSuccess(handPay.fromHomeNode)
@@ -505,12 +497,11 @@ class HandshakePacketHandler(
                     notificationId = handPay.fromUserId.hashCode()
                 )
             }
-            repo.setHandshakeAccepted(updated)
             Logger.info(TAG, "Promoted peer ${updated.handle} (${updated.publicKeyB64.take(8)}) to ACCEPTED / trusted")
             return true
 
         } else if (isAlreadyAccepted) {
-            // C02/D10b: a changed encryption key, signed by the contact's identity key, is applied.
+            // A changed encryption key, signed by the contact's identity key, is applied.
             // The in-person verification (for the old key) is cleared and the chat shows a notice.
             val keyChanged = encPub.isNotBlank() && peer.encPublicKeyB64.isNotBlank() &&
                 !CryptoService.sameX25519PublicKey(encPub, peer.encPublicKeyB64)
@@ -530,7 +521,7 @@ class HandshakePacketHandler(
                 pendingNonce = if (!peer.pendingNonce.isNullOrBlank() && handPay.inReplyToNonce == peer.pendingNonce) null else peer.pendingNonce
             ))
             if (keyChanged) repo.recordKeyChange(peer.publicKeyB64)
-            // E4: a temporary chat's contact accepting our personal identity ("Share Permanent Identity").
+            // A temporary chat's contact accepting our personal identity ("Share Permanent Identity").
             repo.meshSocialRepository.completeMainIdentityShare(handPay.fromUserId, handPay.inReplyToNonce)
             Logger.info(TAG, "Refreshed profile details for already ACCEPTED peer ${peer.handle}")
             return true
@@ -548,14 +539,13 @@ class HandshakePacketHandler(
         val isOldPacket = (System.currentTimeMillis() - rejectPay.timestamp) > 5 * 60 * 1000L
         if (isOldPacket) return true
 
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the canonical form only.
         val encPayload = CryptoService.encodeForSigning(rejectPay.fromUserId, rejectPay.timestamp.toString())
-        val pipePayload = "${rejectPay.fromUserId}|${rejectPay.timestamp}"
-        val isValid = CryptoService.verify(encPayload, signature, rejectPay.fromUserId) ||
-            CryptoService.verify(pipePayload, signature, rejectPay.fromUserId)
+        val isValid = CryptoService.verify(encPayload, signature, rejectPay.fromUserId)
         if (!isValid) return false
 
         val peer = peerDao.getPeerByPublicKey(rejectPay.fromUserId)
-        // D06: a rejection only cancels OUR pending request; it can never delete a group stub,
+        // A rejection only cancels OUR pending request; it can never delete a group stub,
         // an incoming request or a discoverable node row.
         if (peer != null && peer.relationship == PeerRelationship.OUTGOING_PENDING) {
             peerDao.deletePeer(peer)
@@ -594,7 +584,7 @@ class HandshakePacketHandler(
 
     suspend fun handleAnnouncePeer(packet: NetworkPacket): Boolean {
         val announcePay = packet.getAnnouncePeerPayload() ?: return false
-        // S2 (round E2): only the v2 signature, which covers the onion address, is accepted. v1 signed the
+        // Only the v2 signature, which covers the onion address, is accepted. v1 signed the
         // author and time only, so the onion in a relayed announce could be replaced, and it was stored.
         val v2Payload = CryptoService.canonicalAnnouncePeerV2(announcePay.authorId, announcePay.onionAddress, announcePay.timestamp)
         if (!CryptoService.verify(v2Payload, announcePay.signature, announcePay.authorId)) {
@@ -608,7 +598,7 @@ class HandshakePacketHandler(
         val peer = peerDao.getPeerByPublicKey(announcePay.authorId)
         if (peer != null) {
             val wasOffline = !peer.isOnline
-            // S2 (round E2): a NoSlop onion address is derived from the identity key, so any other address
+            // A NoSlop onion address is derived from the identity key, so any other address
             // is not stored (presence is still updated).
             val announcedOnion = announcePay.onionAddress?.takeIf { it.isNotBlank() }
             val newOnion = if (announcedOnion != null && CryptoService.isOnionOf(announcePay.authorId, announcedOnion)) {
@@ -627,7 +617,7 @@ class HandshakePacketHandler(
             ))
             if (peer.isTrusted) {
                 // Instantly flush any pending outbox DMs and request missed messages
-                // R3: the peer just announced itself — retry now, not after the backoff.
+                // The peer just announced itself — retry now, not after the backoff.
                 repo.flushOutboxForPeer(peer.publicKeyB64, newOnion, force = true)
                 // NOSLOP_DM_SYNC_THROTTLE_V1: a contact that was already online asks at most every 10 min.
                 repo.requestDmSync(
@@ -658,25 +648,23 @@ class HandshakePacketHandler(
             return false
         }
         
-        val s1 = "${announcePay.authorId}:${announcePay.handle}:${announcePay.onionAddress}:${announcePay.encPublicKey}:${announcePay.isCreator}:${announcePay.fundMeLink ?: ""}:${announcePay.authorAvatarB64 ?: ""}:${announcePay.bio ?: ""}:${announcePay.timestamp}"
-        val s2 = "${announcePay.authorId}:${announcePay.handle}:${announcePay.onionAddress}:${announcePay.encPublicKey}:${announcePay.isCreator}:${announcePay.fundMeLink ?: ""}:${announcePay.authorAvatarB64 ?: ""}:${announcePay.timestamp}"
-        val s3 = "${announcePay.authorId}:${announcePay.handle}:${announcePay.onionAddress}:${announcePay.encPublicKey}:${announcePay.isCreator}:${announcePay.timestamp}"
-        val s4 = "${announcePay.authorId}|${announcePay.handle}|${announcePay.onionAddress}|${announcePay.encPublicKey}|${announcePay.isCreator}|${announcePay.timestamp}"
-        val sig = announcePay.signature
-        val authorId = announcePay.authorId
-        val isValid = CryptoService.verify(s1, sig, authorId) ||
-            CryptoService.verify(s2, sig, authorId) ||
-            CryptoService.verify(s3, sig, authorId) ||
-            CryptoService.verify(s4, sig, authorId)
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: every field signed; the `:`/`|`-joined forms are refused.
+        val isValid = SigningPayloads.verifies(
+            SigningPayloads.announceDiscoverable(
+                announcePay.authorId, announcePay.handle, announcePay.onionAddress, announcePay.encPublicKey,
+                announcePay.isCreator, announcePay.fundMeLink, announcePay.authorAvatarB64, announcePay.bio, announcePay.timestamp
+            ),
+            announcePay.signature, announcePay.authorId
+        )
         if (!isValid) {
             Logger.warn("HANDSHAKE", "Signature mismatch for ANNOUNCE_DISCOVERABLE from ${announcePay.handle}")
             return false
         }
-        // P1-C: the announced onion is stored as the peer's address, so it must be the one derived from the
-        // announcing key (as for ANNOUNCE_PEER, S2). A key owner could otherwise point other nodes' traffic
+        // The announced onion is stored as the peer's address, so it must be the one derived from the
+        // announcing key (as for ANNOUNCE_PEER). A key owner could otherwise point other nodes' traffic
         // for its identity at someone else's hidden service. Every NoSlop sender announces its key-derived
         // (creator/burnable) onion, so no real sender is refused.
-        if (!CryptoService.isOnionOf(authorId, announcePay.onionAddress)) {
+        if (!CryptoService.isOnionOf(announcePay.authorId, announcePay.onionAddress)) {
             Logger.warn("HANDSHAKE", "Rejected ANNOUNCE_DISCOVERABLE from ${announcePay.handle}: onion address is not derived from the key")
             return false
         }
@@ -757,7 +745,7 @@ class HandshakePacketHandler(
                     val timestamp = group.createdAt
                     val sortedMembers = members.sorted().joinToString(",")
                     val allMembers = (members + group.adminPublicKeyB64).distinct()
-                    // D04: the admin key's own handle (the creator handle for an open group's creator key).
+                    // The admin key's own handle (the creator handle for an open group's creator key).
                     val adminHandle = repo.ownHandleFor(adminKeys.publicKeyB64)
                     val memberDetailsMap = allMembers.mapNotNull { pub ->
                         val p = peerDao.getPeerByPublicKey(pub)
@@ -821,22 +809,13 @@ class HandshakePacketHandler(
 
     suspend fun handleIdentityUpdate(packet: NetworkPacket): Boolean {
         val identityPay = packet.getIdentityUpdatePayload() ?: return false
-        // Senders sign with CryptoService.encodeForSigning (MeshSocialRepository.broadcastIdentityUpdate),
-        // but only the older pipe-joined form was checked here, so no IDENTITY_UPDATE was ever accepted
-        // and profile changes never reached contacts. Both forms are accepted now.
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: senders (MeshSocialRepository.broadcastIdentityUpdate) sign
+        // the encodeForSigning form, the only one accepted.
         val canonical = CryptoService.encodeForSigning(
             identityPay.userId, identityPay.handle, identityPay.timestamp.toString(),
             identityPay.authorAvatarB64, identityPay.bio
         )
-        var payloadToVerify = "${identityPay.userId}|${identityPay.handle}|${identityPay.timestamp}"
-        if (identityPay.authorAvatarB64 != null) {
-            payloadToVerify += "|${identityPay.authorAvatarB64}"
-        }
-        if (!identityPay.bio.isNullOrBlank()) {
-            payloadToVerify += "|${identityPay.bio}"
-        }
-        if (!CryptoService.verify(canonical, identityPay.signature, identityPay.userId) &&
-            !CryptoService.verify(payloadToVerify, identityPay.signature, identityPay.userId)) return false
+        if (!SigningPayloads.verifies(canonical, identityPay.signature, identityPay.userId)) return false
 
         val isOldPacket = (System.currentTimeMillis() - identityPay.timestamp) > 5 * 60 * 1000L
         if (isOldPacket) return true
@@ -866,10 +845,9 @@ class HandshakePacketHandler(
         val isOldPacket = Math.abs(System.currentTimeMillis() - exitPay.timestamp) > 30 * 60 * 1000L
         if (isOldPacket) return true
 
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the canonical form only.
         val encPayload = CryptoService.encodeForSigning(exitPay.userId, exitPay.timestamp.toString())
-        val pipePayload = "${exitPay.userId}|${exitPay.timestamp}"
-        val isValid = CryptoService.verify(encPayload, exitPay.signature, exitPay.userId) ||
-            CryptoService.verify(pipePayload, exitPay.signature, exitPay.userId)
+        val isValid = SigningPayloads.verifies(encPayload, exitPay.signature, exitPay.userId)
         if (!isValid) return false
 
         if (packet.targetUserId != null && repo.isLocalUser(packet.targetUserId)) {
@@ -894,11 +872,9 @@ class HandshakePacketHandler(
         val senderId = packet.senderId
         if (removePay.userId != senderId) return false
 
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the canonical form only.
         val encPayload = CryptoService.encodeForSigning(removePay.userId, removePay.timestamp.toString())
-        val pipePayload = "${removePay.userId}|${removePay.timestamp}"
-        val sig = removePay.signature
-        if (!CryptoService.verify(encPayload, sig, removePay.userId) &&
-            !CryptoService.verify(pipePayload, sig, removePay.userId)) {
+        if (!SigningPayloads.verifies(encPayload, removePay.signature, removePay.userId)) {
             Logger.warn(TAG, "PEER_REMOVED signature verification failed for ${removePay.userId}")
             return false
         }
@@ -908,25 +884,6 @@ class HandshakePacketHandler(
             repo.unbanNode(removePay.userId)
         }
         repo.deletePeer(removePay.userId, notifyRemote = false)
-        return true
-    }
-
-    suspend fun handleFollow(packet: NetworkPacket): Boolean {
-        val followPay = packet.getFollowPayload() ?: return false
-        val signature = followPay.signature
-        val encPayload = CryptoService.encodeForSigning(
-            followPay.followedPublicKeyB64, followPay.followerPublicKeyB64, followPay.timestamp.toString()
-        )
-        val pipePayload = "${followPay.followedPublicKeyB64}|${followPay.followerPublicKeyB64}|${followPay.timestamp}"
-        val isValid = CryptoService.verify(encPayload, signature, followPay.followerPublicKeyB64) ||
-            CryptoService.verify(pipePayload, signature, followPay.followerPublicKeyB64)
-        if (!isValid) {
-            Logger.warn(TAG, "Invalid signature on FOLLOW packet from ${followPay.followerPublicKeyB64}")
-            return false
-        }
-        val isFollow = followPay.action == "follow"
-        peerDao.updateFollowState(followPay.followerPublicKeyB64, isFollow)
-        Logger.info(TAG, "Updated follow state for ${followPay.followerPublicKeyB64} to isFollowing=$isFollow")
         return true
     }
 
@@ -943,7 +900,7 @@ class HandshakePacketHandler(
         val sortedHandles = canonicalMemberHandlesString(update.memberHandles)
         for (candidate in candidates) {
             if (candidate.isBlank()) continue
-            // W02: Strictly require canonical 13-field signature binding directory maps, permissions, and bans
+            // Strictly require canonical 13-field signature binding directory maps, permissions, and bans
             val canonicalPayload = canonicalGroupUpdatePayload(
                 update.groupId, update.title, candidate, update.timestamp,
                 sortedAdded, sortedRemoved, sortedBanned, update.description, update.avatarB64,
@@ -981,20 +938,7 @@ class HandshakePacketHandler(
                 verifiedSigner = candidate
                 break
             }
-
-            val unsignedFieldsEmpty = invite.description.isNullOrEmpty() && invite.avatarB64.isNullOrEmpty() &&
-                invite.adminOnion.isNullOrEmpty() && invite.adminEncPublicKey.isNullOrEmpty() &&
-                invite.memberDetails.isNullOrEmpty() && invite.memberHandles.isNullOrEmpty()
-            if (candidate == invite.adminPublicKeyB64 && unsignedFieldsEmpty) {
-                val enc7Field = CryptoService.encodeForSigning(
-                    invite.groupId, invite.title, candidate, invite.timestamp.toString(),
-                    sortedMembers, invite.allowMemberInvites.toString(), invite.allowMemberSelfRemove.toString()
-                )
-                if (CryptoService.verify(enc7Field, invite.signature, candidate)) {
-                    verifiedSigner = candidate
-                    break
-                }
-            }
+            // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the 7-field legacy invite is no longer accepted.
         }
         if (verifiedSigner == null) {
             Logger.warn(TAG, "Rejected GROUP_INVITE ${invite.groupId}: signature matches no admin or group member")
@@ -1187,10 +1131,9 @@ class HandshakePacketHandler(
             Logger.warn(TAG, "Rejected GROUP_DELETE ${del.groupId}: not from the stored admin")
             return false
         }
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the canonical form only.
         val encodePayload = CryptoService.encodeForSigning(del.groupId, "delete", del.adminPublicKeyB64, del.timestamp.toString())
-        val pipePayload = "${del.groupId}|delete|${del.adminPublicKeyB64}|${del.timestamp}"
-        if (!CryptoService.verify(encodePayload, del.signature, del.adminPublicKeyB64) &&
-            !CryptoService.verify(pipePayload, del.signature, del.adminPublicKeyB64)) {
+        if (!SigningPayloads.verifies(encodePayload, del.signature, del.adminPublicKeyB64)) {
             Logger.warn(TAG, "Rejected GROUP_DELETE ${del.groupId}: bad admin signature")
             return false
         }
@@ -1211,9 +1154,9 @@ class HandshakePacketHandler(
         val members = parseMembers(group.membersJson)
         val senderPeer = peerDao.getPeerByPublicKey(packet.senderId)
 
-        // G1 (round E2): the answer is the whole group record (member keys, names, onion addresses), so only
+        // The answer is the whole group record (member keys, names, onion addresses), so only
         // a member or the admin gets one, never a banned key. The sender is authenticated by the envelope
-        // signature (C09), and the requester named in the query must be that sender. Groups that allow
+        // signature, and the requester named in the query must be that sender. Groups that allow
         // member invites used to answer anyone who knew the group id (former members included), and the
         // answer to a sender with no stored address was broadcast to all our contacts.
         val refusal = groupQueryRefusal(
@@ -1233,7 +1176,7 @@ class HandshakePacketHandler(
         val signingKey = if (burnableKeys != null && (members.contains(burnableKeys.publicKeyB64) || group.adminPublicKeyB64 == burnableKeys.publicKeyB64)) burnableKeys else myKeys
 
         val groupJson = com.noslop.app.util.Json.gson.toJson(group)
-        // R3 (register R7b): the admin answers with the time it signed its current state. Stamped with
+        // The admin answers with the time it signed its current state. Stamped with
         // the state revision (as before), the answer was ignored by every member already at that
         // revision, and member-initiated changes (leaves, member invites) never advance the revision,
         // so a member that missed one could never catch up. A member's answer keeps the state
@@ -1290,9 +1233,9 @@ class HandshakePacketHandler(
         } ?: return false
 
         val sortedDetails = canonicalMemberDetailsString(sync.memberDetails)
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the canonical form only (handleGroupQuery signs it); the
+        // 3-field and `|`-joined forms that skipped the member directory are refused.
         val encCanonical = canonicalGroupSyncPayload(group.groupId, sync.groupChatJson, sync.timestamp, sortedDetails)
-        val encLegacy = CryptoService.encodeForSigning(group.groupId, sync.groupChatJson, sync.timestamp.toString())
-        val pipePayload = "${group.groupId}|${sync.groupChatJson}|${sync.timestamp}"
         val existing = db.groupChatDao().getGroupChatById(group.groupId)
 
         val allowedSigners = if (existing != null) {
@@ -1302,8 +1245,7 @@ class HandshakePacketHandler(
             listOf(group.adminPublicKeyB64)
         }
         val isValid = allowedSigners.any { cand ->
-            CryptoService.verify(encCanonical, sync.signature, cand) ||
-            (sync.memberDetails.isNullOrEmpty() && (CryptoService.verify(encLegacy, sync.signature, cand) || CryptoService.verify(pipePayload, sync.signature, cand)))
+            SigningPayloads.verifies(encCanonical, sync.signature, cand)
         }
         if (!isValid) {
             Logger.warn(TAG, "Rejected GROUP_SYNC ${group.groupId}: signature verification failed against stored authority")
@@ -1317,19 +1259,15 @@ class HandshakePacketHandler(
             it == myKeys?.publicKeyB64 || (burnable != null && it == burnable.publicKeyB64)
         } || group.adminPublicKeyB64 == myKeys?.publicKeyB64 || (burnable != null && group.adminPublicKeyB64 == burnable.publicKeyB64)
 
-        val signerIsAdmin = if (existing != null) {
-            CryptoService.verify(encCanonical, sync.signature, existing.adminPublicKeyB64) ||
-            (sync.memberDetails.isNullOrEmpty() && (CryptoService.verify(encLegacy, sync.signature, existing.adminPublicKeyB64) || CryptoService.verify(pipePayload, sync.signature, existing.adminPublicKeyB64)))
-        } else {
-            CryptoService.verify(encCanonical, sync.signature, group.adminPublicKeyB64) ||
-            (sync.memberDetails.isNullOrEmpty() && (CryptoService.verify(encLegacy, sync.signature, group.adminPublicKeyB64) || CryptoService.verify(pipePayload, sync.signature, group.adminPublicKeyB64)))
-        }
+        val signerIsAdmin = SigningPayloads.verifies(
+            encCanonical, sync.signature, existing?.adminPublicKeyB64 ?: group.adminPublicKeyB64
+        )
 
         if (existing != null && sync.timestamp <= existing.revision) {
             Logger.debug(TAG, "Ignoring stale GROUP_SYNC for ${group.groupId} (sync ts ${sync.timestamp} <= existing revision ${existing.revision})")
             return true
         }
-        // R3: an admin GROUP_SYNC is stamped with its signing time; never apply one older than (or as
+        // An admin GROUP_SYNC is stamped with its signing time; never apply one older than (or as
         // old as) the newest admin sync already applied, so a replayed snapshot cannot roll state back.
         val adminSyncKey = "group_admin_sync_ts_${group.groupId}"
         if (existing != null && signerIsAdmin) {
@@ -1356,7 +1294,7 @@ class HandshakePacketHandler(
             val hasPendingInvite = db.appSettingDao().getSetting("pending_group_invite_${group.groupId}") != null
             if (isMyGroup) {
                 syncMemberPeers(sync.memberDetails)
-                // R3: the stored revision is the state's own (signed) revision; the sync stamp is the
+                // The stored revision is the state's own (signed) revision; the sync stamp is the
                 // signing time and is remembered separately for replay protection.
                 db.groupChatDao().insertGroupChat(group.copy(revision = maxOf(group.revision, group.createdAt)))
                 if (signerIsAdmin) db.appSettingDao().insertSetting(AppSetting(adminSyncKey, sync.timestamp.toString()))
@@ -1399,7 +1337,7 @@ class HandshakePacketHandler(
                 membersJson = com.noslop.app.util.Json.gson.toJson(mergedMembers),
                 memberHandlesJson = com.noslop.app.util.Json.gson.toJson(mergedHandles),
                 bannedMembersJson = com.noslop.app.util.Json.gson.toJson(bannedSet.toList()),
-                // R3: advance to the admin's state revision, not the signing time, so member updates
+                // Advance to the admin's state revision, not the signing time, so member updates
                 // signed after that state (e.g. a leave still in flight) are still accepted afterwards.
                 revision = maxOf(existing.revision, group.revision)
             )
@@ -1419,8 +1357,8 @@ class HandshakePacketHandler(
 }
 
 /**
- * G1 (round E2): why a GROUP_QUERY must not be answered, or null when it may be. [senderId] is the
- * envelope-authenticated sender (C09); [requesterId] is the requester named in the query.
+ * Why a GROUP_QUERY must not be answered, or null when it may be. [senderId] is the
+ * envelope-authenticated sender; [requesterId] is the requester named in the query.
  */
 internal fun groupQueryRefusal(
     senderId: String,

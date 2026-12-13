@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/util/VariantPortsArchitectureTest.kt
 package com.noslop.app.util
 
 import com.noslop.app.BuildConfig

@@ -165,7 +165,7 @@ class WireProtocolTest {
         assertNull(restored.payload)
     }
 
-    /** C09 (round E2): the envelope signature fields use snake_case keys and round-trip. */
+    /** The envelope signature fields use snake_case keys and round-trip. */
     @Test
     fun envelopeFields_roundTrip_withSnakeCaseKeys() {
         val p = NetworkPacket(senderId = "s", type = "POST", envV = 1, envTs = 1_700_000_000_000L, envSig = "c2ln")
@@ -448,32 +448,6 @@ class WireProtocolTest {
         val obj = JsonParser.parseString(json).asJsonObject
         assertTrue(obj.has("group_id"))
         assertTrue(obj.has("admin_public_key"))
-    }
-
-    @Test
-    fun followPayload_roundTrips() {
-        val follow = FollowPayload(
-            followedPublicKeyB64 = "node-target",
-            followerPublicKeyB64 = "node-follower",
-            timestamp = 1700000000000L,
-            signature = "sig-follow",
-            action = "follow"
-        )
-        val packet = NetworkPacket(
-            senderId = "node-follower",
-            type = "FOLLOW",
-            payload = gson.toJsonTree(follow)
-        )
-        val extracted = NetworkPacket.fromJson(packet.toJson()).getFollowPayload()
-        assertNotNull(extracted)
-        assertEquals("node-target", extracted?.followedPublicKeyB64)
-        assertEquals("node-follower", extracted?.followerPublicKeyB64)
-        assertEquals("follow", extracted?.action)
-
-        val json = gson.toJson(follow)
-        val obj = JsonParser.parseString(json).asJsonObject
-        assertTrue(obj.has("followed_public_key"))
-        assertTrue(obj.has("follower_public_key"))
     }
 
     private fun samplePost() = PostPayload(

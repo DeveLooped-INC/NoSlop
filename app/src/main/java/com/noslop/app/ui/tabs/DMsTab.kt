@@ -278,7 +278,7 @@ fun DMsTab(viewModel: NoSlopViewModel) {
             }
             val rawContacts = peers.filter { it.isTrusted && !it.isTemporary }
             val temporaryContacts = peers.filter { it.isTrusted && it.isTemporary }
-            // D07: requests we sent that have not been answered yet (previously invisible).
+            // Requests we sent that have not been answered yet (previously invisible).
             val outgoingRequests = peers.filter {
                 it.relationship == com.noslop.app.data.PeerRelationship.OUTGOING_PENDING && it.publicKeyB64 !in bannedKeys
             }
@@ -773,7 +773,7 @@ fun DMsTab(viewModel: NoSlopViewModel) {
 
 
 /**
- * D07: one unanswered outgoing connection request. Because v0.7.0 is a hard handshake-protocol
+ * One unanswered outgoing connection request. Because v0.7.0 is a hard handshake-protocol
  * break, a request to a contact still on an older NoSlop version can never complete; when we have
  * seen that peer speak the legacy protocol we say so instead of leaving the request silently pending.
  */

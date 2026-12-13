@@ -3,7 +3,7 @@ package com.noslop.app.feeds.api
 import okhttp3.Request
 
 /**
- * P4-1: Shared proxy authentication and header signing for external API requests.
+ * Shared proxy authentication and header signing for external API requests.
  */
 object ProxyAuth {
     @Volatile
@@ -43,9 +43,6 @@ object ProxyAuth {
             ""
         }
 
-        if (com.noslop.app.BuildConfig.PROXY_SEND_LEGACY_SECRET && secret.isNotBlank()) {
-            builder.header("X-Proxy-Secret", secret)
-        }
         if (hmacSig.isNotBlank()) {
             builder.header("X-Proxy-Timestamp", timestamp)
             builder.header("X-Proxy-Signature", hmacSig)

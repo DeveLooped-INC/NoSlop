@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/net/NoSlopUserAgent.kt
 package com.noslop.app.net
 
 import com.noslop.app.BuildConfig
@@ -21,6 +20,12 @@ object NoSlopUserAgent {
 
     /** Only for sites that refuse [value], and for the clients whose source needs one (docs/SOURCES.md). */
     const val BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+    /**
+     * NOSLOP_ONE_BROWSER_UA_V1: the phone-browser form, for the embedded players and images that need one.
+     * Every browser User-Agent comes from here, so they no longer drift apart (one copy still said Chrome 116).
+     */
+    const val BROWSER_MOBILE = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
     private val RETRY_AS_BROWSER = setOf(403, 406)
     private val browserHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()

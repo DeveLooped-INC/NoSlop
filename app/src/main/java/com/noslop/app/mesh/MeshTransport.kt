@@ -38,7 +38,7 @@ class MeshTransport(
     // peer cannot buffer the heap away by never sending a newline.
     private val MAX_PACKET_CHARS = 4 * 1024 * 1024
 
-    // Round A2 — reply path for handshakes. Only the requester can reliably reach the accepter
+    // Reply path for handshakes. Only the requester can reliably reach the accepter
     // right after a (re)start, because a freshly published onion descriptor takes 1-3 minutes to
     // become reachable. So the accepter answers a CONNECTION_REQUEST on the requester's own
     // connection, and the requester keeps that connection open briefly to read the answer.
@@ -69,12 +69,15 @@ class MeshTransport(
                     s.reuseAddress = true
                     s.bind(InetSocketAddress(java.net.InetAddress.getByName("127.0.0.1"), listenPort), 50)
                     serverSocket = s
-                    listening = true
                     if (_listenerBlocked.value) {
                         Logger.info(TAG, "Mesh port $listenPort is free again after $failures attempt(s): listening")
                     }
+                    // NOSLOP_LISTENER_STATE_ORDER_V1: clear the "port held" notice before reporting that we listen,
+                    // so nobody sees "listening" while the notice is still up (MeshListenerRetryTest failed on
+                    // that gap, 2026-12-09).
                     _listenerBlocked.value = false
                     failures = 0
+                    listening = true
                     Logger.info(TAG, "TCP listener bound to 127.0.0.1:$listenPort (hidden service only)")
                     while (isActive && isRunning) {
                         val clientSocket = s.accept()
@@ -149,12 +152,12 @@ class MeshTransport(
             // on large 1MB media chunks while strictly enforcing MAX_PACKET_CHARS.
             val frames = FrameReader(socket.getInputStream(), MAX_PACKET_CHARS)
 
-            // Round A2: handlers may answer on this connection (only the CONNECTION_REQUEST
+            // Handlers may answer on this connection (only the CONNECTION_REQUEST
             // handler does, after authenticating the request). Writes are serialised.
             val out = socket.getOutputStream()
             val replyChannel: ReplyChannel = { reply ->
                 try {
-                    // C09 (E2): replies are signed like every other packet we send.
+                    // Replies are signed like every other packet we send.
                     val wire = prepareForWire(reply) ?: throw java.io.IOException("no signer for ${reply.type}")
                     val bytes = (wire.toJson() + "\n").toByteArray(Charsets.UTF_8)
                     synchronized(out) {
@@ -180,7 +183,7 @@ class MeshTransport(
                     Logger.debug(TAG, "Parsing incoming packet (length: ${packetStr.length})")
                     val packet = NetworkPacket.fromJson(packetStr)
                     Logger.info(TAG, "Received packet over TCP", "type=${packet.type}")
-                    // C09 (E2): nothing without a valid envelope signature reaches the mesh code.
+                    // Nothing without a valid envelope signature reaches the mesh code.
                     if (acceptEnvelope(packet, "inbound connection")) {
                         if (repository.handleIncomingPacket(packet, replyChannel)) EnvelopeAuth.recordProcessed(packet)
                     }
@@ -203,11 +206,11 @@ class MeshTransport(
 
     suspend fun sendPacket(onionAddress: String, port: Int = Constants.MESH_PORT, packet: NetworkPacket): Boolean = withContext(Dispatchers.IO) {
         sendInterceptorForTesting?.let { return@withContext it(onionAddress, packet) }
-        // C09 (E2): a packet that cannot be signed (see prepareForWire) is not sent at all. Each socket
+        // A packet that cannot be signed (see prepareForWire) is not sent at all. Each socket
         // attempt signs again in exchangeOverSocket, so every attempt carries a current timestamp.
         val signedForHub = prepareForWire(packet) ?: return@withContext false
         var pushedToHub = false
-        val hubStatus = repository.getAppSetting("hub_deployment_status")
+        val hubStatus = repository.getAppSetting(com.noslop.app.HubFeature.STATUS_KEY)
         if (!hubStatus.isNullOrBlank()) {
             // NOSLOP_HUB_OWNER_API_V1: the Hub delivers it to this exact onion (hub_send).
             pushedToHub = com.noslop.app.mesh.GossipService.pushPacketToHub?.invoke(onionAddress.ifBlank { null }, signedForHub) ?: false
@@ -230,7 +233,7 @@ class MeshTransport(
         val isDmHighPriority = isDmHighPriorityType(packet.type)
 
         val isMediaPacket = packet.type.startsWith("MEDIA_")
-        val isInteractive = packet.type == "TYPING" || packet.type == "READ_RECEIPT"
+        val isInteractive = packet.type == "TYPING"
         val isBackground = isBackgroundPresenceType(packet.type)
 
         // Ensure Tor circuits are established before attempting SOCKS sends to .onion addresses.
@@ -251,7 +254,7 @@ class MeshTransport(
             return@withContext pushedToHub
         }
 
-        // R1 (regression restore): only unsolicited background presence respects the failure cooldown,
+        // Only unsolicited background presence respects the failure cooldown,
         // as GossipService.broadcast intends. Since 439c83b/34770ba posts, comments, reactions and sync
         // to a peer in cooldown were dropped here with no retry. (Relay forwards are filtered in
         // GossipService.forwardPacket.)
@@ -265,12 +268,12 @@ class MeshTransport(
         var acquiredBulk = false
 
         if (usesPrioritySlot(packet.type)) {
-            // R2 (regression restore): handshakes lost their priority slot in 439c83b and fell into the
+            // Handshakes lost their priority slot in 439c83b and fell into the
             // 4-permit bulk pool, where they were dropped after 4 s or blocked posts for minutes.
             dmSemaphore.acquire()
             acquiredDm = true
         } else if (isInteractive) {
-            // Interactive signals (typing, read receipts) use bulkSemaphore only so dmSemaphore remains 100% open for real DMs
+            // Typing indicators use bulkSemaphore only, so dmSemaphore stays fully open for real DMs
             if (bulkSemaphore.tryAcquire()) {
                 acquiredBulk = true
             } else {
@@ -288,7 +291,7 @@ class MeshTransport(
             acquiredBulk = true
         } else {
             // Bulk feed/comment/post sync acquires strictly from bulkSemaphore.
-            // D10b fix 2: sync packets wait up to BULK_SYNC_WAIT_MS for a slot. They used to be dropped
+            // Sync packets wait up to BULK_SYNC_WAIT_MS for a slot. They used to be dropped
             // after 4 s like the rest, and nothing re-sends a sync reply, so a follower whose sync
             // landed while the slots were busy never got the creator's posts.
             val waitMs = if (waitsForBulkSlot(packet.type)) BULK_SYNC_WAIT_MS else BULK_WAIT_MS
@@ -332,7 +335,7 @@ class MeshTransport(
                     Logger.debug(TAG, "Socket connected to proxy, attempting to connect to target onion: $onionAddress with timeout $connectTimeout ms (attempt $attempt/$maxAttempts)")
                     socket.setSoLinger(true, 5)
                     socket.connect(InetSocketAddress.createUnresolved(onionAddress, port), connectTimeout) 
-                    // Round A2: a CONNECTION_REQUEST keeps the connection open briefly so the
+                    // A CONNECTION_REQUEST keeps the connection open briefly so the
                     // accepter can answer on it; everything else is written and closed as before.
                     val replyWindow = if (packet.type == "CONNECTION_REQUEST") HANDSHAKE_REPLY_WINDOW_MS else 0L
                     exchangeOverSocket(socket, packet, replyWindow)
@@ -366,9 +369,9 @@ class MeshTransport(
                 }
             }
             Logger.error(TAG, "All send attempts failed for $onionAddress")
-            // Record failure for all traffic except transient interactive signals (typing, read receipts)
+            // Record failure for all traffic except typing indicators
             // and DM_ACK: a receipt we can't return says nothing new about the peer, and counting it
-            // put peers that had just messaged us into cooldown (R1).
+            // put peers that had just messaged us into cooldown.
             if (countsAsPeerFailure(packet.type)) {
                 GossipService.recordSendFailure(onionAddress)
             }
@@ -381,7 +384,7 @@ class MeshTransport(
     }
 
     /**
-     * Round A2: writes [packet] on an already-connected socket. For a CONNECTION_REQUEST it then
+     * Writes [packet] on an already-connected socket. For a CONNECTION_REQUEST it then
      * reads replies for up to [replyWindowMs]: the accepter's USER_HANDSHAKE (or CONNECTION_REJECTED)
      * arrives here when its own outbound connection to us cannot be built yet. Only those two types,
      * and only when sent by the identity we addressed, are accepted; each still goes through the
@@ -391,7 +394,7 @@ class MeshTransport(
      * Returns the number of replies handed to the repository (0 or 1).
      */
     internal suspend fun exchangeOverSocket(socket: Socket, packet: NetworkPacket, replyWindowMs: Long): Int {
-        // C09 (E2): signed here, per attempt (also covers the handshake probe path).
+        // Signed here, per attempt (also covers the handshake probe path).
         val wire = prepareForWire(packet) ?: throw java.io.IOException("no signer for ${packet.type} from ${packet.senderId.take(12)}")
         val out = socket.getOutputStream()
         out.write((wire.toJson() + "\n").toByteArray(Charsets.UTF_8))
@@ -418,7 +421,7 @@ class MeshTransport(
                     Logger.warn(TAG, "Ignoring ${reply.type} reply from an identity we did not contact")
                     continue
                 }
-                // C09 (E2): the answer must carry a valid envelope signature by that identity.
+                // The answer must carry a valid envelope signature by that identity.
                 if (!acceptEnvelope(reply, "handshake reply")) continue
                 Logger.info(TAG, "Received ${reply.type} reply on our own connection")
                 try {
@@ -437,7 +440,7 @@ class MeshTransport(
     }
 
     /**
-     * Round A2: one direct delivery of a re-signed CONNECTION_REQUEST while our request is pending,
+     * One direct delivery of a re-signed CONNECTION_REQUEST while our request is pending,
      * reading the reply on the same connection. Never touches the Hub, the outbox, gossip or the
      * peer cooldown bookkeeping — it is a cheap, best-effort probe repeated by the caller.
      * Returns true when the request was written.
@@ -467,7 +470,7 @@ class MeshTransport(
     }
 
     /**
-     * C09 (round E2): the packet as it goes on the wire. Signed with whichever of our identities is the
+     * The packet as it goes on the wire. Signed with whichever of our identities is the
      * sender (so always the identity this peer knows, see IdentityRouter). A relay of someone else's
      * packet that keeps the original sender (GossipService.preservesOriginalSender) already carries that
      * sender's envelope, which stays valid because `hops` is not covered. Anything else has no signer and
@@ -486,7 +489,7 @@ class MeshTransport(
         return null
     }
 
-    /** C09 (round E2): whether an arriving packet may be handled at all (envelope valid, not a replay). */
+    /** Whether an arriving packet may be handled at all (envelope valid, not a replay). */
     private fun acceptEnvelope(packet: NetworkPacket, from: String): Boolean {
         when (val verdict = EnvelopeAuth.verify(packet)) {
             EnvelopeAuth.Verdict.VALID -> Unit
@@ -509,7 +512,7 @@ class MeshTransport(
     companion object {
         /**
          * Tests only: when set, every [sendPacket] goes here (onion, packet) instead of the Hub or Tor,
-         * and its result is returned. Used to check exactly what each peer is sent (review D04).
+         * and its result is returned. Used to check exactly what each peer is sent.
          */
         @Volatile
         internal var sendInterceptorForTesting: (suspend (String, NetworkPacket) -> Boolean)? = null
@@ -525,17 +528,17 @@ class MeshTransport(
         internal fun isBackgroundPresenceType(type: String) =
             type == "ANNOUNCE_PEER" || type == "ANNOUNCE_DISCOVERABLE" || type == "USER_EXIT"
 
-        /** R1: only unsolicited background presence is skipped for a peer in failure cooldown. */
+        /** Only unsolicited background presence is skipped for a peer in failure cooldown. */
         internal fun respectsPeerCooldown(type: String) = isBackgroundPresenceType(type)
 
-        /** R2: handshakes share the DM pool (blocking acquire) instead of the 4-permit bulk pool. */
+        /** Handshakes share the DM pool (blocking acquire) instead of the 4-permit bulk pool. */
         internal fun usesPrioritySlot(type: String) = isDmHighPriorityType(type) || isHandshakeType(type)
 
-        /** R1: typing/read receipts and DM receipts never count toward a peer's cooldown. */
+        /** Typing indicators and DM receipts never count toward a peer's cooldown. */
         internal fun countsAsPeerFailure(type: String) =
-            type != "TYPING" && type != "READ_RECEIPT" && type != "DM_ACK"
+            type != "TYPING" && type != "DM_ACK"
 
-        /** D10b fix 2: sync packets wait for a bulk slot instead of being dropped after [BULK_WAIT_MS]. */
+        /** Sync packets wait for a bulk slot instead of being dropped after [BULK_WAIT_MS]. */
         internal fun waitsForBulkSlot(type: String) =
             type == "SYNC_REQUEST" || type == "SYNC_RESPONSE" || type == "INVENTORY_SYNC_REQUEST"
 

@@ -5,7 +5,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Round E1 (review round 2, D11): source rules that keep the D11 items from coming back.
+ * Source rules that keep fixed code-hygiene problems from coming back.
  *
  * 1. Every `CoroutineScope(...)` built in app code has a SupervisorJob and a logging exception
  *    handler (Logger.kt excepted: its handler would log through itself). Fire-and-forget work goes
@@ -16,10 +16,10 @@ import java.io.File
  * 3. INFO/WARN/ERROR logs never interpolate a search term or video id directly; use
  *    `Logger.redact(...)`. (A property of a payload named `query`, e.g. `${query.groupId}`, is fine.)
  * 4. The manifest can see the Tor Browser packages (API 30+ package visibility).
- * 5. (E2b) App code does not use Gson's TypeToken: R8 strips the type argument of the anonymous
+ * 5. App code does not use Gson's TypeToken: R8 strips the type argument of the anonymous
  *    subclass in release builds, and the read then fails every time. Parse through an array class or
  *    a JsonObject instead. ProGuard keeps Gson's own TypeToken rules for library code.
- * 6. (E2b) Request labels (`label = "..."`, logged on every failure) never carry a search term or video id.
+ * 6. Request labels (`label = "..."`, logged on every failure) never carry a search term or video id.
  */
 class CodeHygieneArchitectureTest {
 

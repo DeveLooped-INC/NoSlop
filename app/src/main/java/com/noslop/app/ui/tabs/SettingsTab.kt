@@ -47,7 +47,7 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
 
     var selectedSettingsScreen by remember { mutableStateOf(0) }
     val isCreatorEnabled by viewModel.isCreatorEnabled.collectAsState()
-    // D10e: tabs are chosen by name, not position, so Studio can sit before System and a tab that
+    // Tabs are chosen by name, not position, so Studio can sit before System and a tab that
     // disappears (Studio when creator mode is turned off) falls back to General.
     var selectedTab by remember { mutableStateOf("general") }
     val tabKeys = if (isCreatorEnabled) {
@@ -85,8 +85,6 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
         MeshFiltersScreen(viewModel = viewModel, onBack = { selectedSettingsScreen = 5 })
     } else if (selectedSettingsScreen == 8) {
         ProfileScreen(viewModel = viewModel, onBack = { selectedSettingsScreen = 0 })
-    } else if (selectedSettingsScreen == 9) {
-        CreatorStudioTab(viewModel = viewModel, onBack = { selectedSettingsScreen = 0 })
     } else {
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
             Text(
@@ -648,19 +646,6 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                                     colors = SwitchDefaults.colors(checkedThumbColor = AccentGreen)
                                 )
                             }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Mentions".tr, color = TextLight, fontSize = 14.sp)
-                                Switch(
-                                    checked = notificationSettings.mentions,
-                                    onCheckedChange = { viewModel.updateNotificationSettings(notificationSettings.copy(mentions = it)) },
-                                    colors = SwitchDefaults.colors(checkedThumbColor = AccentGreen)
-                                )
-                            }
                             
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1034,7 +1019,7 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                                                 "Disabling Creator Mode will disconnect your severable Creator ID. Any peers or followers who connected to your node using your Creator ID will permanently lose connection with you. Are you sure you want to proceed?".tr,
                                                 color = TextMuted
                                             )
-                                            // D10d: point to the backup before the identity is gone for good.
+                                            // Point to the backup before the identity is gone for good.
                                             Spacer(modifier = Modifier.height(10.dp))
                                             Text(
                                                 "Back up your creator identity first (Studio, Back Up Creator Identity) if you may want it back. Without a backup it cannot be restored.".tr,
@@ -1093,7 +1078,7 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                                 )
                             }
 
-                            // D10d: restore a creator identity file (a backup, or one moved from another device).
+                            // Restore a creator identity file (a backup, or one moved from another device).
                             var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
                             var restorePassphrase by remember { mutableStateOf<String?>(null) }
                             var showRestorePassphrase by remember { mutableStateOf(false) }
@@ -1382,7 +1367,9 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
 
                 }
                 if (currentTab == "network") {
-                if (!hubDeploymentStatus.isNullOrBlank()) {
+                // NOSLOP_HUB_COMPILE_TIME_V1: the constant first, so a build without the HUB drops this section
+                // (and with it the SSH installer it reaches).
+                if (com.noslop.app.HubFeature.enabled && !hubDeploymentStatus.isNullOrBlank()) {
                     item {
                         Text(
                             text = "HAI-NET HUB".tr,
@@ -1553,7 +1540,7 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                             var showExportSuccessDialog by remember { mutableStateOf(false) }
                             var pendingLegacyImportUri by remember { mutableStateOf<android.net.Uri?>(null) }
                             var pendingLegacyMnemonic by remember { mutableStateOf("") }
-                            // R5b: the typed Word Cloud differs from the stored one; the user decides.
+                            // The typed Word Cloud differs from the stored one; the user decides.
                             var wordCloudMismatch by remember { mutableStateOf<com.noslop.app.data.WordCloudCheck.Differs?>(null) }
                             var mismatchMediaOption by remember { mutableStateOf(com.noslop.app.data.BackupMediaOption.OWNED_ONLY) }
 
@@ -1727,7 +1714,7 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                                                 val mnemonicToVerify = mnemonicInput.trim()
                                                 val mediaOpt = selectedMediaOption
                                                 scope.launch {
-                                                    // R5b: compared in canonical form (case and spacing ignored); a real
+                                                    // Compared in canonical form (case and spacing ignored); a real
                                                     // difference is shown with its size and left to the user, instead of a
                                                     // dead end that made backing up impossible.
                                                     val check = if (isExporting) viewModel.checkWordCloud(mnemonicToVerify) else com.noslop.app.data.WordCloudCheck.NothingStored
@@ -1763,7 +1750,7 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                                 )
                             }
 
-                            // ─── R5b: typed Word Cloud differs from the stored one ───
+                            // ─── Typed Word Cloud differs from the stored one ───
                             wordCloudMismatch?.let { mismatch ->
                                 AlertDialog(
                                     onDismissRequest = { wordCloudMismatch = null },

@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * Search round (E5s): user searches page through the same terms, newest first with no date limit,
+ * User searches page through the same terms, newest first with no date limit,
  * as the user swipes, instead of searching again with a random extra word.
  *
  *  - YouTube: continuation tokens (first page and continuation responses).

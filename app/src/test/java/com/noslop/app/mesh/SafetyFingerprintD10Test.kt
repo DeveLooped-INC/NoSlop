@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/SafetyFingerprintD10Test.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -19,8 +18,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * Round D10: safety fingerprints (C11) and the "Unverified media" check (D08). Real repository against
- * an in-memory Room database; nothing under test is mocked. D10b replaced "Mark verified" and the
+ * Safety fingerprints and the "Unverified media" check. Real repository against
+ * an in-memory Room database; nothing under test is mocked. Automatic contact verification replaced "Mark verified" and the
  * key-change accept/reject flow; those are covered by ContactVerificationD10bTest.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -108,7 +107,7 @@ class SafetyFingerprintD10Test {
         assertNull(CryptoService.deriveSafetyFingerprint("AAAA", "AAAA"))
     }
 
-    // ---------------------------------------------------------------- unverified media (D08)
+    // ---------------------------------------------------------------- unverified media
 
     @Test
     fun media_coveredByTheAuthorsV2Signature_isVerified() = runBlocking {

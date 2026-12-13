@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/MediaManagerSecurityTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -183,7 +182,7 @@ class MediaManagerSecurityTest {
 
         // The assembled file must be DELETED on hash mismatch!
         val finalFile = MediaManager.getLocalFile(mediaId, "file")
-        assertNull("Corrupt file with mismatched hash must be deleted (C17)", finalFile)
+        assertNull("Corrupt file with mismatched hash must be deleted", finalFile)
     }
 
     @Test

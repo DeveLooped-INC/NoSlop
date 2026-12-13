@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/MediaProxyService.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.debug.Logger
@@ -97,7 +96,7 @@ object MediaProxyService {
             return@withContext
         }
         try {
-            clientSocket.soTimeout = 5000 // 5-second deadline for headers (F16)
+            clientSocket.soTimeout = 5000 // 5-second deadline for headers
             val input = clientSocket.getInputStream()
             val output = clientSocket.getOutputStream()
             
@@ -309,7 +308,7 @@ object MediaProxyService {
         if (totalLength <= 0L) return RangeResult.Unsatisfiable
 
         val spec = headerVal.substringAfter("=").trim()
-        // U11: Strict range syntax check — require hyphen and at most 2 parts
+        // Strict range syntax check — require hyphen and at most 2 parts
         if (!spec.contains("-")) return RangeResult.Unsatisfiable
         val parts = spec.split("-")
         if (parts.size != 2) return RangeResult.Unsatisfiable
@@ -409,7 +408,7 @@ object MediaProxyService {
         val builder = java.lang.StringBuilder()
         var c: Int
         var totalBytes = 0
-        val maxHeaderBytes = 16 * 1024 // 16 KB header limit (F16)
+        val maxHeaderBytes = 16 * 1024 // 16 KB header limit
         val deadline = System.currentTimeMillis() + 5000L
         try {
             while (true) {

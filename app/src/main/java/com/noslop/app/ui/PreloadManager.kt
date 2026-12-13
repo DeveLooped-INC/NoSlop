@@ -379,7 +379,7 @@ object PreloadManager {
         val existing = pendingTasks.putIfAbsent(rawUrl, deferred)
         if (existing != null) return // Already being pre-warmed
 
-        Logger.info("PRELOAD", "preWarm called for: $rawUrl ${Logger.redact(rawUrl)}")
+        Logger.info("PRELOAD", "preWarm called for: ${Logger.redact(rawUrl)}")
 
         val resolved = try {
             if (forcedResolvedUrl != null && forcedResolvedUrl != rawUrl) {
@@ -437,7 +437,7 @@ object PreloadManager {
                 finish(rawUrl, deferred)
             }
             is VideoSource.Unavailable -> {
-                Logger.warn("PRELOAD", "VideoSource is Unavailable, skipping warmUp for $rawUrl ${Logger.redact(rawUrl)}")
+                Logger.warn("PRELOAD", "VideoSource is Unavailable, skipping warmUp for ${Logger.redact(rawUrl)}")
                 // --- NOSLOP_DEAD_SLIDES_V1 ---
                 // YouTube said this cannot play over Tor, so the feed drops the slide before the user
                 // reaches it. A resolve that merely failed is not reported: it may work next time.
@@ -581,17 +581,7 @@ object PreloadManager {
                 }.build()
             }
 
-        val mimeType = when {
-            resolvedUrl.contains(".m3u8", ignoreCase = true) || resolvedUrl.contains("hls", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
-            resolvedUrl.contains(".mpd", ignoreCase = true) -> MimeTypes.APPLICATION_MPD
-            resolvedUrl.endsWith(".mp3", ignoreCase = true) -> MimeTypes.AUDIO_MPEG
-            resolvedUrl.endsWith(".wav", ignoreCase = true) -> MimeTypes.AUDIO_WAV
-            resolvedUrl.endsWith(".m4a", ignoreCase = true) -> MimeTypes.AUDIO_MP4
-            resolvedUrl.endsWith(".aac", ignoreCase = true) -> MimeTypes.AUDIO_AAC
-            resolvedUrl.endsWith(".ogg", ignoreCase = true) -> MimeTypes.AUDIO_OGG
-            resolvedUrl.endsWith(".flac", ignoreCase = true) -> MimeTypes.AUDIO_FLAC
-            else -> MimeTypes.VIDEO_MP4
-        }
+        val mimeType = com.noslop.app.feeds.MediaKind.streamMimeType(resolvedUrl)
         val mediaItem = MediaItem.Builder().setUri(resolvedUrl).setMimeType(mimeType).build()
 
         com.noslop.app.ui.components.AvSyncDiagnostics.attach(player, "warm", rawUrl)
@@ -865,7 +855,7 @@ object PreloadManager {
  * active foreground playback buffers (50s-75s with 60s backbuffer) so Tor bandwidth
  * is conserved during preloading while active playback never starves or stalls mid-stream.
  *
- * E5 (Media3 1.3.1 -> 1.11.1): Media3 1.4 moved LoadControl to methods that take the player's
+ * Media3 1.4 moved LoadControl to methods that take the player's
  * [PlayerId] (or [LoadControl.Parameters]), and DefaultLoadControl keeps its state per player. The
  * pre-1.4 methods this class used to implement are still declared, but their default bodies throw, so
  * this implements exactly the methods DefaultLoadControl implements. Every lifecycle call goes to both

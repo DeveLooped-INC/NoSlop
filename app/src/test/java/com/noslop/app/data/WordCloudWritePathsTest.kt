@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/data/WordCloudWritePathsTest.kt
 package com.noslop.app.data
 
 import org.junit.Assert.assertEquals
@@ -7,7 +6,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * R6: proves the stored Word Cloud has no write path besides the reviewed ones (see WordCloudGuard).
+ * Proves the stored Word Cloud has no write path besides the reviewed ones (see WordCloudGuard).
  * It scans the app's main sources, so a new writer, or a new caller of account creation, fails this test
  * until it is reviewed against the rule and added here.
  */
@@ -71,7 +70,7 @@ class WordCloudWritePathsTest {
     @Test
     fun accountCreationIsReachedOnlyFromOnboarding() {
         assertEquals(listOf("NoSlopRepository.kt" to "saveLocalIdentity"), sitesOf(Regex("""\bsaveIdentity\("""), skipDefinitionOf = "saveIdentity"))
-        // R6b: the unused IdentityViewModel copy was deleted; onboarding is the only account creation.
+        // The unused IdentityViewModel copy was deleted; onboarding is the only account creation.
         assertEquals(
             listOf("NoSlopViewModel.kt" to "completeOnboarding"),
             sitesOf(Regex("""\bsaveLocalIdentity\("""), skipDefinitionOf = "saveLocalIdentity")

@@ -13,7 +13,6 @@
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class * { *; }
 -keep @androidx.room.Dao interface * { *; }
--keep class com.noslop.app.data.ReactionDao$ReactionCount { *; }
 -dontwarn androidx.room.paging.**
 
 # OkHttp + Okio
@@ -78,7 +77,10 @@
 # 6. QR Scanning Models
 -keep class com.noslop.app.ui.QRScannedPeer { *; }
 
-# 7. JSch SSH Deployment & Algorithms
+# 7. JSch SSH Deployment & Algorithms. JSch loads its algorithms by class name, so all of it is kept,
+# but only while the app still uses JSch: in a build without the HUB the SSH installer is dead code
+# and R8 drops JSch with it (NOSLOP_HUB_COMPILE_TIME_V1).
+-if class com.jcraft.jsch.JSch
 -keep class com.jcraft.jsch.** { *; }
 -dontwarn com.jcraft.jsch.**
 

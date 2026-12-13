@@ -12,17 +12,12 @@ import org.robolectric.annotation.Config
  * Format-locking tests for [MeshPacketVerifier].
  *
  * WHY THIS FILE EXISTS
- * MeshPacketVerifier reconstructs the same `|`-delimited signing strings the
- * per-type handlers build. Two copies of a format with no shared encoder drift
- * apart, and the failure mode of drift is silent: valid packets stop being
- * relayed. So the strings are restated here a THIRD time, by hand, from the
- * handler sources. If someone edits a handler and not the verifier — or the
- * verifier and not the handler — one of these assertions fails and the build
- * goes red instead of the mesh going quiet.
- *
- * If you change a signing format, you must change it in three places: the
- * sender (MeshSocialRepository / MeshTransport callers), the handler, and here.
- * That is the cost of `|` concatenation; FINDINGS.md #4 is the plan to remove it.
+ * Each signing format is restated here by hand, independently of the sender,
+ * the handler and MeshPacketVerifier, so a one-sided change to a format fails
+ * the build instead of silently dropping valid packets. Since
+ * NOSLOP_CANONICAL_SIGNATURES_ONLY_V1 (pre-audit cleanup, Dec 2026) every type
+ * accepts exactly one canonical form; the tests also pin that the retired
+ * `|`-joined and `:`-joined forms are refused.
  *
  * WHY ROBOLECTRIC: CryptoService needs a real android.util.Base64.
  */
@@ -98,19 +93,21 @@ class MeshPacketVerifierTest {
 
         val sPipe = "post-1|${alice.publicKeyB64}|edited|1700000000"
         val pPipe = EditPostPayload("post-1", alice.publicKeyB64, null, "edited", 1700000000L, sign(sPipe), privacy = "public")
-        // V04: Legacy pipe signatures on EDIT_POST are strictly rejected as INVALID
+        // Legacy pipe signatures on EDIT_POST are strictly rejected as INVALID
         assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("EDIT_POST", pPipe)))
     }
 
     @Test
-    fun reaction_dualMode_supportsEncodeForSigningAndPipe() {
+    fun reaction_canonicalOnly_pipeRefused() {
         val sEnc = CryptoService.encodeForSigning("post-1", "like", alice.publicKeyB64, "1700000000")
+        assertEquals(sEnc, SigningPayloads.reaction("post-1", "like", alice.publicKeyB64, 1700000000L))
         val pEnc = ReactionPayload("post-1", "like", alice.publicKeyB64, 1700000000L, sign(sEnc))
         assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("REACTION", pEnc)))
 
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the retired `|`-joined form.
         val sPipe = "post-1|like|${alice.publicKeyB64}|1700000000"
         val pPipe = ReactionPayload("post-1", "like", alice.publicKeyB64, 1700000000L, sign(sPipe))
-        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("REACTION", pPipe)))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("REACTION", pPipe)))
     }
 
     @Test
@@ -121,19 +118,26 @@ class MeshPacketVerifierTest {
     }
 
     @Test
-    fun comment_format() {
-        val s = "post-1|c-1|nice|7"
-        val c = CommentData(
-            id = "c-1",
-            authorId = alice.publicKeyB64,
-            authorName = "alice",
-            content = "nice",
-            timestamp = 7L,
-            signature = sign(s)
+    fun comment_canonicalOnly_legacyFormsRefused() {
+        fun comment(sig: String, avatar: String? = null) = CommentPayload(
+            "post-1",
+            CommentData(id = "c-1", authorId = alice.publicKeyB64, authorName = "alice", authorAvatarB64 = avatar, content = "nice", timestamp = 7L, signature = sig)
         )
+        // What senders sign (Legacy composeAndBroadcastComment, MVP MeshClient): avatar slot always present.
+        val canonical = CryptoService.encodeForSigning("post-1", "c-1", "nice", "7", null)
+        assertEquals(canonical, SigningPayloads.comment("post-1", "c-1", "nice", 7L, null))
+        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("COMMENT", comment(sign(canonical)))))
+
+        val withAvatar = SigningPayloads.comment("post-1", "c-1", "nice", 7L, "AV")
+        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("COMMENT", comment(sign(withAvatar), "AV"))))
+        // The avatar is bound: swapping it breaks the signature.
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("COMMENT", comment(sign(withAvatar), "EVIL"))))
+
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the retired forms.
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("COMMENT", comment(sign("post-1|c-1|nice|7")))))
         assertEquals(
-            MeshPacketVerifier.Verdict.VALID,
-            MeshPacketVerifier.verify(packet("COMMENT", CommentPayload("post-1", c)))
+            MeshPacketVerifier.Verdict.INVALID,
+            MeshPacketVerifier.verify(packet("COMMENT", comment(sign(CryptoService.encodeForSigning("post-1", "c-1", "nice", "7")))))
         )
     }
 
@@ -160,30 +164,37 @@ class MeshPacketVerifierTest {
 
     /** Colon-delimited, and empty strings stand in for the null optional fields. */
     @Test
-    fun announceDiscoverable_usesColonDelimitersAndEmptyStringsForNulls() {
+    fun announceDiscoverable_canonicalCoversEveryField_legacyFormsRefused() {
         val ts = 123L
-        // Four colons, not three. Reading left to right after `false`: the
-        // fundMeLink slot, the authorAvatarB64 slot, the bio slot, then the
-        // separator before the timestamp. All three optionals are null here, so
-        // each contributes an empty field between its delimiters.
-        val s = "${alice.publicKeyB64}:alice:${alice.onionAddress}:${alice.encPublicKeyB64}:false::::$ts"
+        val s = CryptoService.encodeForSigning(
+            "noslop-announce-discoverable-v2", alice.publicKeyB64, "alice", alice.onionAddress, alice.encPublicKeyB64,
+            "true", "https://fund.example/alice", null, "my bio", "123"
+        )
+        assertEquals(s, SigningPayloads.announceDiscoverable(
+            alice.publicKeyB64, "alice", alice.onionAddress, alice.encPublicKeyB64, true, "https://fund.example/alice", null, "my bio", ts
+        ))
         val p = AnnounceDiscoverablePayload(
-            authorId = alice.publicKeyB64,
-            handle = "alice",
-            onionAddress = alice.onionAddress,
-            encPublicKey = alice.encPublicKeyB64,
-            isCreator = false,
-            timestamp = ts,
-            signature = sign(s)
+            authorId = alice.publicKeyB64, handle = "alice", onionAddress = alice.onionAddress,
+            encPublicKey = alice.encPublicKeyB64, isCreator = true, fundMeLink = "https://fund.example/alice",
+            bio = "my bio", timestamp = ts, signature = sign(s)
         )
-        assertEquals(
-            MeshPacketVerifier.Verdict.VALID,
-            MeshPacketVerifier.verify(packet("ANNOUNCE_DISCOVERABLE", p))
-        )
+        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("ANNOUNCE_DISCOVERABLE", p)))
+        // The donation link, bio and avatar are bound: none can be swapped in transit.
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("ANNOUNCE_DISCOVERABLE", p.copy(fundMeLink = "https://evil.example"))))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("ANNOUNCE_DISCOVERABLE", p.copy(bio = "evil"))))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("ANNOUNCE_DISCOVERABLE", p.copy(authorAvatarB64 = "AV"))))
+
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the retired `:`-joined forms, including the short one that
+        // left the link, avatar and bio unsigned.
+        val full = "${alice.publicKeyB64}:alice:${alice.onionAddress}:${alice.encPublicKeyB64}:true:https://fund.example/alice::my bio:$ts"
+        val simple = "${alice.publicKeyB64}:alice:${alice.onionAddress}:${alice.encPublicKeyB64}:true:$ts"
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("ANNOUNCE_DISCOVERABLE", p.copy(signature = sign(full)))))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("ANNOUNCE_DISCOVERABLE", p.copy(signature = sign(simple)))))
     }
 
     @Test
-    fun identityUpdate_appendsAvatarThenBio() {
+    fun identityUpdate_pipeFormRefused() {
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the retired `|`-joined form.
         val s = "${alice.publicKeyB64}|newhandle|11|AV|my bio"
         val p = IdentityUpdatePayload(
             userId = alice.publicKeyB64,
@@ -193,7 +204,7 @@ class MeshPacketVerifierTest {
             timestamp = 11L,
             signature = sign(s)
         )
-        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("IDENTITY_UPDATE", p)))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("IDENTITY_UPDATE", p)))
     }
 
     @Test
@@ -247,50 +258,59 @@ class MeshPacketVerifierTest {
 
 
     @Test
-    fun follow_isSignedByTheFollower() {
-        val s = "${mallory.publicKeyB64}|${alice.publicKeyB64}|3"
-        val p = FollowPayload(
-            followedPublicKeyB64 = mallory.publicKeyB64,
-            followerPublicKeyB64 = alice.publicKeyB64,
-            timestamp = 3L,
-            signature = sign(s)
+    fun follow_isNoLongerAPacketType() {
+        // NOSLOP_NO_FOLLOW_PROTOCOL_V1: FOLLOW/UNFOLLOW were retired; the verifier has no rule for them.
+        val payload = com.google.gson.JsonObject().apply { addProperty("follower_public_key", alice.publicKeyB64) }
+        assertEquals(MeshPacketVerifier.Verdict.UNVERIFIABLE, MeshPacketVerifier.verify(packet("FOLLOW", payload)))
+    }
+
+    @Test
+    fun userExitAndPeerRemoved_canonicalOnly_pipeRefused() {
+        val enc = CryptoService.encodeForSigning(alice.publicKeyB64, "1700000000")
+        val pipe = "${alice.publicKeyB64}|1700000000"
+        val exit = UserExitPayload(alice.publicKeyB64, 1700000000L, sign(enc))
+        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("USER_EXIT", exit)))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("USER_EXIT", exit.copy(signature = sign(pipe)))))
+        val removed = PeerRemovedPayload(alice.publicKeyB64, 1700000000L, sign(enc))
+        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("PEER_REMOVED", removed)))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("PEER_REMOVED", removed.copy(signature = sign(pipe)))))
+    }
+
+    @Test
+    fun groupInvite_sevenFieldLegacyFormRefused() {
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the 7-field admin invite is no longer accepted.
+        val members = listOf(alice.publicKeyB64, mallory.publicKeyB64).sorted()
+        val enc7Field = CryptoService.encodeForSigning(
+            "grp-1", "My Group", alice.publicKeyB64, "1700000000", members.joinToString(","), "true", "true"
         )
-        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("FOLLOW", p)))
+        val p = GroupInvitePayload(
+            groupId = "grp-1", title = "My Group", adminPublicKeyB64 = alice.publicKeyB64, members = members,
+            allowMemberInvites = true, allowMemberSelfRemove = true, timestamp = 1700000000L, signature = sign(enc7Field)
+        )
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("GROUP_INVITE", p)))
     }
 
     @Test
-    fun follow_dualMode_supportsEncodeForSigningAndPipe() {
-        // Length-prefixed format (NoSlopRepository.toggleFollowPeer)
-        val encString = CryptoService.encodeForSigning(mallory.publicKeyB64, alice.publicKeyB64, "1700000000")
-        val payloadEnc = FollowPayload(mallory.publicKeyB64, alice.publicKeyB64, 1700000000L, sign(encString), "follow")
-        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("FOLLOW", payloadEnc)))
-
-        // Pipe format
-        val pipeString = "${mallory.publicKeyB64}|${alice.publicKeyB64}|1700000000"
-        val payloadPipe = FollowPayload(mallory.publicKeyB64, alice.publicKeyB64, 1700000000L, sign(pipeString), "follow")
-        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("FOLLOW", payloadPipe)))
-    }
-
-    @Test
-    fun deleteComment_dualMode_supportsPipeAndEncodeForSigning() {
-        // Pipe format (MeshSocialRepository.deleteComment)
-        val pipeString = "post-1|comm-1|${alice.publicKeyB64}|1700000000"
-        val payloadPipe = DeleteCommentPayload("post-1", "comm-1", alice.publicKeyB64, 1700000000L, sign(pipeString))
-        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("DELETE_COMMENT", payloadPipe)))
-
-        // Length-prefixed format (CryptoService.encodeForSigning)
+    fun deleteComment_canonicalOnly_pipeRefused() {
+        // MeshSocialRepository.deleteComment signs SigningPayloads.deleteComment.
         val encString = CryptoService.encodeForSigning("post-1", "comm-1", alice.publicKeyB64, "1700000000")
+        assertEquals(encString, SigningPayloads.deleteComment("post-1", "comm-1", alice.publicKeyB64, 1700000000L))
         val payloadEnc = DeleteCommentPayload("post-1", "comm-1", alice.publicKeyB64, 1700000000L, sign(encString))
         assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("DELETE_COMMENT", payloadEnc)))
 
         // Tampered author rejected
         val tampered = payloadEnc.copy(authorId = mallory.publicKeyB64)
         assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("DELETE_COMMENT", tampered)))
+
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the retired `|`-joined form (what deleteComment signed before).
+        val pipeString = "post-1|comm-1|${alice.publicKeyB64}|1700000000"
+        val payloadPipe = DeleteCommentPayload("post-1", "comm-1", alice.publicKeyB64, 1700000000L, sign(pipeString))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("DELETE_COMMENT", payloadPipe)))
     }
 
     @Test
-    fun connectionRejected_dualMode_supportsEncodeForSigningAndPipe() {
-        // Length-prefixed format (MeshSocialRepository.rejectConnectionRequest)
+    fun connectionRejected_canonicalOnly_pipeRefused() {
+        // Length-prefixed format (MeshSocialRepository.buildConnectionRejectedPacket)
         val encString = CryptoService.encodeForSigning(alice.publicKeyB64, "1700000000")
         val payloadEnc = ConnectionRejectedPayload(alice.publicKeyB64, 1700000000L, sign(encString))
         assertEquals(
@@ -298,27 +318,39 @@ class MeshPacketVerifierTest {
             MeshPacketVerifier.verify(packet("CONNECTION_REJECTED", payloadEnc, signature = sign(encString)))
         )
 
-        // Pipe format
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the retired `|`-joined form.
         val pipeString = "${alice.publicKeyB64}|1700000000"
         val payloadPipe = ConnectionRejectedPayload(alice.publicKeyB64, 1700000000L, sign(pipeString))
         assertEquals(
-            MeshPacketVerifier.Verdict.VALID,
+            MeshPacketVerifier.Verdict.INVALID,
             MeshPacketVerifier.verify(packet("CONNECTION_REJECTED", payloadPipe, signature = sign(pipeString)))
         )
     }
 
     @Test
-    fun editComment_dualMode_supportsPipeAndAvatar() {
-        val pipeString = "post-1|comm-1|Updated comment|1700000000"
-        val payloadPipe = EditCommentPayload("post-1", "comm-1", alice.publicKeyB64, null, "Updated comment", 1700000000L, sign(pipeString))
-        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("EDIT_COMMENT", payloadPipe)))
+    fun editComment_canonicalOnly_andAnEditedCommentStillVerifiesAsAComment() {
+        // MeshSocialRepository.editComment signs the comment's own canonical form.
+        val s = SigningPayloads.comment("post-1", "comm-1", "Updated comment", 1700000000L, "AVATAR")
+        val edit = EditCommentPayload("post-1", "comm-1", alice.publicKeyB64, "AVATAR", "Updated comment", 1700000000L, sign(s))
+        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("EDIT_COMMENT", edit)))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("EDIT_COMMENT", edit.copy(content = "Changed"))))
 
-        val pipeAvatar = "post-1|comm-1|Updated comment|1700000000|AVATAR"
-        val payloadPipeAvatar = EditCommentPayload("post-1", "comm-1", alice.publicKeyB64, "AVATAR", "Updated comment", 1700000000L, sign(pipeAvatar))
-        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("EDIT_COMMENT", payloadPipeAvatar)))
+        // The edit's signature is stored with the comment and re-served in sync replies as a COMMENT.
+        val reServed = CommentPayload(
+            "post-1",
+            CommentData(id = "comm-1", authorId = alice.publicKeyB64, authorName = "alice", authorAvatarB64 = "AVATAR",
+                content = "Updated comment", timestamp = 1700000000L, signature = edit.signature)
+        )
+        assertEquals(MeshPacketVerifier.Verdict.VALID, MeshPacketVerifier.verify(packet("COMMENT", reServed)))
+
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the retired `|`-joined forms (what editComment signed before).
+        val pipe = EditCommentPayload("post-1", "comm-1", alice.publicKeyB64, null, "Updated comment", 1700000000L, sign("post-1|comm-1|Updated comment|1700000000"))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("EDIT_COMMENT", pipe)))
+        val pipeAvatar = edit.copy(signature = sign("post-1|comm-1|Updated comment|1700000000|AVATAR"))
+        assertEquals(MeshPacketVerifier.Verdict.INVALID, MeshPacketVerifier.verify(packet("EDIT_COMMENT", pipeAvatar)))
     }
 
-    /** S2 (round E2): ANNOUNCE_PEER is v2-signed over author, onion and time; v1 is refused. */
+    /** ANNOUNCE_PEER is v2-signed over author, onion and time; v1 is refused. */
     @Test
     fun announcePeer_v2CoversTheOnion_v1Refused() {
         val ts = 1_700_000_000_000L
@@ -340,14 +372,22 @@ class MeshPacketVerifierTest {
 
     @Test
     fun connectionRequest_signatureLivesOnTheEnvelope() {
-        val s = CryptoService.encodeForSigning(alice.publicKeyB64, "alice", alice.onionAddress, "1", null, null)
         val p = PeerHandshakePayload(
             id = "h-1",
             fromUserId = alice.publicKeyB64,
             fromUsername = "alice",
             fromDisplayName = "alice",
             fromHomeNode = alice.onionAddress,
-            timestamp = 1L
+            fromEncryptionPublicKey = alice.encPublicKeyB64,
+            timestamp = 1L,
+            requestNonce = "nonce-1",
+            targetUserId = mallory.publicKeyB64
+        )
+        // What MeshSocialRepository.buildConnectionRequestPacket signs.
+        val s = CryptoService.canonicalHandshakePayloadV2(
+            fromUserId = alice.publicKeyB64, fromUsername = "alice", fromHomeNode = alice.onionAddress,
+            fromEncryptionPublicKey = alice.encPublicKeyB64, targetUserId = mallory.publicKeyB64,
+            nonce = "nonce-1", timestamp = 1L
         )
         assertEquals(
             MeshPacketVerifier.Verdict.VALID,
@@ -358,6 +398,17 @@ class MeshPacketVerifierTest {
             MeshPacketVerifier.Verdict.INVALID,
             MeshPacketVerifier.verify(packet("CONNECTION_REQUEST", p, signature = null))
         )
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the pre-v2 forms (no enc key, target or nonce) are refused.
+        val v1 = CryptoService.encodeForSigning(alice.publicKeyB64, "alice", alice.onionAddress, "1", null, null)
+        assertEquals(
+            MeshPacketVerifier.Verdict.INVALID,
+            MeshPacketVerifier.verify(packet("CONNECTION_REQUEST", p, signature = sign(v1)))
+        )
+        val pipe = "${alice.publicKeyB64}|alice|${alice.onionAddress}|1"
+        assertEquals(
+            MeshPacketVerifier.Verdict.INVALID,
+            MeshPacketVerifier.verify(packet("CONNECTION_REQUEST", p, signature = sign(pipe)))
+        )
     }
 
     // --- Everything the gossip layer must NOT try to judge ---
@@ -367,7 +418,6 @@ class MeshPacketVerifierTest {
         val unverifiable = listOf(
             packet("MESSAGE", EncryptedPayload("m-1", "nonce", "ct")),
             packet("TYPING", TypingPayload(alice.publicKeyB64, true, 1L)),
-            packet("READ_RECEIPT", ReadReceiptPayload("m-1", alice.publicKeyB64, 1L)),
             packet("MEDIA_REQUEST", MediaRequestPayload("media-1", 0, 1024)),
             packet("SYNC_REQUEST", SyncRequestPayload(0L)),
             packet("GROUP_QUERY", GroupQueryPayload("g-1", alice.publicKeyB64, 1L))

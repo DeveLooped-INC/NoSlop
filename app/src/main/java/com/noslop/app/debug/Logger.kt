@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/debug/Logger.kt
 package com.noslop.app.debug
 
 import android.content.Context
@@ -78,7 +77,11 @@ object Logger {
     @Volatile
     private var logFile: File? = null
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    // SimpleDateFormat is not thread-safe and every thread logs, so each thread gets its own instance.
+    // (java.time's DateTimeFormatter would need API 26 or core-library desugaring; minSdk is 24.)
+    private val dateFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    }
 
     /**
      * Minimum level written to the file and to logcat. Debug builds (and any
@@ -103,10 +106,10 @@ object Logger {
     /** 64-character hex — SHA-256 digests, packet IDs derived from them. */
     private val hexDigestRegex = Regex("""\b[0-9a-f]{64}\b""", RegexOption.IGNORE_CASE)
 
-    /** C19: Full URLs with paths/query strings — stripped to origin only. */
+    /** Full URLs with paths/query strings — stripped to origin only. */
     private val urlRegex = Regex("""(https?://[^/?#\s]+)(?:/[^\s"'\)<>]*)?""")
 
-    /** C19: 11-character YouTube video identifiers. */
+    /** 11-character YouTube video identifiers. */
     private val ytIdRegex = Regex("""(?<=[?&]v=|youtu\.be/|/embed/|/v/|\byt_)([A-Za-z0-9_-]{11})\b""")
 
     private fun scrub(text: String?): String? {
@@ -124,12 +127,12 @@ object Logger {
         out = hexDigestRegex.replace(out) { m ->
             m.value.take(12) + "…"
         }
-        // C19: Mask YouTube 11-char video IDs
+        // Mask YouTube 11-char video IDs
         out = ytIdRegex.replace(out) { m ->
             val id = m.value
             id.take(3) + "…" + id.takeLast(3)
         }
-        // C19: Reduce URLs to scheme://host/… to purge browsing history and query parameters
+        // Reduce URLs to scheme://host/… to purge browsing history and query parameters
         out = urlRegex.replace(out) { m ->
             val origin = m.groupValues[1]
             "$origin/…"
@@ -137,7 +140,7 @@ object Logger {
         return out
     }
 
-    // --- Redaction of user-chosen values (D11 / C19, round E1) ---------------
+    // --- Redaction of user-chosen values ----------------------------------
 
     /** Per-process salt: redacted values can be matched within one run, never across runs. */
     private val redactSalt: ByteArray = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
@@ -178,7 +181,7 @@ object Logger {
         info("LOGGER", "Logging initialised", "path=${logFile?.absolutePath} | minLevel=$minLevel")
     }
 
-    /** C19: Auto-delete logs older than 72 hours. */
+    /** Auto-delete logs older than 72 hours. */
     private fun pruneOldLogs() {
         val file = logFile ?: return
         try {
@@ -223,7 +226,7 @@ object Logger {
         val message = scrub(rawMessage) ?: rawMessage
         val details = scrub(rawDetails)
 
-        val entry = LogEntry(dateFormat.format(Date()), level, module, message, details)
+        val entry = LogEntry(dateFormat.get()!!.format(Date()), level, module, message, details)
 
         // 1. Ring buffer, synchronously (fast, in-memory, drives the in-app viewer)
         ringBuffer.add(entry)
@@ -289,24 +292,6 @@ object Logger {
         } else {
             text
         }
-    }
-
-    fun getAllLogsText(): String {
-        val file = logFile
-        if (file != null && file.exists()) {
-            return try {
-                val sb = StringBuilder()
-                val prev = File(file.parentFile, file.name + ".1")
-                if (prev.exists()) {
-                    sb.append(prev.readText())
-                }
-                sb.append(file.readText())
-                sb.toString().ifBlank { ringBuffer.joinToString("\n") { it.toString() } }
-            } catch (e: Exception) {
-                ringBuffer.joinToString("\n") { it.toString() }
-            }
-        }
-        return ringBuffer.joinToString("\n") { it.toString() }
     }
 
     fun clearLog() {

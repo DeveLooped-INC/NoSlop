@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/BulkSyncDeliveryTest.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.data.MeshSocialRepository
@@ -10,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Round D10b fix 2: a creator's posts never reached its followers because the sync reply carrying
+ * A creator's posts never reached its followers because the sync reply carrying
  * them was dropped when the 4 bulk connection slots were busy, and the follower's pending request
  * was deleted by the inactive-discoverable clean-up. Plain JVM tests of the rules that decide both.
  */

@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/SettingsRepository.kt
 package com.noslop.app.data
 
 import kotlinx.coroutines.Dispatchers

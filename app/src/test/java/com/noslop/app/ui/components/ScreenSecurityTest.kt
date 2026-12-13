@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/components/ScreenSecurityTest.kt
 package com.noslop.app.ui.components
 
 import org.junit.After

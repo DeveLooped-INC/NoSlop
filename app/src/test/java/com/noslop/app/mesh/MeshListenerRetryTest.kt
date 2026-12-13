@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/MeshListenerRetryTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -82,6 +81,17 @@ class MeshListenerRetryTest {
         }
         assertFalse(transport.listenerBlocked.value)
         assertFalse(transport.isListening)
+    }
+
+    @Test
+    fun theNoticeIsClearedBeforeListeningIsReported() {
+        // NOSLOP_LISTENER_STATE_ORDER_V1: isListening and listenerBlocked are read from other threads.
+        val src = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).first { it.isDirectory }
+            .resolve("com/noslop/app/mesh/MeshTransport.kt").readText()
+        val bound = src.indexOf("serverSocket = s")
+        val cleared = src.indexOf("_listenerBlocked.value = false", bound)
+        val listening = src.indexOf("listening = true", bound)
+        assertTrue(bound > 0 && cleared > bound && listening > cleared)
     }
 
     @Test

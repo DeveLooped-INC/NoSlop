@@ -17,6 +17,8 @@ class FakeAppSettingDao : AppSettingDao {
     private val store = linkedMapOf<String, String>()
     override suspend fun getSetting(key: String): String? = store[key]
     override suspend fun insertSetting(setting: AppSetting) { store[setting.key] = setting.value }
+    override suspend fun getSettingsWithPrefix(prefix: String): List<AppSetting> =
+        store.filterKeys { it.startsWith(prefix) }.map { AppSetting(it.key, it.value) }
     override suspend fun removeSetting(key: String) { store.remove(key) }
 }
 
@@ -37,7 +39,6 @@ class FakeFeedDao : FeedDao {
     override suspend fun updateSource(source: FeedSource) {}
     override suspend fun deleteSource(source: FeedSource) {}
     override fun getAllItems(): Flow<List<FeedItem>> = flowOf(emptyList())
-    override fun getSavedItems(): Flow<List<FeedItem>> = flowOf(emptyList())
     override suspend fun getSavedItemsList(): List<FeedItem> = emptyList()
     override suspend fun searchLocalArticles(q: String, limit: Int): List<FeedItem> = emptyList()
     override suspend fun searchLocalByType(q: String, type: String, limit: Int): List<FeedItem> = emptyList()
@@ -47,7 +48,6 @@ class FakeFeedDao : FeedDao {
     override suspend fun updateSavedState(id: String, isSaved: Boolean) {}
     override suspend fun deleteYouTubeItems() {}
     override suspend fun deleteItemsByAuthor(author: String) {}
-    override suspend fun clearUnsavedItems() {}
     override suspend fun getItemCount(): Int = 0
     override suspend fun deleteStaleItems(staleBefore: Long, fetchedBefore: Long, archivalSources: List<String>): Int = 0
     override suspend fun deleteStaleUnreadItems(staleBefore: Long): Int = 0
@@ -85,12 +85,7 @@ class FakeViewedHistoryDao : ViewedHistoryDao {
         toRemove.forEach { items.remove(it) }
         publish()
     }
-    
-    override suspend fun clearAllViewedHistory() {
-        items.clear()
-        publish()
     }
-}
 
 /** Fake [SwipeTrackerDao] with REPLACE-on-conflict upsert and the >=2 exclusion query. */
 class FakeSwipeTrackerDao : SwipeTrackerDao {
@@ -103,7 +98,6 @@ class FakeSwipeTrackerDao : SwipeTrackerDao {
         val toRemove = swipes.values.filter { it.lastSwipedAt < timestamp }.map { it.itemId }
         toRemove.forEach { swipes.remove(it) }
     }
-    override suspend fun clearAllSwipeHistory() { swipes.clear() }
 }
 
 /** Fake [ReactionDao] with the get-by-id / insert / delete semantics the toggle logic relies on. */
@@ -114,7 +108,6 @@ class FakeReactionDao : ReactionDao {
     override suspend fun deleteReactionById(id: String) { store.remove(id) }
     override fun getReactionsForPost(postId: String): Flow<List<MeshReaction>> =
         flowOf(store.values.filter { it.postId == postId })
-    override fun getReactionSummaryForPost(postId: String): Flow<List<ReactionDao.ReactionCount>> = flowOf(emptyList())
     override suspend fun deleteReactionsByAuthor(authorId: String) { store.values.removeAll { it.authorPublicKeyB64 == authorId } }
     override suspend fun deleteReactionsForPost(postId: String) { store.values.removeAll { it.postId == postId } }
     override suspend fun getReactionsSince(since: Long): List<MeshReaction> = store.values.filter { it.timestamp > since }
@@ -142,7 +135,7 @@ class FakeVoteDao : VoteDao {
 class FakePeerDao : PeerDao {
     val peers = linkedMapOf<String, Peer>()
     override suspend fun getPeerByPublicKey(pubKey: String): Peer? = peers[pubKey]
-    // insertPeer is the interface default (D01 trust normalisation); only the raw row write is faked.
+    // insertPeer is the interface default (trust normalisation); only the raw row write is faked.
     override suspend fun insertPeerRow(peer: Peer) { peers[peer.publicKeyB64] = peer }
     override suspend fun setVerifiedFingerprint(pubKey: String, fingerprint: String?) {
         peers[pubKey]?.let { peers[pubKey] = it.copy(verifiedFingerprint = fingerprint) }
@@ -167,20 +160,14 @@ class FakePeerDao : PeerDao {
     override suspend fun deletePeer(peer: Peer) { peers.remove(peer.publicKeyB64) }
     override suspend fun getAllPeersList(): List<Peer> = peers.values.toList()
     override fun getAllPeers(): Flow<List<Peer>> = flowOf(peers.values.toList())
-    override fun getTrustedPeers(): Flow<List<Peer>> = flowOf(peers.values.filter { it.isTrusted })
-    override fun getTemporaryPeers(): Flow<List<Peer>> = flowOf(peers.values.filter { it.isTemporary })
     override fun getDiscoverablePeers(): Flow<List<Peer>> = flowOf(peers.values.filter { it.isDiscoverable })
-    override fun getFollowedPeers(): Flow<List<Peer>> = flowOf(peers.values.filter { it.isFollowing })
-    override suspend fun updateFollowState(pubKey: String, isFollowing: Boolean) {
-        peers[pubKey]?.let { peers[pubKey] = it.copy(isFollowing = isFollowing) }
-    }
     override suspend fun getDiscoverablePeersList(): List<Peer> = peers.values.filter { it.isDiscoverable && !it.isTrusted }
 }
 
 /** Fake [PostDao] keyed by id (REPLACE on insert). */
 class FakePostDao : PostDao {
     val posts = linkedMapOf<String, MeshPost>()
-    /** D02: media_owner rows maintained by the PostDao defaults, keyed by (mediaId, ownerType, ownerId). */
+    /** media_owner rows maintained by the PostDao defaults, keyed by (mediaId, ownerType, ownerId). */
     val mediaOwners = linkedMapOf<Triple<String, String, String>, MediaOwner>()
     // insertPost / markPostOrphaned are interface defaults (they also maintain media_owner).
     override suspend fun insertPostRow(post: MeshPost) { posts[post.id] = post }

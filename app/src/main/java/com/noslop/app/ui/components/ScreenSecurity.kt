@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/components/ScreenSecurity.kt
 package com.noslop.app.ui.components
 
 import android.app.Activity

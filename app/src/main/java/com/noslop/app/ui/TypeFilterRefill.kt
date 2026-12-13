@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/TypeFilterRefill.kt
 package com.noslop.app.ui
 
 /**

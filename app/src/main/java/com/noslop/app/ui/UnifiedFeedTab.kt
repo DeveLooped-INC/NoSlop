@@ -641,7 +641,7 @@ fun MainScreenContent(viewModel: NoSlopViewModel, initialRoute: String? = null) 
                 Column {
                     Text("Incoming mesh connection request from:".tr, color = TextMuted, style = MaterialTheme.typography.bodySmall)
                     Spacer(modifier = Modifier.height(8.dp))
-                    // D10b: name.tag, check code, scan note and same-name warning.
+                    // name.tag, check code, scan note and same-name warning.
                     com.noslop.app.ui.components.ConnectionRequestIdentity(peer = peer, viewModel = viewModel)
                 }
             },
@@ -1055,7 +1055,7 @@ fun UnifiedFeedTab(
             val currentItem = unifiedItems[settledIndex]
             
             if (currentItem is UnifiedItem.Tutorial) {
-                // R5: record the slide on screen, not the next one. The list is rebuilt from this step
+                // Record the slide on screen, not the next one. The list is rebuilt from this step
                 // whenever the feed refreshes (often, on a new account); recording step + 1 removed the
                 // slide being viewed, the pager settled on the next one, which recorded the one after,
                 // and the tutorial "swiped itself away". (Before the feed round this effect was keyed on
@@ -1867,10 +1867,10 @@ fun UnifiedFeedTab(
 
     if (isComposing) {
         var postContent by remember(editingPost) { mutableStateOf(editingPost?.content ?: "") }
-        // D10c: in creator mode a new post is public by default (public posts are the creator's).
+        // In creator mode a new post is public by default (public posts are the creator's).
         val isCreatorMode by viewModel.isCreatorEnabled.collectAsState()
         var selectedPrivacy by remember(editingPost) { mutableStateOf(editingPost?.privacy ?: if (isCreatorMode) "public" else "friends") }
-        // D10c: for an edit that would move a personal post to the creator identity: move it (default) or keep it personal.
+        // For an edit that would move a personal post to the creator identity: move it (default) or keep it personal.
         var moveToCreator by remember(editingPost) { mutableStateOf(true) }
         var showPublicWarning by remember { mutableStateOf(false) }
         val coroutineScope = rememberCoroutineScope()
@@ -2100,7 +2100,7 @@ fun UnifiedFeedTab(
                                 )
                             }
                         }
-                        // D10c: in creator mode the privacy also decides which identity the post goes out as.
+                        // In creator mode the privacy also decides which identity the post goes out as.
                         if (isCreatorMode) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
@@ -2209,7 +2209,7 @@ fun UnifiedFeedTab(
                                 val finalContent = if (postContent.isBlank() && sharedItem != null) "🔥 Shared Post" else postContent
                                 
                                 if (editingPost != null) {
-                                    // D10c: a friends-only edit of a creator post always moves it; a personal
+                                    // A friends-only edit of a creator post always moves it; a personal
                                     // post made public moves unless "Keep personal" was chosen.
                                     val move = viewModel.identityMoveFor(editingPost!!, selectedPrivacy)
                                     viewModel.editMeshPost(
@@ -2338,13 +2338,12 @@ private fun getPreloadDataFromItem(item: UnifiedItem, context: android.content.C
     return when (item) {
         is UnifiedItem.Feed -> {
             val rawUrl = (item.item.mediaUrl ?: item.item.url)?.trim()?.takeIf { it.isNotBlank() } ?: return null
-            if (item.item.mediaType == "video" || item.item.mediaType == "audio" || isAudioItem(item) || isVideoItem(item)) {
+            if (isAudioItem(item) || isVideoItem(item)) {
                 Pair(rawUrl, null)
             } else null
         }
         is UnifiedItem.Mesh -> {
-            val type = item.post.mediaType ?: item.post.clearnetMediaType
-            if (type == "video" || type == "audio" || isAudioItem(item) || isVideoItem(item)) {
+            if (isAudioItem(item) || isVideoItem(item)) {
                 val resolvedUrl = (resolveMediaUrl(item.post.mediaUrl, context) ?: item.post.clearnetUrl)?.trim()?.takeIf { it.isNotBlank() } ?: return null
                 val rawUrl = (item.post.mediaUrl ?: item.post.clearnetUrl)?.trim()?.takeIf { it.isNotBlank() } ?: return null
                 val forced = if (resolvedUrl != rawUrl) resolvedUrl else null
@@ -2490,80 +2489,22 @@ fun BreakReminderSlide(
     }
 }
 
-private fun isAudioItem(item: UnifiedItem): Boolean {
-    return when (item) {
-        is UnifiedItem.Feed -> {
-            val type = item.item.mediaType?.lowercase() ?: ""
-            val url = (item.item.mediaUrl ?: item.item.url ?: "").lowercase()
-            type.contains("audio") || url.endsWith(".mp3") || url.endsWith(".m4a") ||
-            url.endsWith(".ogg") || url.endsWith(".wav") || url.endsWith(".aac") ||
-            url.endsWith(".flac") || url.contains("/audio/") || url.contains("podbean")
-        }
-        is UnifiedItem.Mesh -> {
-            val type = (item.post.mediaType ?: item.post.clearnetMediaType ?: "").lowercase()
-            val url = (item.post.mediaUrl ?: item.post.clearnetUrl ?: "").lowercase()
-            type.contains("audio") || url.endsWith(".mp3") || url.endsWith(".m4a") ||
-            url.endsWith(".ogg") || url.endsWith(".wav") || url.endsWith(".aac")
-        }
-        is UnifiedItem.Tutorial,
-        is UnifiedItem.CreatorDepletion,
-        is UnifiedItem.BreakReminder -> false
-    }
+// NOSLOP_ONE_MEDIA_KIND_V1: the same classification as the feed builder (isVideoFeedItem & co.).
+private fun kindOf(item: UnifiedItem): com.noslop.app.feeds.MediaKind? = when (item) {
+    is UnifiedItem.Feed -> com.noslop.app.feeds.MediaKind.of(item.item)
+    is UnifiedItem.Mesh -> com.noslop.app.feeds.MediaKind.of(item.post)
+    is UnifiedItem.Tutorial,
+    is UnifiedItem.CreatorDepletion,
+    is UnifiedItem.BreakReminder -> null
 }
 
-private fun isVideoItem(item: UnifiedItem): Boolean {
-    return when (item) {
-        is UnifiedItem.Feed -> {
-            val type = item.item.mediaType?.lowercase() ?: ""
-            val url = (item.item.mediaUrl ?: item.item.url ?: "").lowercase()
-            type.contains("video") || com.noslop.app.feeds.api.YouTubeInternalClient.extractVideoId(url) != null ||
-            url.contains("vimeo.com/") || url.endsWith(".mp4") || url.endsWith(".webm") ||
-            url.endsWith(".m3u8") || url.endsWith(".mpd")
-        }
-        is UnifiedItem.Mesh -> {
-            val type = (item.post.mediaType ?: item.post.clearnetMediaType ?: "").lowercase()
-            val url = (item.post.mediaUrl ?: item.post.clearnetUrl ?: "").lowercase()
-            type.contains("video") || url.endsWith(".mp4") || url.endsWith(".webm") || url.endsWith(".m3u8")
-        }
-        is UnifiedItem.Tutorial,
-        is UnifiedItem.CreatorDepletion,
-        is UnifiedItem.BreakReminder -> false
-    }
-}
+private fun isAudioItem(item: UnifiedItem): Boolean = kindOf(item) == com.noslop.app.feeds.MediaKind.AUDIO
 
-private fun isImageItem(item: UnifiedItem): Boolean {
-    return when (item) {
-        is UnifiedItem.Feed -> {
-            val type = item.item.mediaType?.lowercase() ?: ""
-            val mediaUrl = (item.item.mediaUrl ?: "").lowercase()
-            type == "image" || (mediaUrl.isNotBlank() && (mediaUrl.endsWith(".jpg") || mediaUrl.endsWith(".jpeg") || mediaUrl.endsWith(".png") || mediaUrl.endsWith(".webp") || mediaUrl.endsWith(".gif")) && item.item.url.isNullOrBlank())
-        }
-        is UnifiedItem.Mesh -> {
-            val type = (item.post.mediaType ?: item.post.clearnetMediaType ?: "").lowercase()
-            val mediaUrl = (item.post.mediaUrl ?: item.post.clearnetUrl ?: "").lowercase()
-            type == "image" || (mediaUrl.isNotBlank() && (mediaUrl.endsWith(".jpg") || mediaUrl.endsWith(".jpeg") || mediaUrl.endsWith(".png") || mediaUrl.endsWith(".webp") || mediaUrl.endsWith(".gif")) && item.post.content.isBlank())
-        }
-        is UnifiedItem.Tutorial,
-        is UnifiedItem.CreatorDepletion,
-        is UnifiedItem.BreakReminder -> false
-    }
-}
+private fun isVideoItem(item: UnifiedItem): Boolean = kindOf(item) == com.noslop.app.feeds.MediaKind.VIDEO
 
-private fun isArticleItem(item: UnifiedItem): Boolean {
-    return when (item) {
-        is UnifiedItem.Feed -> {
-            val type = item.item.mediaType?.lowercase() ?: ""
-            type == "article" || type.isEmpty() || (!isVideoItem(item) && !isAudioItem(item))
-        }
-        is UnifiedItem.Mesh -> {
-            val type = (item.post.mediaType ?: item.post.clearnetMediaType ?: "").lowercase()
-            type == "article" || type.isEmpty() || (!isVideoItem(item) && !isAudioItem(item))
-        }
-        is UnifiedItem.Tutorial,
-        is UnifiedItem.CreatorDepletion,
-        is UnifiedItem.BreakReminder -> false
-    }
-}
+private fun isImageItem(item: UnifiedItem): Boolean = kindOf(item) == com.noslop.app.feeds.MediaKind.IMAGE
+
+private fun isArticleItem(item: UnifiedItem): Boolean = kindOf(item) == com.noslop.app.feeds.MediaKind.ARTICLE
 
 @Composable
 fun FeedTutorialSlide(step: Int, onComplete: () -> Unit, bottomSlideOffset: Float = 0f, rightSlideOffset: Float = 0f) {

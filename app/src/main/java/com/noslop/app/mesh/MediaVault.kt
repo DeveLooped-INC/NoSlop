@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/MediaVault.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -68,9 +67,6 @@ object MediaVault {
         return masterKey
     }
 
-    /** True once [load] has run, whatever it found. */
-    fun isLoaded(): Boolean = loaded
-
     /**
      * Loads the media key, making it on first use. Called once from MediaManager.initialize, off the main
      * thread. [databaseEncrypted] must be asked after the database is open.
@@ -119,10 +115,4 @@ object MediaVault {
             !fileName.endsWith(".part") &&
             !fileName.endsWith(".enc-tmp") &&
             !fileName.endsWith(".plain-bak")
-
-    /** Test hook. */
-    internal fun setKeyForTesting(key: ByteArray?) {
-        masterKey = key
-        loaded = true
-    }
 }

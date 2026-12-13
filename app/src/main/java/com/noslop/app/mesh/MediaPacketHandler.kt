@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/MediaPacketHandler.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.data.*
@@ -32,7 +31,7 @@ class MediaPacketHandler(
             com.noslop.app.debug.Logger.warn(TAG, "Rejected MEDIA_CHUNK with invalid mediaId: ${chunk.mediaId}")
             return false
         }
-        // Round B (D03): chunks are never forwarded to other nodes (the relay-listener path streamed our
+        // Chunks are never forwarded to other nodes (the relay-listener path streamed our
         // own downloads to anyone who had registered for the media id, without an access check).
         MediaManager.handleMediaChunk(packet.senderId, chunk)
         return true

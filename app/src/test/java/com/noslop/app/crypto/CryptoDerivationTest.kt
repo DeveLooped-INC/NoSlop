@@ -38,14 +38,14 @@ class CryptoDerivationTest {
 
     @Test
     fun deriveTripcode_matchesGoldenVector() {
-        // GOLDEN (D10b): first 8 chars of base32(Argon2id(rawKey, salt "noslop-tag-v2", t=2,
+        // GOLDEN: first 8 chars of base32(Argon2id(rawKey, salt "noslop-tag-v2", t=2,
         // m=19456 KiB, p=1, 16 bytes)). Independently computed with argon2-cffi.
         assertEquals("wdbuab42", CryptoService.deriveTripcode(knownRawPubKey))
     }
 
     @Test
     fun deriveLegacyTripcode_matchesGoldenVector() {
-        // GOLDEN: the pre-D10b tag, first 6 chars of base32(SHA3-256(rawKey)). Independently computed.
+        // GOLDEN: the old 6-character tag, first 6 chars of base32(SHA3-256(rawKey)). Independently computed.
         assertEquals("aufeq4", CryptoService.deriveLegacyTripcode(knownRawPubKey))
     }
 

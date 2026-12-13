@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/ArticleRequestPolicy.kt
 package com.noslop.app.ui
 
 import java.util.Locale
@@ -7,7 +6,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /*
  * --- NOSLOP_ARTICLE_BLOCKING_V1 ---
  * Which requests the in-app article view lets through. Only used with Route Clearnet via Tor off:
- * with it on, the article view is never shown (C04, MediaComponents.ArticleWebViewDialog).
+ * with it on, the article view is never shown (MediaComponents.ArticleWebViewDialog).
  *
  * Owner decision B (2026-12-04): block third-party scripts and iframes plus a small built-in list of
  * tracker hosts; allow third-party images. Third-party stylesheets, fonts and audio/video are allowed

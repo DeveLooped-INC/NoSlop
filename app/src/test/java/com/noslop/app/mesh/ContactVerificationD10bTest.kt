@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/ContactVerificationD10bTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -30,7 +29,7 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Round D10b: contact verification without manual steps, automatic key changes, the 8-character
+ * Contact verification without manual steps, automatic key changes, the 8-character
  * Argon2id tag and its one-time migration, and key-only matching. Real repository, handlers and
  * Room database (in memory); nothing under test is mocked.
  */

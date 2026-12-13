@@ -79,7 +79,7 @@ class MediaProxyServiceTest {
 
     @Test
     fun parseRange_startAtOrPastTotalLength_returnsUnsatisfiable() {
-        // S13: bytes=100- on 100-byte file must return HTTP 416
+        // bytes=100- on 100-byte file must return HTTP 416
         assertEquals(MediaProxyService.RangeResult.Unsatisfiable, MediaProxyService.parseRange("bytes=100-", 100))
         assertEquals(MediaProxyService.RangeResult.Unsatisfiable, MediaProxyService.parseRange("bytes=150-200", 100))
     }
@@ -97,9 +97,9 @@ class MediaProxyServiceTest {
 
     @Test
     fun parseRange_missingHyphenOrMultipleHyphens_returnsUnsatisfiable() {
-        // U11: Single value without hyphen is malformed
+        // Single value without hyphen is malformed
         assertEquals(MediaProxyService.RangeResult.Unsatisfiable, MediaProxyService.parseRange("bytes=5", 100))
-        // U11: Multiple split components is unsupported / malformed
+        // Multiple split components is unsupported / malformed
         assertEquals(MediaProxyService.RangeResult.Unsatisfiable, MediaProxyService.parseRange("bytes=5-10-20", 100))
         // Lone hyphen without values
         assertEquals(MediaProxyService.RangeResult.Unsatisfiable, MediaProxyService.parseRange("bytes=-", 100))

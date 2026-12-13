@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/TorLookaheadTest.kt
 package com.noslop.app.ui
 
 import kotlinx.coroutines.delay

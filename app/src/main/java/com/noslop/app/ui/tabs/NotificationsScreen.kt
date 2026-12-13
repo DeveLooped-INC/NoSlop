@@ -226,7 +226,7 @@ fun NotificationCard(
         }
 
         if (notif.type == "CONNECTION_REQUEST") {
-            // D10b: who is asking (name.tag) and the check code to compare before accepting.
+            // Who is asking (name.tag) and the check code to compare before accepting.
             if (requester != null && viewModel != null && requester.relationship == com.noslop.app.data.PeerRelationship.INCOMING_PENDING) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Column(modifier = Modifier.fillMaxWidth().padding(start = 64.dp)) {

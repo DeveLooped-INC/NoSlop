@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/util/UpdateChecker.kt
 package com.noslop.app.util
 
 import androidx.annotation.Keep

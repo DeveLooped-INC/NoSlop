@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/components/UpdateStarter.kt
 package com.noslop.app.ui.components
 
 import androidx.activity.compose.rememberLauncherForActivityResult

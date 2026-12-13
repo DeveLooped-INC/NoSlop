@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/PeerCooldownRestoreTest.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.data.FakePeerDao
@@ -13,10 +12,10 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Round R1 — regression restore of the peer failure cooldown (see the git-history review):
+ * The peer failure cooldown, restored after a review of the git history:
  *  - failures only accumulate within 5 minutes (was 2 h since 679a5a1/fd958b9),
  *  - cooldown 30 s → 60 s → 120 s max,
- *  - an authenticated packet from the peer clears its cooldown (F18, removed in 4579860),
+ *  - an authenticated packet from the peer clears its cooldown (removed in 4579860),
  *  - only background presence is skipped for a peer in cooldown, DM receipts never count, and
  *    handshakes use the priority pool (439c83b / 34770ba / 3c766cb).
  */
@@ -116,7 +115,6 @@ class PeerCooldownRestoreTest {
 
         assertFalse(MeshTransport.countsAsPeerFailure("DM_ACK"))
         assertFalse(MeshTransport.countsAsPeerFailure("TYPING"))
-        assertFalse(MeshTransport.countsAsPeerFailure("READ_RECEIPT"))
         assertTrue(MeshTransport.countsAsPeerFailure("POST"))
         assertTrue(MeshTransport.countsAsPeerFailure("MESSAGE"))
 

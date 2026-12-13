@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/components/ClearnetShareTest.kt
 package com.noslop.app.ui.components
 
 import org.junit.Assert.assertEquals

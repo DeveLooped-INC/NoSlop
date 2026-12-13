@@ -34,6 +34,11 @@ contacts or messages, and neither can update the other. To move from one to the 
 in the first (Settings → Backup) and restore it in the second with your Word Cloud. Don't run the same
 identity in both at once: an identity's onion address can only be hosted by one copy.
 
+**Moving to a new phone** works the same way: export a backup on the old phone (Settings → Data & Backup
+→ Export Profile), then choose Restore from Backup Archive on the new phone and enter your Word Cloud.
+Android's own phone-to-phone transfer doesn't copy NoSlop (its data is locked to the old phone's
+hardware keys). Steps in [SUPPORT.md](SUPPORT.md#moving-to-a-new-phone).
+
 Since 0.8.1-alpha each build (and each debug build) uses its own network ports, so both can run at the
 same time. On older versions, with both installed, one of them could send messages but not receive them.
 

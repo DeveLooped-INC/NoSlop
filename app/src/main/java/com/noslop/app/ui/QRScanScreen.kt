@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/QRScanScreen.kt
 @file:kotlin.OptIn(com.google.accompanist.permissions.ExperimentalPermissionsApi::class)
 package com.noslop.app.ui
 
@@ -79,7 +78,7 @@ fun QRScanScreen(
     var scannedRawData by remember { mutableStateOf<String?>(null) }
     var parsedPeer by remember { mutableStateOf<QRScannedPeer?>(null) }
     var showConfirmDialog by remember { mutableStateOf(false) }
-    // D10b: where the identity came from (camera, picture or paste); only a camera scan verifies.
+    // Where the identity came from (camera, picture or paste); only a camera scan verifies.
     var scanSource by remember { mutableStateOf(com.noslop.app.data.ContactIntro.QR_CAMERA) }
     
     var showManualEntry by remember { mutableStateOf(false) }
@@ -425,7 +424,7 @@ private fun decodeQrFromUri(context: Context, uri: Uri, onResult: (String?) -> U
                 android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
                     decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
                     decoder.isMutableRequired = true
-                    // R5: a full-resolution camera photo is ~12-50 MP; keep the longest side within
+                    // A full-resolution camera photo is ~12-50 MP; keep the longest side within
                     // MAX_GALLERY_QR_SIDE so decoding stays fast and cannot run out of memory.
                     val w = info.size.width
                     val h = info.size.height
@@ -458,11 +457,11 @@ private fun decodeQrFromUri(context: Context, uri: Uri, onResult: (String?) -> U
     }
 }
 
-/** R5: longest side a gallery image is decoded at. */
+/** Longest side a gallery image is decoded at. */
 private const val MAX_GALLERY_QR_SIDE = 2048
 
 /**
- * R5: decodes a QR code from an image picked from the gallery (ARGB pixels). Pure, so it is unit tested.
+ * Decodes a QR code from an image picked from the gallery (ARGB pixels). Pure, so it is unit tested.
  *
  * The gallery path used to make one attempt: full-size RGB, no TRY_HARDER, no inverted pass, and
  * transparent pixels read as black. So a light-on-dark code, a PNG with a transparent background, or a
@@ -701,7 +700,7 @@ fun CameraScanPreview(onBarcodeDetected: (String) -> Unit) {
 }
 
 /**
- * D10b: what the user checks before sending a request to a scanned identity: the name with the tag
+ * What the user checks before sending a request to a scanned identity: the name with the tag
  * derived from the key (never the tag written in the code), the check code to compare with the other
  * person's own ID card, where the code came from, and warnings for an edited tag or a familiar name.
  */

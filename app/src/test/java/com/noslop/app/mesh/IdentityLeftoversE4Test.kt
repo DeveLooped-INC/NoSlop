@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Round E4 (review D04 leftovers, and the GROUP_QUERY refusals seen on device after E2):
+ * Leftovers of the two-identity routing, and the GROUP_QUERY refusals seen on device after envelope signing:
  *
  *  - Reactions and votes on posts and comments go out as the identity that comments on that post
  *    (the creator identity on creator posts); taking one back goes out as the identity that made it.
@@ -143,7 +143,7 @@ class IdentityLeftoversE4Test {
     fun takingBackAReaction_goesOutFromTheIdentityThatMadeIt() = runBlocking<Unit> {
         repo.putAppSetting("is_creator_enabled", "true")
         val creatorPost = repo.composeAndBroadcastPost("creator post")!!
-        // A reaction made by the personal identity before this round.
+        // A reaction made by the personal identity in an older build.
         val oldId = "${creatorPost.id}_${alice.publicKeyB64}_like"
         db.reactionDao().insertReaction(MeshReaction(
             id = oldId, postId = creatorPost.id, authorPublicKeyB64 = alice.publicKeyB64,
@@ -214,7 +214,7 @@ class IdentityLeftoversE4Test {
         delay(300)
         for ((_, packet) in sentOfType("GROUP_QUERY")) {
             val query = packet.getGroupQueryPayload()!!
-            assertEquals("requester and sender must match, or the answer is a refusal (G1)", query.requesterId, packet.senderId)
+            assertEquals("requester and sender must match, or the answer is a refusal", query.requesterId, packet.senderId)
             assertEquals(creator.publicKeyB64, query.requesterId)
         }
     }

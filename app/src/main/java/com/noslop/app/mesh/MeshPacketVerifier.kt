@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/MeshPacketVerifier.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.crypto.CryptoService
@@ -25,17 +24,15 @@ import com.noslop.app.debug.Logger
  * of them, and the redundancy is the point — a reconstruction mistake here
  * costs relay reach for one packet type instead of breaking the app.
  *
- * THE RECONSTRUCTION RISK, STATED PLAINLY
- * The strings below are copies of the ones in the handlers, because the signed
- * payload format is a `|`-delimited concatenation with no canonical encoder to
- * share. If a handler's format changes and this file is not updated in the same
- * commit, valid packets start being dropped. Two mitigations: [enforce] turns
- * dropping off without a code change, and MeshPacketVerifierTest restates every
- * format independently so a one-sided edit fails the build.
- *
- * The real fix is to collapse both copies onto one canonical, injection-safe
- * encoder — see FINDINGS.md #4, which also covers why `|` concatenation over
- * user-controlled free text is a signature-canonicalisation bug in its own right.
+ * ONE FORMAT PER TYPE
+ * NOSLOP_CANONICAL_SIGNATURES_ONLY_V1 (pre-audit cleanup, Dec 2026): every type
+ * below accepts exactly the form current Legacy and MVP senders sign, built with
+ * the length-prefixed CryptoService.encodeForSigning (or a canonical* helper on
+ * top of it). The older `|`-joined and `:`-joined forms, and the forms that left
+ * fields unsigned, are refused. Where a format is shared by sender, handler and
+ * this class, it lives in one function (SigningPayloads, canonical* helpers), so
+ * the copies cannot drift. MeshPacketVerifierTest restates each format
+ * independently, and [enforce] stays as a kill switch.
  */
 object MeshPacketVerifier {
 
@@ -50,7 +47,7 @@ object MeshPacketVerifier {
 
         /**
          * Nothing checkable at this layer: no envelope signature by design
-         * (TYPING, READ_RECEIPT), authenticated elsewhere (MESSAGE via AEAD,
+         * (TYPING), authenticated elsewhere (MESSAGE via AEAD,
          * SYNC_* per inner item), or needs stored state to resolve the signer
          * (GROUP_UPDATE, GROUP_SYNC). Also returned for a malformed or absent
          * payload, so that rejecting junk stays the handler's job and this class
@@ -66,13 +63,13 @@ object MeshPacketVerifier {
      * setting, on purpose — this should be a deliberate act.
      */
     @Volatile
-    var enforce: Boolean = true
+    internal var enforce: Boolean = true
 
     /** What was signed, and by whom, for the types we can check statelessly. */
     private data class Signed(val payload: String, val signature: String?, val signerPublicKeyB64: String?)
 
     fun verify(packet: NetworkPacket): Verdict {
-        // S14: Check for known structural violations before describe to prevent relay bypass
+        // Check for known structural violations before describe to prevent relay bypass
         if (packet.type == "POST") {
             val p = packet.getPostPayload()
             if (p != null) {
@@ -178,73 +175,32 @@ object MeshPacketVerifier {
             Signed(com.noslop.app.crypto.CryptoService.encodeForSigning(p.postId, p.authorId, p.timestamp.toString()), p.signature, p.authorId)
         }
 
-        // --- CommentPacketHandler ---
+        // --- CommentPacketHandler. NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: formats live in SigningPayloads. ---
         "COMMENT" -> packet.getCommentPayload()?.let { p ->
-            val mediaHash = p.comment.mediaMetadata?.sha256
-            val encV2 = if (mediaHash != null) {
-                com.noslop.app.crypto.CryptoService.encodeForSigning(
-                    p.postId, p.comment.id, p.comment.content, p.comment.timestamp.toString(), p.comment.authorAvatarB64, mediaHash
-                )
-            } else null
-            val encWithAvatar = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                p.postId, p.comment.id, p.comment.content, p.comment.timestamp.toString(), p.comment.authorAvatarB64
+            val c = p.comment
+            val mediaHash = c.mediaMetadata?.sha256
+            val matched = SigningPayloads.verifyComment(
+                p.postId, c.id, c.content, c.timestamp, c.authorAvatarB64, mediaHash, c.signature, c.authorId
             )
-            val encNoAvatar = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                p.postId, p.comment.id, p.comment.content, p.comment.timestamp.toString()
-            )
-            var pipePayload = "${p.postId}|${p.comment.id}|${p.comment.content}|${p.comment.timestamp}"
-            if (p.comment.authorAvatarB64 != null) pipePayload += "|${p.comment.authorAvatarB64}"
-
-            val sig = p.comment.signature
-            val signer = p.comment.authorId
-            val matchedPayload = when {
-                sig != null && encV2 != null && com.noslop.app.crypto.CryptoService.verify(encV2, sig, signer) -> encV2
-                sig != null && com.noslop.app.crypto.CryptoService.verify(encWithAvatar, sig, signer) -> encWithAvatar
-                sig != null && com.noslop.app.crypto.CryptoService.verify(encNoAvatar, sig, signer) -> encNoAvatar
-                sig != null && com.noslop.app.crypto.CryptoService.verify(pipePayload, sig, signer) -> pipePayload
-                else -> encWithAvatar
+            val payload = if (matched == SigningPayloads.CommentSignature.WITH_MEDIA_HASH) {
+                SigningPayloads.comment(p.postId, c.id, c.content, c.timestamp, c.authorAvatarB64, mediaHash)
+            } else {
+                SigningPayloads.comment(p.postId, c.id, c.content, c.timestamp, c.authorAvatarB64)
             }
-            Signed(matchedPayload, sig, signer)
+            Signed(payload, c.signature, c.authorId)
         }
 
         "EDIT_COMMENT" -> packet.getEditCommentPayload()?.let { p ->
-            val encWithAvatar = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                p.postId, p.commentId, p.content, p.timestamp.toString(), p.authorAvatarB64
-            )
-            val encNoAvatar = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                p.postId, p.commentId, p.content, p.timestamp.toString()
-            )
-            var pipePayload = "${p.postId}|${p.commentId}|${p.content}|${p.timestamp}"
-            if (p.authorAvatarB64 != null) pipePayload += "|${p.authorAvatarB64}"
-
-            val sig = p.signature
-            val signer = p.authorId
-            val matchedPayload = when {
-                sig != null && com.noslop.app.crypto.CryptoService.verify(encWithAvatar, sig, signer) -> encWithAvatar
-                sig != null && com.noslop.app.crypto.CryptoService.verify(encNoAvatar, sig, signer) -> encNoAvatar
-                sig != null && com.noslop.app.crypto.CryptoService.verify(pipePayload, sig, signer) -> pipePayload
-                else -> encWithAvatar
-            }
-            Signed(matchedPayload, sig, signer)
+            Signed(SigningPayloads.comment(p.postId, p.commentId, p.content, p.timestamp, p.authorAvatarB64), p.signature, p.authorId)
         }
 
         "DELETE_COMMENT" -> packet.getDeleteCommentPayload()?.let { p ->
-            val enc = com.noslop.app.crypto.CryptoService.encodeForSigning(p.postId, p.commentId, p.authorId, p.timestamp.toString())
-            val pipe = "${p.postId}|${p.commentId}|${p.authorId}|${p.timestamp}"
-            val sig = p.signature
-            val signer = p.authorId
-            val matched = if (sig != null && com.noslop.app.crypto.CryptoService.verify(pipe, sig, signer)) pipe else enc
-            Signed(matched, sig, signer)
+            Signed(SigningPayloads.deleteComment(p.postId, p.commentId, p.authorId, p.timestamp), p.signature, p.authorId)
         }
 
         // --- ReactionPacketHandler ---
         "REACTION" -> packet.getReactionPayload()?.let { p ->
-            val enc = com.noslop.app.crypto.CryptoService.encodeForSigning(p.postId, p.reactionType, p.authorId, p.timestamp.toString())
-            val pipe = "${p.postId}|${p.reactionType}|${p.authorId}|${p.timestamp}"
-            val sig = p.signature
-            val signer = p.authorId
-            val matched = if (sig != null && com.noslop.app.crypto.CryptoService.verify(enc, sig, signer)) enc else pipe
-            Signed(matched, sig, signer)
+            Signed(SigningPayloads.reaction(p.postId, p.reactionType, p.authorId, p.timestamp), p.signature, p.authorId)
         }
 
         "VOTE" -> packet.getVotePayload()?.let { p ->
@@ -290,104 +246,44 @@ object MeshPacketVerifier {
                     intro = it.intro
                 )
 
-                val encPayload = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                    it.fromUserId, it.fromUsername, it.fromHomeNode, it.timestamp.toString(),
-                    it.authorAvatarB64, it.bio.takeIf { b -> !b.isNullOrBlank() }
-                )
-                val encPayload4 = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                    it.fromUserId, it.fromUsername, it.fromHomeNode, it.timestamp.toString()
-                )
-                var pipePayload = "${it.fromUserId}|${it.fromUsername}|${it.fromHomeNode}|${it.timestamp}"
-                if (it.authorAvatarB64 != null) pipePayload += "|${it.authorAvatarB64}"
-                if (!it.bio.isNullOrBlank()) pipePayload += "|${it.bio}"
-
-                if (sig != null && CryptoService.verify(v2Payload, sig, signer)) {
-                    Signed(v2Payload, sig, signer)
-                } else if (sig != null && CryptoService.verify(pipePayload, sig, signer)) {
-                    Signed(pipePayload, sig, signer)
-                } else if (sig != null && CryptoService.verify(encPayload4, sig, signer)) {
-                    Signed(encPayload4, sig, signer)
-                } else {
-                    Signed(encPayload, sig, signer)
-                }
+                // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: v2 only, as HandshakePacketHandler accepts.
+                Signed(v2Payload, sig, signer)
             }
         }
 
         "CONNECTION_REJECTED" -> packet.getConnectionRejectedPayload()?.let { p ->
-            val enc = com.noslop.app.crypto.CryptoService.encodeForSigning(p.fromUserId, p.timestamp.toString())
-            val pipe = "${p.fromUserId}|${p.timestamp}"
-            val sig = packet.signature ?: p.signature
-            val signer = p.fromUserId
-            val matched = if (sig != null && com.noslop.app.crypto.CryptoService.verify(pipe, sig, signer)) pipe else enc
-            Signed(matched, sig, signer)
+            Signed(com.noslop.app.crypto.CryptoService.encodeForSigning(p.fromUserId, p.timestamp.toString()), packet.signature ?: p.signature, p.fromUserId)
         }
 
-        // S2 (round E2): v2 only; the signature covers the onion address (see HandshakePacketHandler).
+        // v2 only; the signature covers the onion address (see HandshakePacketHandler).
         "ANNOUNCE_PEER" -> packet.getAnnouncePeerPayload()?.let { p ->
             Signed(com.noslop.app.crypto.CryptoService.canonicalAnnouncePeerV2(p.authorId, p.onionAddress, p.timestamp), p.signature, p.authorId)
         }
 
         "ANNOUNCE_DISCOVERABLE" -> packet.getAnnounceDiscoverablePayload()?.let { p ->
-            val full = "${p.authorId}:${p.handle}:${p.onionAddress}:${p.encPublicKey}:${p.isCreator}:" +
-                "${p.fundMeLink ?: ""}:${p.authorAvatarB64 ?: ""}:${p.bio ?: ""}:${p.timestamp}"
-            val noBio = "${p.authorId}:${p.handle}:${p.onionAddress}:${p.encPublicKey}:${p.isCreator}:" +
-                "${p.fundMeLink ?: ""}:${p.authorAvatarB64 ?: ""}:${p.timestamp}"
-            val simple = "${p.authorId}:${p.handle}:${p.onionAddress}:${p.encPublicKey}:${p.isCreator}:${p.timestamp}"
-            val pipe = "${p.authorId}|${p.handle}|${p.onionAddress}|${p.encPublicKey}|${p.isCreator}|${p.timestamp}"
-            val sig = p.signature
-            val signer = p.authorId
-            val matched = when {
-                sig != null && com.noslop.app.crypto.CryptoService.verify(full, sig, signer) -> full
-                sig != null && com.noslop.app.crypto.CryptoService.verify(noBio, sig, signer) -> noBio
-                sig != null && com.noslop.app.crypto.CryptoService.verify(simple, sig, signer) -> simple
-                sig != null && com.noslop.app.crypto.CryptoService.verify(pipe, sig, signer) -> pipe
-                else -> full
-            }
-            Signed(matched, sig, signer)
+            Signed(
+                SigningPayloads.announceDiscoverable(
+                    p.authorId, p.handle, p.onionAddress, p.encPublicKey, p.isCreator, p.fundMeLink, p.authorAvatarB64, p.bio, p.timestamp
+                ),
+                p.signature, p.authorId
+            )
         }
 
-        // Senders (MeshSocialRepository.broadcastIdentityUpdate / broadcastCreatorIdentityUpdate) sign
-        // the encodeForSigning form; HandshakePacketHandler.handleIdentityUpdate accepts it and the older
-        // pipe form (2026-10-09). This copy used to check the pipe form only, so every IDENTITY_UPDATE was
-        // INVALID here and dropped before reaching the handler.
+        // Senders (MeshSocialRepository.broadcastIdentityUpdate / broadcastCreatorIdentityUpdate) sign the
+        // encodeForSigning form, the only one accepted here and in HandshakePacketHandler.handleIdentityUpdate.
         "IDENTITY_UPDATE" -> packet.getIdentityUpdatePayload()?.let { p ->
-            val enc = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                p.userId, p.handle, p.timestamp.toString(), p.authorAvatarB64, p.bio
+            Signed(
+                com.noslop.app.crypto.CryptoService.encodeForSigning(p.userId, p.handle, p.timestamp.toString(), p.authorAvatarB64, p.bio),
+                p.signature, p.userId
             )
-            var pipe = "${p.userId}|${p.handle}|${p.timestamp}"
-            if (p.authorAvatarB64 != null) pipe += "|${p.authorAvatarB64}"
-            if (!p.bio.isNullOrBlank()) pipe += "|${p.bio}"
-            val sig = p.signature
-            val signer = p.userId
-            val matched = if (com.noslop.app.crypto.CryptoService.verify(enc, sig, signer)) enc else pipe
-            Signed(matched, sig, signer)
         }
 
         "USER_EXIT" -> packet.getUserExitPayload()?.let { p ->
-            val enc = com.noslop.app.crypto.CryptoService.encodeForSigning(p.userId, p.timestamp.toString())
-            val pipe = "${p.userId}|${p.timestamp}"
-            val sig = p.signature
-            val signer = p.userId
-            val matched = if (sig != null && com.noslop.app.crypto.CryptoService.verify(pipe, sig, signer)) pipe else enc
-            Signed(matched, sig, signer)
+            Signed(com.noslop.app.crypto.CryptoService.encodeForSigning(p.userId, p.timestamp.toString()), p.signature, p.userId)
         }
 
         "PEER_REMOVED" -> packet.getPeerRemovedPayload()?.let { p ->
-            val enc = com.noslop.app.crypto.CryptoService.encodeForSigning(p.userId, p.timestamp.toString())
-            val pipe = "${p.userId}|${p.timestamp}"
-            val sig = p.signature
-            val signer = p.userId
-            val matched = if (sig != null && com.noslop.app.crypto.CryptoService.verify(pipe, sig, signer)) pipe else enc
-            Signed(matched, sig, signer)
-        }
-
-        "FOLLOW", "UNFOLLOW" -> packet.getFollowPayload()?.let { p ->
-            val enc = com.noslop.app.crypto.CryptoService.encodeForSigning(p.followedPublicKeyB64, p.followerPublicKeyB64, p.timestamp.toString())
-            val pipe = "${p.followedPublicKeyB64}|${p.followerPublicKeyB64}|${p.timestamp}"
-            val sig = p.signature
-            val signer = p.followerPublicKeyB64
-            val matched = if (sig != null && com.noslop.app.crypto.CryptoService.verify(enc, sig, signer)) enc else pipe
-            Signed(matched, sig, signer)
+            Signed(com.noslop.app.crypto.CryptoService.encodeForSigning(p.userId, p.timestamp.toString()), p.signature, p.userId)
         }
 
         "GROUP_INVITE" -> packet.getGroupInvitePayload()?.let { p ->
@@ -406,20 +302,6 @@ object MeshPacketVerifier {
                 )
                 if (CryptoService.verify(encCanonical, p.signature, candidate)) {
                     return@let Signed(encCanonical, p.signature, candidate)
-                }
-
-                // U03: 7-field legacy invite ONLY permitted if admin self-signed AND all unsigned fields are empty
-                val unsignedFieldsEmpty = p.description.isNullOrEmpty() && p.avatarB64.isNullOrEmpty() &&
-                    p.adminOnion.isNullOrEmpty() && p.adminEncPublicKey.isNullOrEmpty() &&
-                    p.memberDetails.isNullOrEmpty() && p.memberHandles.isNullOrEmpty()
-                if (candidate == p.adminPublicKeyB64 && unsignedFieldsEmpty) {
-                    val enc7Field = com.noslop.app.crypto.CryptoService.encodeForSigning(
-                        p.groupId, p.title, candidate, p.timestamp.toString(),
-                        sortedMembers, p.allowMemberInvites.toString(), p.allowMemberSelfRemove.toString()
-                    )
-                    if (CryptoService.verify(enc7Field, p.signature, candidate)) {
-                        return@let Signed(enc7Field, p.signature, candidate)
-                    }
                 }
             }
             val fallbackCanonical = canonicalGroupInvitePayload(
@@ -448,8 +330,8 @@ object MeshPacketVerifier {
         // SYNC_REQUEST / SYNC_RESPONSE / INVENTORY_SYNC_REQUEST (inner items
         // verified individually by SyncPacketHandler), GROUP_UPDATE and
         // GROUP_SYNC (signer resolved against stored group state), GROUP_QUERY
-        // (no inner signature), TYPING and READ_RECEIPT (no inner signature by design).
-        // Since round E2 every packet has already passed the envelope signature check
+        // (no inner signature), TYPING (no inner signature by design).
+        // Every packet has already passed the envelope signature check
         // (EnvelopeAuth, in MeshTransport) by the time it gets here.
         else -> null
     }

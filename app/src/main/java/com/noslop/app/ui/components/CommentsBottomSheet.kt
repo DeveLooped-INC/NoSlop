@@ -639,12 +639,7 @@ fun CommentItem(
                                votes.map { it.voteType to it.authorPublicKeyB64 }
             val grouped = allReactions.groupBy { it.first }
             
-            val emojiMap = mapOf(
-                "like" to "❤️", "upvote" to "👍", "laugh" to "😂", "fire" to "🔥", "wow" to "😮",
-                "celebrate" to "🎉", "insightful" to "💡", "clap" to "👏", "gem" to "💎",
-                "sad" to "😢", "angry" to "😡", "shocked" to "😱", "thinking" to "🤔", "mindblown" to "🤯", "mindful" to "🧘",
-                "downvote" to "👎", "slop" to "💩", "vomit" to "🤮", "clown" to "🤡", "noslop" to "🚫"
-            )
+            val emojiMap = com.noslop.app.data.Reactions.EMOJI
 
             Row(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 grouped.forEach { (type, reacts) ->
@@ -668,12 +663,7 @@ fun CommentItem(
 
         if (showReactionPicker) {
             val emojis = listOf("upvote", "like", "fire", "laugh", "insightful", "sad", "downvote", "slop")
-            val emojiMap = mapOf(
-                "like" to "❤️", "upvote" to "👍", "laugh" to "😂", "fire" to "🔥", "wow" to "😮",
-                "celebrate" to "🎉", "insightful" to "💡", "clap" to "👏", "gem" to "💎",
-                "sad" to "😢", "angry" to "😡", "shocked" to "😱", "thinking" to "🤔", "mindblown" to "🤯", "mindful" to "🧘",
-                "downvote" to "👎", "slop" to "💩", "vomit" to "🤮", "clown" to "🤡", "noslop" to "🚫"
-            )
+            val emojiMap = com.noslop.app.data.Reactions.EMOJI
             Row(
                 modifier = Modifier
                     .padding(top = 8.dp)

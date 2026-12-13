@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/Packets.kt
 package com.noslop.app.mesh
 
 import androidx.annotation.Keep
@@ -83,7 +82,7 @@ data class MediaRequestPayload(
     @SerializedName("access_key") val accessKey: String? = null,
     @SerializedName("hls_file") val hlsFile: String? = null,
     @SerializedName("origin_onion") val originOnion: String? = null,
-    /** Round B: request time, covered by the envelope signature (replay window for unknown requesters). */
+    /** Request time, covered by the envelope signature (replay window for unknown requesters). */
     @SerializedName("timestamp") val timestamp: Long? = null
 )
 
@@ -133,7 +132,7 @@ data class PeerHandshakePayload(
     @SerializedName("in_reply_to_nonce") val inReplyToNonce: String? = null,
     @SerializedName("target_user_id") val targetUserId: String? = null,
     val version: Int = 1,
-    /** D10b: ContactIntro.QR_CAMERA when the requester scanned our QR code with the camera; signed. */
+    /** ContactIntro.QR_CAMERA when the requester scanned our QR code with the camera; signed. */
     @SerializedName("intro") val intro: String? = null
 )
 
@@ -284,15 +283,6 @@ data class DeleteMessagePayload(
     val timestamp: Long,
     val signature: String,
     @SerializedName("group_id") val groupId: String? = null
-)
-
-@Keep
-data class FollowPayload(
-    @SerializedName("followed_public_key") val followedPublicKeyB64: String,
-    @SerializedName("follower_public_key") val followerPublicKeyB64: String,
-    val timestamp: Long,
-    val signature: String,
-    val action: String = "follow" // "follow" or "unfollow"
 )
 
 @Keep
@@ -505,13 +495,13 @@ data class DmAckPayload(
     /**
      * The legacy acknowledgement: "ACK" sealed exactly like a MESSAGE (same AAD label). Still sent
      * to peers not yet known to read [ackCiphertext], since earlier builds only check this one;
-     * blank once the peer has sent us a domain-separated ACK itself (D05).
+     * blank once the peer has sent us a domain-separated ACK itself.
      */
     val nonce: String,
     val ciphertext: String,
     val timestamp: Long? = null,
     @SerializedName("v") val v: Int = 2,
-    /** D05: "ACK" sealed under the acknowledgement AAD label (CryptoService.DM_AAD_ACK). */
+    /** "ACK" sealed under the acknowledgement AAD label (CryptoService.DM_AAD_ACK). */
     @SerializedName("ack_nonce") val ackNonce: String? = null,
     @SerializedName("ack_ciphertext") val ackCiphertext: String? = null
 )
@@ -520,13 +510,6 @@ data class DmAckPayload(
 data class TypingPayload(
     @SerializedName("chat_with_peer_pub") val chatWithPeerPub: String,
     @SerializedName("is_typing") val isTyping: Boolean,
-    val timestamp: Long
-)
-
-@Keep
-data class ReadReceiptPayload(
-    @SerializedName("message_id") val messageId: String,
-    @SerializedName("reader_public_key") val readerPublicKeyB64: String,
     val timestamp: Long
 )
 
@@ -601,11 +584,11 @@ data class NetworkPacket(
     var signature: String? = null,
     val type: String,
     val payload: JsonElement? = null,
-    /** C09 (round E2): envelope signature version ([EnvelopeAuth.VERSION]). */
+    /** Envelope signature version ([EnvelopeAuth.VERSION]). */
     @SerializedName("env_v") val envV: Int? = null,
-    /** C09: when the envelope was signed (ms); checked against [EnvelopeAuth.MAX_SKEW_MS]. */
+    /** When the envelope was signed (ms); checked against [EnvelopeAuth.MAX_SKEW_MS]. */
     @SerializedName("env_ts") val envTs: Long? = null,
-    /** C09: Ed25519 signature by [senderId] over everything but `hops` ([EnvelopeAuth.signingString]). */
+    /** Ed25519 signature by [senderId] over everything but `hops` ([EnvelopeAuth.signingString]). */
     @SerializedName("env_sig") val envSig: String? = null
 ) {
     fun toJson(): String = com.noslop.app.util.Json.gson.toJson(this)
@@ -688,10 +671,6 @@ data class NetworkPacket(
     } else null
 
 
-    fun getFollowPayload(): FollowPayload? = if ((type == "FOLLOW" || type == "UNFOLLOW") && payload != null) {
-        com.noslop.app.util.Json.gson.fromJson(payload, FollowPayload::class.java)
-    } else null
-
     fun getGroupInvitePayload(): GroupInvitePayload? = if (type == "GROUP_INVITE" && payload != null) {
         com.noslop.app.util.Json.gson.fromJson(payload, GroupInvitePayload::class.java)
     } else null
@@ -722,10 +701,6 @@ data class NetworkPacket(
 
     fun getTypingPayload(): TypingPayload? = if (type == "TYPING" && payload != null) {
         com.noslop.app.util.Json.gson.fromJson(payload, TypingPayload::class.java)
-    } else null
-
-    fun getReadReceiptPayload(): ReadReceiptPayload? = if (type == "READ_RECEIPT" && payload != null) {
-        com.noslop.app.util.Json.gson.fromJson(payload, ReadReceiptPayload::class.java)
     } else null
 
     fun getInventorySyncRequestPayload(): InventorySyncRequestPayload? = if (type == "INVENTORY_SYNC_REQUEST" && payload != null) {

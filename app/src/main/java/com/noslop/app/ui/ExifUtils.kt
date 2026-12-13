@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/ExifUtils.kt
 package com.noslop.app.ui
 
 import android.content.Context

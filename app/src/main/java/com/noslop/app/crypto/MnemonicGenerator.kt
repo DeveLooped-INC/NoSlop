@@ -258,7 +258,7 @@ object MnemonicGenerator {
         Logger.info(TAG, "Deriving seed from mnemonic...")
         
         val saltBytes = "mnemonic$salt".toByteArray(Charsets.UTF_8)
-        // C14: Bouncy Castle lightweight implementation ensures PBKDF2-HMAC-SHA512 works on API 24-25
+        // Bouncy Castle lightweight implementation ensures PBKDF2-HMAC-SHA512 works on API 24-25
         val seed = try {
             val gen = org.bouncycastle.crypto.generators.PKCS5S2ParametersGenerator(
                 org.bouncycastle.crypto.digests.SHA512Digest()
@@ -276,7 +276,7 @@ object MnemonicGenerator {
     }
 
     /**
-     * R5: the canonical form of a Word Cloud as typed: trimmed, lower case, single spaces. Generated
+     * The canonical form of a Word Cloud as typed: trimmed, lower case, single spaces. Generated
      * phrases are already in this form; keyboards add capitals (first word), trailing spaces and
      * line breaks. New backups are encrypted under this form (BackupManager.exportData).
      */
@@ -284,7 +284,7 @@ object MnemonicGenerator {
         mnemonic.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
     /**
-     * R5: the forms of [entered] a backup may have been encrypted under. Until this round the export
+     * The forms of [entered] a backup may have been encrypted under. Older builds' exports
      * used the Word Cloud exactly as typed, so an archive made with an auto-capitalised first word or
      * a trailing space only opens with that exact string. The canonical form comes first.
      */

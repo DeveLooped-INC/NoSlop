@@ -1,5 +1,3 @@
-// app/src/main/java/com/noslop/app/data/NoSlopDatabase.kt
-// FILE: app/src/main/java/com/noslop/app/data/NoSlopDatabase.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -7,7 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-// Schema Version 14 (with migrations MIGRATION_1_2 through MIGRATION_13_14)
+// Schema version 19 (migrations MIGRATION_1_2 through MIGRATION_18_19; exported schemas in app/schemas)
 @Database(
     entities = [
         FeedSource::class,
@@ -156,7 +154,7 @@ abstract class NoSlopDatabase : RoomDatabase() {
                     )
                 """.trimIndent())
 
-                // P0-2: Re-encrypt existing plaintext group chat messages at rest with AAD binding
+                // Re-encrypt existing plaintext group chat messages at rest with AAD binding
                 try {
                     val cursor = database.query("SELECT id, ciphertext, chatWithPeerPub FROM chat_messages WHERE (nonce = '' OR nonce IS NULL) AND chatWithPeerPub LIKE '%-%'")
                     while (cursor.moveToNext()) {
@@ -242,11 +240,11 @@ abstract class NoSlopDatabase : RoomDatabase() {
         }
 
         /**
-         * v0.7.0 (round-2 review, D01/D02/D10). The only schema change of this release:
-         *  1. peers.verifiedFingerprint (D10 "Mark verified").
-         *  2. media_owner index table (D02), back-filled from every existing post, comment and
+         * v0.7.0. The only schema change of this release:
+         *  1. peers.verifiedFingerprint (the old "Mark verified").
+         *  2. media_owner index table, back-filled from every existing post, comment and
          *     message attachment so the deny-by-default media ACL knows every file on disk.
-         *  3. Trust repair (D01): burnable-identity contacts are always temporary, and
+         *  3. Trust repair: burnable-identity contacts are always temporary, and
          *     isTrusted is re-derived from relationship. This demotes every peer the old
          *     startup "heal" promoted without consent (relationship stayed INCOMING_PENDING)
          *     and every group admin that acceptGroupInvite made a full friend.
@@ -261,7 +259,7 @@ abstract class NoSlopDatabase : RoomDatabase() {
                 )
                 database.execSQL("CREATE INDEX IF NOT EXISTS `index_media_owner_mediaId` ON `media_owner` (`mediaId`)")
 
-                // D01 trust repair. 'contact_identity_' is 17 characters, so the peer key starts at 18.
+                // Trust repair. 'contact_identity_' is 17 characters, so the peer key starts at 18.
                 database.execSQL(
                     "UPDATE peers SET isTemporary = 1 WHERE publicKeyB64 IN " +
                     "(SELECT substr(`key`, 18) FROM app_settings WHERE `key` LIKE 'contact_identity_%' AND `value` = 'burnable')"
@@ -272,7 +270,7 @@ abstract class NoSlopDatabase : RoomDatabase() {
             }
         }
 
-        /** D02 back-fill, shared by MIGRATION_18_19. Idempotent (INSERT OR IGNORE). */
+        /** Media owner back-fill, shared by MIGRATION_18_19. Idempotent (INSERT OR IGNORE). */
         internal fun backfillMediaOwners(database: androidx.sqlite.db.SupportSQLiteDatabase) {
             val now = System.currentTimeMillis()
             fun insert(mediaId: String, type: String, ownerId: String, privacy: String, author: String) {

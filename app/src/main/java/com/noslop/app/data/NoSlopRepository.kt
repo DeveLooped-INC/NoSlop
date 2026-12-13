@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/NoSlopRepository.kt
 package com.noslop.app.data
 
 import com.noslop.app.HubFeature
@@ -63,8 +62,8 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     internal suspend fun getGroupChatById(groupId: String): GroupChat? = db.groupChatDao().getGroupChatById(groupId)
 
     /**
-     * R2: remembers the signed SHA-256 of a media item on its owner rows (never overwrites).
-     * Only call with a digest that a verified signature covered (C17 v2 post/comment signature).
+     * Remembers the signed SHA-256 of a media item on its owner rows (never overwrites).
+     * Only call with a digest that a verified signature covered (v2 post/comment signature).
      */
     suspend fun recordMediaDigest(mediaId: String?, sha256: String?) {
         if (mediaId.isNullOrBlank() || sha256.isNullOrBlank()) return
@@ -74,7 +73,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     }
 
     /**
-     * R2: the SHA-256 to send along with a synced post/comment so receivers can check its v2 (C17)
+     * The SHA-256 to send along with a synced post/comment so receivers can check its v2
      * signature: the stored digest, else the hash of our local copy (cached on the owner rows). A wrong
      * digest can only make the receiver reject the item, never accept a forged one.
      */
@@ -130,7 +129,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
     init {
         com.noslop.app.mesh.GossipService.pushPacketToHub = { onion, packet -> pushPacketToHub(onion, packet) }
-        // R5: re-fetch a peer's onion descriptor when sends to it keep failing (see GossipService).
+        // Re-fetch a peer's onion descriptor when sends to it keep failing (see GossipService).
         com.noslop.app.mesh.GossipService.onionDescriptorRefresher = { onion ->
             com.noslop.app.tor.TorService.refreshOnionDescriptor(onion)
         }
@@ -148,7 +147,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     // WHY: all social/mesh write+broadcast actions and the presence heartbeat live in
     // MeshSocialRepository (Stage 0.3, final repository split). Identity/profile are injected as
     // suspend accessors so it stays decoupled; the facade's lifecycle methods trigger its broadcasts.
-    /** D04: which of our identities (and which profile) a packet for a given peer is built from. */
+    /** Which of our identities (and which profile) a packet for a given peer is built from. */
     val identityRouter = IdentityRouter(
         db,
         getLocalIdentity = { getLocalIdentity() },
@@ -168,7 +167,6 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         identityRouter = identityRouter
     )
     val incomingRequestFlow = meshSocialRepository.incomingRequestFlow
-    val acceptedHandshakeFlow = meshSocialRepository.acceptedHandshakeFlow
 
     fun dispatchPacket(onionAddress: String, packet: com.noslop.app.mesh.NetworkPacket) {
         meshSocialRepository.dispatchPacket(onionAddress, packet)
@@ -206,7 +204,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
     /** One signed Hub command with org.json arguments (see [HubClient.invokeRaw]). */
     suspend fun invokeHubApi(cmd: String, args: JSONObject): JSONObject? = withContext(Dispatchers.IO) {
-        if (getAppSetting("hub_deployment_status").isNullOrBlank()) return@withContext null
+        if (getAppSetting(com.noslop.app.HubFeature.STATUS_KEY).isNullOrBlank()) return@withContext null
         val text = HubClient.invokeRaw(this@NoSlopRepository, cmd, args.toString()) ?: return@withContext null
         try {
             JSONObject(text)
@@ -451,7 +449,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         val myKeys = getLocalIdentity() ?: return@withContext
         val adminPubKey = "admin_${myKeys.publicKeyB64}"
         val existing = peerDao.getPeerByPublicKey(adminPubKey)
-        // D01 (explicit decision): the Hub's Admin AI is the user's OWN node, so it is ACCEPTED.
+        // The Hub's Admin AI is the user's OWN node, so it is ACCEPTED.
         if (existing == null || existing.relationship != PeerRelationship.ACCEPTED) {
             peerDao.insertPeer((existing ?: com.noslop.app.data.Peer(
                 publicKeyB64 = adminPubKey,
@@ -468,7 +466,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     private var hasPulledHistoricalData = false
 
     suspend fun syncPullHistoricalDataFromHub() = withContext(Dispatchers.IO) {
-        val hubStatus = getAppSetting("hub_deployment_status")
+        val hubStatus = getAppSetting(com.noslop.app.HubFeature.STATUS_KEY)
         if (hubStatus.isNullOrBlank()) return@withContext
         if (hasPulledHistoricalData) return@withContext
 
@@ -597,7 +595,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                         tripcode = "sync",
                         onionAddress = peerObj.optString("onion_address", ""),
                         encPublicKeyB64 = encPubKey,
-                        // D01 (explicit decision): the Hub is the user's own mirror of this device's
+                        // The Hub is the user's own mirror of this device's
                         // contact list, so its "trusted" flag restores an ACCEPTED relationship.
                         relationship = if (reported in knownStates) reported else if (peerObj.optBoolean("is_trusted", false)) PeerRelationship.ACCEPTED else PeerRelationship.NONE,
                         isTemporary = peerObj.optBoolean("is_temporary", false) || knowsCreator,
@@ -612,12 +610,12 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     private var lastDmSyncTimestamp: Long = 0
 
     /**
-     * D05: seals a DM pulled from the Hub for local storage. Our own messages are sealed as v2
-     * (us -> peer, bound to the message id and timestamp), exactly as a mesh send would, because they
-     * may be pushed back over Tor or re-sent by DM sync, and a v2 peer refuses v1. Messages from the
-     * peer keep the v1 at-rest form they always had; they are only ever read locally.
+     * Seals a DM pulled from the Hub for local storage, as v2 bound to the message id, its direction
+     * and timestamp, exactly as a mesh send would. Our own messages are sealed us -> peer, because they may
+     * be pushed back over Tor or re-sent by DM sync. NOSLOP_V1_DM_REFUSED_V1: messages from the peer are
+     * sealed peer -> us (they used to keep the v1 at-rest form); CryptoService.decryptDMForDisplay opens both.
      */
-    private fun sealHubDm(
+    internal fun sealHubDm(
         content: String,
         msgId: String,
         senderPub: String,
@@ -625,19 +623,18 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         peerEncPub: String,
         myKeys: CryptoService.IdentityKeys,
         timestamp: Long
-    ): Pair<String, String> = if (senderPub == myKeys.publicKeyB64) {
-        CryptoService.encryptDMV2(
+    ): Pair<String, String> {
+        val fromUs = senderPub == myKeys.publicKeyB64
+        return CryptoService.encryptDMV2(
             plaintext = content,
             theirEncPubB64 = peerEncPub,
             myEncPrivB64 = myKeys.encPrivateKeyB64,
-            senderEdPub = myKeys.publicKeyB64,
-            recipientEdPub = peerPub,
+            senderEdPub = if (fromUs) myKeys.publicKeyB64 else senderPub,
+            recipientEdPub = if (fromUs) peerPub else myKeys.publicKeyB64,
             msgId = msgId,
             groupId = null,
             timestamp = timestamp
         )
-    } else {
-        CryptoService.encryptDM(content, peerEncPub, myKeys.encPrivateKeyB64)
     }
 
     private suspend fun syncPullIncrementalDMsFromHub() = withContext(Dispatchers.IO) {
@@ -711,7 +708,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                         if (dm.optBoolean("sent_by_hub", false)) {
                             com.noslop.app.debug.Logger.info("HUB_SYNC", "Web UI message $id was sent by the Hub; kept here")
                         } else {
-                            // D05: sealed as v2 by sealHubDm; it used to go out as v1, which a v2 peer refuses.
+                            // Sealed as v2 by sealHubDm; it used to go out as v1, which a v2 peer refuses.
                             val payloadJson = com.noslop.app.util.Json.gson.toJsonTree(
                                 com.noslop.app.mesh.EncryptedPayload(
                                     id = id,
@@ -866,7 +863,6 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         appSettingDao.insertSetting(AppSetting("contact_identity_${req.fromUserId}", "burnable"))
         appSettingDao.removeSetting("requested_identity_${req.fromUserId}")
         appSettingDao.removeSetting("declined_request_${req.fromUserId}")
-        com.noslop.app.mesh.DmPacketHandler.markDmV2Seen(db, req.fromUserId)
         Logger.info("HUB_SYNC", "The Hub accepted follower ${handle} for the creator identity; recorded here")
     }
 
@@ -887,7 +883,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     suspend fun ensureCreatorHostedOnHub() = withContext(Dispatchers.IO) {
         if (!HubFeature.enabled || getAppSetting(HubFeature.STATUS_KEY).isNullOrBlank()) return@withContext
         val burnable = getBurnableIdentity()
-        val creatorMode = appSettingDao.getSetting("is_creator_enabled") == "true"
+        val creatorMode = appSettingDao.getSetting(com.noslop.app.data.CREATOR_MODE_KEY) == "true"
         val hostedByHub = appSettingDao.getSetting(HUB_CREATOR_HOSTED_KEY) == "true"
         val status = HubClient.invoke(this@NoSlopRepository, "hub_status")
         if (status == null) {
@@ -1083,13 +1079,9 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     // Feed observables re-exposed from FeedRepository (Stage 0.3) so UI subscribers are unchanged.
     val allSources: Flow<List<FeedSource>> = feedRepository.allSources
     val allFeedItems: Flow<List<FeedItem>> = feedRepository.allFeedItems
-    val savedFeedItems: Flow<List<FeedItem>> = feedRepository.savedFeedItems
     val feedBuildStatus: Flow<String> = feedRepository.feedBuildStatus
     val allPeers: Flow<List<Peer>> = peerDao.getAllPeers()
-    val trustedPeers: Flow<List<Peer>> = peerDao.getTrustedPeers()
     val discoverablePeers: Flow<List<Peer>> = peerDao.getDiscoverablePeers()
-    val temporaryPeers: Flow<List<Peer>> = peerDao.getTemporaryPeers()
-    val followedPeers: Flow<List<Peer>> = peerDao.getFollowedPeers()
     val groupChats: Flow<List<GroupChat>> = db.groupChatDao().getAllGroupChats()
     
     private val _peerTypingStates = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Boolean>>(emptyMap())
@@ -1112,32 +1104,6 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                     _peerTypingStates.value = map
                 }
             }
-        }
-    }
-
-    suspend fun toggleFollowPeer(peerPub: String, follow: Boolean) {
-        peerDao.updateFollowState(peerPub, follow)
-        val peer = peerDao.getPeerByPublicKey(peerPub) ?: return
-        // D04: follow a creator as the identity they know us by.
-        val myKeys = identityRouter.forPeer(peerPub, peer)?.keys ?: return
-        if (peer.onionAddress.isNotBlank()) {
-            val timestamp = System.currentTimeMillis()
-            val payloadToSign = com.noslop.app.crypto.CryptoService.encodeForSigning(peerPub, myKeys.publicKeyB64, timestamp.toString())
-            val signature = com.noslop.app.crypto.CryptoService.sign(payloadToSign, myKeys.privateKeyB64)
-            val followPayload = com.noslop.app.mesh.FollowPayload(
-                followedPublicKeyB64 = peerPub,
-                followerPublicKeyB64 = myKeys.publicKeyB64,
-                timestamp = timestamp,
-                signature = signature,
-                action = if (follow) "follow" else "unfollow"
-            )
-            val packet = com.noslop.app.mesh.NetworkPacket(
-                id = java.util.UUID.randomUUID().toString(),
-                senderId = myKeys.publicKeyB64,
-                type = if (follow) "FOLLOW" else "UNFOLLOW",
-                payload = com.noslop.app.util.Json.gson.toJsonTree(followPayload)
-            )
-            com.noslop.app.mesh.GossipService.broadcast(packet)
         }
     }
 
@@ -1164,7 +1130,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         val timestamp = System.currentTimeMillis()
         
         val myHandle = getLocalHandle() ?: "Me"
-        // D04: the admin key's own handle (the creator handle when an open group uses the creator key).
+        // The admin key's own handle (the creator handle when an open group uses the creator key).
         val adminHandle = ownHandleFor(adminKeys.publicKeyB64)
         val memberHandlesMap = allMembers.mapNotNull { pub ->
             val peer = db.peerDao().getPeerByPublicKey(pub)
@@ -1300,7 +1266,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                 )
             } else {
                 var updated = existing
-                // S02: Never overwrite a trusted contact's keys from unauthenticated directory hints
+                // Never overwrite a trusted contact's keys from unauthenticated directory hints
                 if (!existing.isTrusted) {
                     if (existing.encPublicKeyB64.isBlank() && !info.encPublicKey.isNullOrBlank()) {
                         updated = updated.copy(encPublicKeyB64 = info.encPublicKey)
@@ -1350,7 +1316,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                         val pubBytes = try { android.util.Base64.decode(invite.adminPublicKeyB64, android.util.Base64.DEFAULT) } catch (_: Exception) { null }
                         val tripcode = if (pubBytes != null) CryptoService.deriveTripcode(pubBytes) else "admin"
                         peerDao.insertPeer(
-                            // D01: a group admin is a group member (relationship NONE), not a friend.
+                            // A group admin is a group member (relationship NONE), not a friend.
                             // Friends-only posts, sync and media stay off-limits to them.
                             Peer(
                                 publicKeyB64 = invite.adminPublicKeyB64,
@@ -1389,7 +1355,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
     suspend fun sendTypingSignal(peerPub: String, isTyping: Boolean) {
         val peer = peerDao.getPeerByPublicKey(peerPub) ?: return
-        // D04: as the identity this contact knows (it used to always be the personal one).
+        // As the identity this contact knows (it used to always be the personal one).
         val myKeys = identityRouter.forPeer(peerPub, peer)?.keys ?: return
         if (peer.onionAddress.isNotBlank()) {
             val typingPayload = com.noslop.app.mesh.TypingPayload(
@@ -1422,12 +1388,12 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
         // Determine sender keys: always an identity that is a member of this group, because receivers
         // drop group messages from non-members and verify the v2 AAD against the sender key.
-        // "Friends only" uses the main identity when it is a member. R3: open groups no longer switch
+        // "Friends only" uses the main identity when it is a member. Open groups no longer switch
         // to the burnable identity when it is not the member key (a member invited under its main key
         // who also had a burnable identity sent as a non-member, and every recipient dropped it).
         val senderKeys = groupSenderKeys(memberPubs, group.allowMemberInvites, privacy, myKeys, burnableKeys)
 
-        // P0-2: Store group message body encrypted at rest with AAD binding
+        // Store group message body encrypted at rest with AAD binding
         val (encryptedBody, bodyNonce) = try {
             com.noslop.app.crypto.GroupMessageCrypto.encrypt(text, groupId = groupId, msgId = msgId)
         } catch (e: Exception) {
@@ -1452,7 +1418,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         val jsonPayload = com.google.gson.JsonObject().apply {
             addProperty("content", text)
             addProperty("groupId", groupId)
-            // D10c: the attachment names the identity the message is sent as.
+            // The attachment names the identity the message is sent as.
             if (media != null) add("media", com.noslop.app.util.Json.gson.toJsonTree(
                 media.copy(originNode = senderKeys.onionAddress, ownerId = senderKeys.publicKeyB64)
             ))
@@ -1470,7 +1436,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
             val encPub = peer?.encPublicKeyB64?.takeIf { it.isNotBlank() }
             if (encPub == null) {
-                // Never fall back to the Ed25519 key for X25519 encryption. D01/D06: never send an
+                // Never fall back to the Ed25519 key for X25519 encryption. Never send an
                 // automatic CONNECTION_REQUEST either (it would fake the user's consent); the member's
                 // key comes from the signed group directory via catch-up.
                 Logger.warn("REPOSITORY", "Member ${memberPub.take(12)}... has no X25519 key. Requesting group catch-up.")
@@ -1478,7 +1444,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                 continue
             }
 
-            // C08: Group messages ride on pairwise v2 directional AAD encryption binding groupId and memberPub
+            // Group messages ride on pairwise v2 directional AAD encryption binding groupId and memberPub
             val (ciphertext, nonce) = CryptoService.encryptDMV2(
                 plaintext = jsonPayload,
                 theirEncPubB64 = encPub,
@@ -1573,7 +1539,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
             val peer = db.peerDao().getPeerByPublicKey(pub)
             if (peer != null) existingHandles[pub] = peer.handle
             else if (pub == myKeys.publicKeyB64) existingHandles[pub] = myHandle
-            // D04: our creator key goes by the creator handle (older copies may hold the personal one).
+            // Our creator key goes by the creator handle (older copies may hold the personal one).
             else if (burnableKeys != null && pub == burnableKeys.publicKeyB64) existingHandles[pub] = ownHandleFor(pub)
         }
         val memberHandlesMap = existingHandles.toMap()
@@ -1595,12 +1561,12 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
             membersJson = membersJson,
             memberHandlesJson = com.noslop.app.util.Json.gson.toJson(memberHandlesMap),
             bannedMembersJson = com.noslop.app.util.Json.gson.toJson(effectiveBannedList),
-            // W04: Only admin updates advance revision to prevent member clock skew rejecting admin updates
+            // Only admin updates advance revision to prevent member clock skew rejecting admin updates
             revision = if (isAdmin) timestamp else existing.revision
         )
         db.groupChatDao().insertGroupChat(updatedGroup)
 
-        // R3: a non-admin signs as the identity it is a member under. Signing with the main key while
+        // A non-admin signs as the identity it is a member under. Signing with the main key while
         // the membership is the burnable one made every receiver reject the update (no member matched).
         val signingKey = if (isAdmin) adminKeys else groupMemberIdentity(previousMembers, existing.allowMemberInvites, myKeys, burnableKeys)
         val sortedAdded = addedMembers.sorted().joinToString(",")
@@ -1658,7 +1624,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
             description = wireDesc,
             addedMembers = addedMembers.takeIf { it.isNotEmpty() },
             removedMembers = removedMembers.takeIf { it.isNotEmpty() },
-            // W04: Pass empty list when admin clears bans so receivers clear rather than keep bans
+            // Pass empty list when admin clears bans so receivers clear rather than keep bans
             bannedMembers = if (isAdmin) effectiveBannedList else null,
             memberHandles = memberHandlesMap,
             memberDetails = memberDetailsMap,
@@ -1692,7 +1658,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         if (addedMembers.isNotEmpty()) {
             val inviteTimestamp = System.currentTimeMillis()
             val sortedNewMembers = newMembers.sorted().joinToString(",")
-            // R3: the inviter signs as its member identity (see signingKey above).
+            // The inviter signs as its member identity (see signingKey above).
             val inviterSigningKey = signingKey
             val storedAdminPeer = db.peerDao().getPeerByPublicKey(existing.adminPublicKeyB64)
             val effectiveAdminOnion = if (isAdmin) adminKeys.onionAddress else (storedAdminPeer?.onionAddress ?: "")
@@ -1727,7 +1693,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
             for (addedPub in addedMembers) {
                 if (addedPub == myKeys.publicKeyB64) continue
 
-                // R3: the admin invites as the admin identity (unchanged); a member as its member identity.
+                // The admin invites as the admin identity (unchanged); a member as its member identity.
                 val effectiveSenderId = if (isAdmin) adminKeys.publicKeyB64 else signingKey.publicKeyB64
 
                 val invitePacket = com.noslop.app.mesh.NetworkPacket(
@@ -1817,7 +1783,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         // Determine which identity we are known by in this group
         val signingKey = groupMemberIdentity(previousMembers, existing.allowMemberInvites, myKeys, burnable)
 
-        // R3: signed in the canonical 13-field form the receivers verify (see groupLeavePayload).
+        // Signed in the canonical 13-field form the receivers verify (see groupLeavePayload).
         val updatePayload = groupLeavePayload(groupId, signingKey, System.currentTimeMillis())
         val packet = com.noslop.app.mesh.NetworkPacket(
             id = java.util.UUID.randomUUID().toString(),
@@ -1939,7 +1905,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     }
 
     /**
-     * R3b: the identity to send a group message as, for the UI to stamp attachments with the same
+     * The identity to send a group message as, for the UI to stamp attachments with the same
      * origin onion / owner the message is sent under (see groupSenderKeys).
      */
     suspend fun groupSenderIdentity(groupId: String, privacy: String): CryptoService.IdentityKeys? {
@@ -1960,7 +1926,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                 com.noslop.app.util.Json.gson.fromJson(group.membersJson, Array<String>::class.java).toList()
             } catch (e: Exception) { emptyList() }
         } else emptyList()
-        // R3: parsed membership (was a substring match on membersJson, review D11).
+        // Parsed membership (was a substring match on membersJson).
         val senderKeys = if (burnableKeys != null && (members.contains(burnableKeys.publicKeyB64) || group?.adminPublicKeyB64 == burnableKeys.publicKeyB64)) burnableKeys else myKeys
 
         val timestamp = System.currentTimeMillis()
@@ -2029,9 +1995,6 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
     fun getReactionsForPost(postId: String): Flow<List<MeshReaction>> =
         reactionDao.getReactionsForPost(postId)
-
-    fun getReactionSummaryForPost(postId: String): Flow<List<ReactionDao.ReactionCount>> =
-        reactionDao.getReactionSummaryForPost(postId)
 
     fun getReactionsForMessage(messageId: String): Flow<List<ChatReaction>> =
         db.chatReactionDao().getReactionsForMessage(messageId)
@@ -2116,9 +2079,23 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     }
 
     suspend fun putAppSetting(key: String, value: String) { appSettingDao.insertSetting(AppSetting(key, value)) }
+    suspend fun removeAppSetting(key: String) { appSettingDao.removeSetting(key) }
+
+    /**
+     * NOSLOP_SAVED_ORDER_V1: when each saved item was saved (the Saved list's order), one
+     * "saved_at_<id>" setting per saved item. These were written but never read, so after a restart the
+     * Saved list fell back to publish order. Rows for items no longer saved, and the empty rows that
+     * unsaving used to leave, are removed while loading.
+     */
+    suspend fun loadSavedTimestamps(): Map<String, Long> = withContext(Dispatchers.IO) {
+        val savedIds = getSavedFeedItemsList().map { it.id }.toSet()
+        val (kept, stale) = partitionSavedTimestamps(appSettingDao.getSettingsWithPrefix(SAVED_AT_PREFIX), savedIds)
+        stale.forEach { appSettingDao.removeSetting(it) }
+        kept
+    }
     suspend fun getAppSetting(key: String): String? {
         // NOSLOP_HUB_BUILD_SWITCH_V1 — without the HUB built in, no Hub is linked. The stored value stays.
-        if (key == HubFeature.STATUS_KEY && !HubFeature.enabled) return null
+        if (HubFeature.hidesSetting(key)) return null
         return appSettingDao.getSetting(key)
     }
     
@@ -2165,7 +2142,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
      * this on every start with the current address, which is also what gives `localKeys` its first value.
      *
      * It used to broadcast an untargeted USER_HANDSHAKE (6 hops) on every call, changed or not. Since
-     * C02/D07 every receiver rejects a handshake that doesn't name one of its identities ("Rejected
+     * v0.7.0 every receiver rejects a handshake that doesn't name one of its identities ("Rejected
      * USER_HANDSHAKE: targetUserId null is not a local identity"), and it wasn't signed in the v2 form
      * receivers check either, so all it did was spend Tor circuits across the mesh right after each
      * restart. Peers learn our onion address from the ANNOUNCE_PEER presence heartbeat.
@@ -2245,7 +2222,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         for (memberPub in candidatePubs) {
             if (memberPub !in otherGroupMembers && memberPub != myKeys?.publicKeyB64 && memberPub != burnable?.publicKeyB64) {
                 val p = peerDao.getPeerByPublicKey(memberPub)
-                // D06: only plain group stubs are cleaned up — never a pending request in either direction.
+                // Only plain group stubs are cleaned up — never a pending request in either direction.
                 if (p != null && p.relationship == PeerRelationship.NONE && !p.isDiscoverable) {
                     peerDao.deletePeer(p)
                     Logger.info("REPOSITORY", "Cleaned up non-contact group peer: ${p.handle}")
@@ -2256,7 +2233,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
     /**
      * Startup peer maintenance, run once when the presence heartbeat starts. Split out so the
-     * D01 regression test can run exactly this code deterministically.
+     * trust regression test can run exactly this code deterministically.
      */
     internal suspend fun runStartupPeerMaintenance() {
         try {
@@ -2266,7 +2243,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                 if (p.handle == "Member") {
                     peerDao.insertPeer(p.copy(handle = "Member_${p.publicKeyB64.take(6)}"))
                 }
-                // D01: the former "heal" block that promoted burnable-contact peers to trusted on
+                // The former "heal" block that promoted burnable-contact peers to trusted on
                 // every start was removed — it granted trust without consent. Trust now comes only
                 // from relationship == ACCEPTED (see PeerDao.insertPeer).
             }
@@ -2338,11 +2315,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     // --- Feed Methods (delegated to FeedRepository) ---
     suspend fun insertSource(source: FeedSource) = feedRepository.insertSource(source)
 
-    suspend fun insertFeedItem(item: FeedItem) = feedRepository.insertFeedItem(item)
-
     suspend fun updateSource(source: FeedSource) = feedRepository.updateSource(source)
-
-    suspend fun removeSource(source: FeedSource) = feedRepository.removeSource(source)
 
     suspend fun updateReadState(itemId: String, isRead: Boolean) =
         feedRepository.updateReadState(itemId, isRead)
@@ -2378,11 +2351,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     suspend fun getSwipeExcludedIds(): Set<String> =
         engagementRepository.getSwipeExcludedIds()
 
-    suspend fun clearAllHistory() = engagementRepository.clearAllHistory()
-
     // --- Feed pipeline & toggles (delegated to FeedRepository) ---
-    suspend fun clearFeedData() = feedRepository.clearFeedData()
-
     suspend fun ensureDefaultApiSourcesExist() = feedRepository.ensureDefaultApiSourcesExist()
     suspend fun enableSourcesFor(serviceId: String) = feedRepository.enableSourcesFor(serviceId)
 
@@ -2447,6 +2416,21 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     }
 
     companion object {
+        /** NOSLOP_SAVED_ORDER_V1: settings key prefix for when a feed item was saved. */
+        const val SAVED_AT_PREFIX = "saved_at_"
+
+        /** Splits saved_at rows into (id -> time saved) for items still saved, and the keys to delete. */
+        internal fun partitionSavedTimestamps(rows: List<AppSetting>, savedIds: Set<String>): Pair<Map<String, Long>, List<String>> {
+            val kept = HashMap<String, Long>()
+            val stale = ArrayList<String>()
+            for (row in rows) {
+                val id = row.key.removePrefix(SAVED_AT_PREFIX)
+                val at = row.value.toLongOrNull()
+                if (id in savedIds && at != null) kept[id] = at else stale.add(row.key)
+            }
+            return kept to stale
+        }
+
         /**
          * NOSLOP_HUB_CREATOR_HOSTING_V1: "true" while the linked Home HUB publishes the creator onion and
          * does the creator identity's duties (set by ensureCreatorHostedOnHub).
@@ -2454,7 +2438,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         const val HUB_CREATOR_HOSTED_KEY = "hub_creator_hosted"
 
         /**
-         * R3: the identity this device is known by in a group, for anything it signs as a (non-admin)
+         * The identity this device is known by in a group, for anything it signs as a (non-admin)
          * member: the burnable identity when that is the member key, else the main one. Before the
          * group lists either (an invite we have not seen reflected yet), an open group uses the
          * burnable identity, as sendGroupMessage does.
@@ -2472,7 +2456,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         }
 
         /**
-         * R3b: the identity a group message (and its attachment's origin) is sent as. "Friends only"
+         * The identity a group message (and its attachment's origin) is sent as. "Friends only"
          * uses the main key when it is a member; otherwise the member key (groupMemberIdentity).
          */
         internal fun groupSenderKeys(
@@ -2486,7 +2470,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
             else groupMemberIdentity(members, allowMemberInvites, main, burnable)
 
         /**
-         * R3 (regression restore, register R7a): a member's signed self-removal. It must be signed with
+         * A member's signed self-removal. It must be signed with
          * the same 13-field canonicalGroupUpdatePayload the receiver verifies (HandshakePacketHandler.
          * resolveUpdateSigner). Since 7de5d96 the leave was signed as an 11-field encodeForSigning with
          * "" for every absent field, so every member and the admin rejected it ("signature matches no
@@ -2549,7 +2533,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     suspend fun searchCustomFeed(query: String, filterMode: String?): List<String> =
         feedRepository.searchCustomFeed(query, filterMode)
 
-    /** E5s: one page of a search from the search modal (see FeedRepository.searchCustomFeedPage). */
+    /** One page of a search from the search modal (see FeedRepository.searchCustomFeedPage). */
     suspend fun searchCustomFeedPage(
         query: String,
         filterMode: String?,
@@ -2612,12 +2596,12 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     suspend fun getUserProfile(): UserProfile =
         preferencesRepository.getUserProfile()
 
-    /** D04: the creator identity's own profile; the empty profile (handle "Creator") until set. */
+    /** The creator identity's own profile; the empty profile (handle "Creator") until set. */
     suspend fun getCreatorProfile(): UserProfile =
         preferencesRepository.getCreatorProfile()
 
     /**
-     * D04: stores the creator profile and tells the creator identity's contacts (IDENTITY_UPDATE signed
+     * Stores the creator profile and tells the creator identity's contacts (IDENTITY_UPDATE signed
      * by the creator key; GossipService sends it to creator contacts only).
      */
     suspend fun saveCreatorProfile(profile: UserProfile) {
@@ -2626,10 +2610,10 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         meshSocialRepository.broadcastCreatorIdentityUpdate()
     }
 
-    /** D04: a burned creator identity starts with an empty profile, so nothing links old and new. */
+    /** A burned creator identity starts with an empty profile, so nothing links old and new. */
     suspend fun clearCreatorProfile() = preferencesRepository.clearCreatorProfile()
 
-    /** D10d: the profile the secondary identity goes by (Studio fields in creator mode, else the personal ones). */
+    /** The profile the secondary identity goes by (Studio fields in creator mode, else the personal ones). */
     suspend fun secondaryIdentityProfile(): ResolvedProfile = resolveSecondaryProfile(
         isCreatorNode = getAppSetting(CREATOR_MODE_KEY) == "true",
         creatorProfile = getCreatorProfile(),
@@ -2637,7 +2621,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         personalHandle = getLocalHandle()
     )
 
-    /** D10d: the checks a burnable identity from a backup or creator identity file must pass (null: none failed). */
+    /** The checks a burnable identity from a backup or creator identity file must pass (null: none failed). */
     internal fun burnableIdentityProblem(bObj: org.json.JSONObject): String? = try {
         identityRepository.burnableIdentityProblem(bObj, "noslop_probe_${System.currentTimeMillis()}")
     } catch (e: Exception) {
@@ -2645,7 +2629,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     }
 
     /**
-     * D10e: forgets the contacts bound to the creator identity (contact_identity = burnable), except
+     * Forgets the contacts bound to the creator identity (contact_identity = burnable), except
      * [keep]. Called after the creator identity is burned or replaced (and its USER_EXIT sent): those
      * contacts knew the old identity, and with the binding left in place the new identity would talk to
      * them and link the two. Their content is cleared later by the orphaned-content purge. Returns how
@@ -2664,13 +2648,13 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         return dropped
     }
 
-    /** D10d: installs a creator identity from a creator identity file (CreatorIdentityArchive). */
+    /** Installs a creator identity from a creator identity file (CreatorIdentityArchive). */
     suspend fun restoreBurnableIdentity(bObj: org.json.JSONObject): IdentityRestoreResult =
         identityRepository.restoreBurnableIdentity(bObj).also {
             if (it is IdentityRestoreResult.Success) _identityUpdateFlow.emit(Unit)
         }
 
-    /** D04: the handle that goes with one of our own keys (creator handle for the creator key). */
+    /** The handle that goes with one of our own keys (creator handle for the creator key). */
     suspend fun ownHandleFor(publicKeyB64: String): String =
         identityRouter.forKey(publicKeyB64)?.handle ?: getLocalHandle()
 
@@ -2766,7 +2750,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         privacy: String = "public"
     ): Boolean = meshSocialRepository.editMeshPost(postId, newContent, mediaMetadata, privacy)
 
-    /** D10c: an edit that moves our post to our other identity (MeshSocialRepository.identityMoveFor). */
+    /** An edit that moves our post to our other identity (MeshSocialRepository.identityMoveFor). */
     suspend fun moveMeshPostToOtherIdentity(
         postId: String,
         newContent: String,
@@ -2793,8 +2777,6 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     ): Boolean = meshPacketHandler.handleIncomingPacket(packet, reply)
 
     suspend fun setIncomingRequest(peer: Peer) = meshSocialRepository.setIncomingRequest(peer)
-    fun setHandshakeAccepted(peer: Peer) = meshSocialRepository.setHandshakeAccepted(peer)
-    fun clearHandshakeAccepted() = meshSocialRepository.clearHandshakeAccepted()
 
     suspend fun clearIncomingRequest() = meshSocialRepository.clearIncomingRequest()
 
@@ -2836,7 +2818,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     }
 
     /**
-     * D10b: [confirmedByUser] is true only when the user tapped Accept on a screen that showed the
+     * [confirmedByUser] is true only when the user tapped Accept on a screen that showed the
      * requester's name.tag and check code (the request dialog, the notification card, the contact
      * card). If that request was signed as coming from a camera scan of our QR code, the contact is
      * marked verified in person, provided the keys are still the ones the user was shown ([peer]).
@@ -2861,11 +2843,11 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         return accepted
     }
 
-    /** Round A2: answers a still-polling request we already declined, on the requester's connection. */
+    /** Answers a still-polling request we already declined, on the requester's connection. */
     suspend fun answerDeclinedRequest(addressedIdentity: String, peerPub: String, reply: com.noslop.app.mesh.ReplyChannel): Boolean =
         meshSocialRepository.answerDeclinedRequest(addressedIdentity, peerPub, reply)
 
-    /** Round A2: the re-signed CONNECTION_REQUEST the requester sends while its request is pending. */
+    /** The re-signed CONNECTION_REQUEST the requester sends while its request is pending. */
     internal suspend fun buildPendingRequestProbe(peerPub: String): com.noslop.app.mesh.NetworkPacket? =
         meshSocialRepository.buildPendingRequestProbe(peerPub)
 
@@ -2874,23 +2856,23 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
     suspend fun cancelOutgoingRequest(publicKeyB64: String): Boolean = meshSocialRepository.cancelOutgoingRequest(publicKeyB64)
 
-    /** D07: true when this peer was last seen speaking the pre-v0.7.0 handshake protocol. */
+    /** True when this peer was last seen speaking the pre-v0.7.0 handshake protocol. */
     suspend fun isPeerOnLegacyProtocol(publicKeyB64: String): Boolean =
         appSettingDao.getSetting("peer_legacy_protocol_$publicKeyB64") != null
 
     /**
-     * D10: a contact's safety fingerprint as this device knows it (their Ed25519 key and the X25519
+     * A contact's safety fingerprint as this device knows it (their Ed25519 key and the X25519
      * key we encrypt to); null until an encryption key is known.
      */
     fun safetyFingerprintOf(peer: Peer): String? =
         com.noslop.app.crypto.CryptoService.deriveSafetyFingerprint(peer.publicKeyB64, peer.encPublicKeyB64)
 
-    /** D10b: whether the pending request from [publicKeyB64] was signed as coming from a camera scan of our QR. */
+    /** Whether the pending request from [publicKeyB64] was signed as coming from a camera scan of our QR. */
     suspend fun requestCameFromScan(publicKeyB64: String): Boolean =
         appSettingDao.getSetting("request_intro_$publicKeyB64") == ContactIntro.QR_CAMERA
 
     /**
-     * D10b: a contact's encryption key changed (and was applied, see HandshakePacketHandler). The
+     * A contact's encryption key changed (and was applied, see HandshakePacketHandler). The
      * chat shows a one-line notice until the user dismisses it.
      */
     suspend fun recordKeyChange(publicKeyB64: String) {
@@ -2898,7 +2880,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         Logger.warn("PEER_TRUST", "Encryption key of ${publicKeyB64.take(8)} changed; applied, in-person verification reset")
     }
 
-    /** D10b: when the contact's key last changed, while the notice has not been dismissed. */
+    /** When the contact's key last changed, while the notice has not been dismissed. */
     suspend fun keyChangedAt(publicKeyB64: String): Long? =
         appSettingDao.getSetting("key_changed_at_$publicKeyB64")?.toLongOrNull()
 
@@ -2908,7 +2890,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
     private val tagMigrationMutex = kotlinx.coroutines.sync.Mutex()
 
-    /** D10b: the raw or X.509-wrapped Ed25519 key bytes of a stored identity key, or null (e.g. "admin_…" rows). */
+    /** The raw or X.509-wrapped Ed25519 key bytes of a stored identity key, or null (e.g. "admin_…" rows). */
     private fun identityKeyBytes(publicKeyB64: String): ByteArray? = try {
         android.util.Base64.decode(publicKeyB64, android.util.Base64.DEFAULT).takeIf { it.size == 32 || it.size == 44 }
     } catch (_: Exception) {
@@ -2916,9 +2898,9 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     }
 
     /**
-     * D10b, once per install (setting `identity_tags_v2_done`; [force] is for tests). Started by the
+     * Contact tag migration, once per install (setting `identity_tags_v2_done`; [force] is for tests). Started by the
      * ViewModel at app start and safe to call again:
-     *  * applies encryption keys still held in pendingEncKey from D10 (each gets the chat notice),
+     *  * applies encryption keys still held in pendingEncKey by older builds (each gets the chat notice),
      *  * gives every stored contact and every stored post author the 8-character tag, and removes a
      *    stale tag from the end of their handle (contacts: current or legacy tag; posts: legacy tag),
      *  * reloads both of our own identities, which rewrites their stored tags and display name.
@@ -2970,9 +2952,9 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     }
 
     /**
-     * D08/D10: whether a mesh post's media can be checked against what its author signed.
+     * Whether a mesh post's media can be checked against what its author signed.
      * True when the post has no mesh media, is our own, or its stored signature verifies in the
-     * v2 (C17) form over a digest recorded for that media. A digest that is only cached on the
+     * v2 form over a digest recorded for that media. A digest that is only cached on the
      * owner rows (for example hashed from a local file by [mediaDigestFor]) counts only when the
      * author's signature covers it.
      */
@@ -3002,6 +2984,10 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     suspend fun requestAllPeersDmSync() = meshSocialRepository.requestAllPeersDmSync()
     fun flushOutboxForPeer(peerPub: String, onionAddress: String, force: Boolean = false) =
         meshSocialRepository.flushOutboxForPeer(peerPub, onionAddress, force)
+
+    /** NOSLOP_OWN_CONTENT_NEVER_DROPPED_V1: queue a copy of our own content the transport could not send yet. */
+    fun enqueueForRetry(recipientPub: String, packet: com.noslop.app.mesh.NetworkPacket) =
+        meshSocialRepository.enqueuePendingDm(recipientPub, packet)
     suspend fun retryFailedDirectMessage(msgId: String): Boolean = meshSocialRepository.retryFailedDirectMessage(msgId)
 
     suspend fun reissueLocalPostsWithCanonicalSignatures() = withContext(Dispatchers.IO) {
@@ -3009,7 +2995,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         val burnableKeys = getBurnableIdentity()
         val allLocalPosts = postDao.getAllPostsList()
         for (post in allLocalPosts) {
-            if (post.isOrphaned) continue // V08: Never reissue or overwrite tombstones
+            if (post.isOrphaned) continue // Never reissue or overwrite tombstones
             val signingKey = when (post.authorPublicKeyB64) {
                 myKeys.publicKeyB64 -> myKeys
                 burnableKeys?.publicKeyB64 -> burnableKeys
@@ -3021,7 +3007,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
                 post.id, post.authorPublicKeyB64, post.content, post.timestamp.toString(), post.authorAvatarB64,
                 post.privacy, rawMediaId, post.clearnetUrl
             )
-            // R2: a C17 v2 signature (canonical fields + media SHA-256) is current, not legacy. Re-signing
+            // A v2 signature (canonical fields + media SHA-256) is current, not legacy. Re-signing
             // it as 8-field silently stripped the media integrity binding on every Tor start.
             val digest = if (rawMediaId != null) mediaDigestFor(rawMediaId) else null
             val v2Payload = digest?.let {
@@ -3033,7 +3019,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
             if (v2Payload != null && CryptoService.verify(v2Payload, post.signature, post.authorPublicKeyB64)) continue
             if (!CryptoService.verify(canonicalPayload, post.signature, post.authorPublicKeyB64)) {
                 val newSig = CryptoService.sign(v2Payload ?: canonicalPayload, signingKey.privateKeyB64)
-                // V08: Transactional compare-and-update on exact signature and timestamp read
+                // Transactional compare-and-update on exact signature and timestamp read
                 val rows = postDao.updateSignatureIfUnchanged(
                     id = post.id,
                     authorId = post.authorPublicKeyB64,
@@ -3048,9 +3034,37 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         }
     }
 
+    /**
+     * NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: comments we edited before the pre-audit cleanup carry the retired
+     * `|`-joined signature, which peers now refuse when the comment is re-served in a sync reply. Our own
+     * comments (main and burnable identity) that verify against no accepted form are re-signed in the
+     * canonical form, with the media digest when we know it (as sync serves it). Deleted comments, and
+     * anything changed since it was read, are left alone.
+     */
+    suspend fun reissueLocalCommentsWithCanonicalSignatures() = withContext(Dispatchers.IO) {
+        val identities = listOfNotNull(getLocalIdentity(), getBurnableIdentity()).distinctBy { it.publicKeyB64 }
+        for (keys in identities) {
+            for (c in commentDao.getCommentsByAuthorList(keys.publicKeyB64)) {
+                if (commentDao.isCommentDeleted(c, c.id, c.authorPublicKeyB64)) continue
+                val digest = c.mediaId?.let { mediaDigestFor(it) }
+                val current = com.noslop.app.mesh.SigningPayloads.verifyComment(
+                    c.postId, c.id, c.content, c.timestamp, c.authorAvatarB64, digest, c.signature, c.authorPublicKeyB64
+                )
+                if (current != null) continue
+                val newSig = CryptoService.sign(
+                    com.noslop.app.mesh.SigningPayloads.comment(c.postId, c.id, c.content, c.timestamp, c.authorAvatarB64, digest),
+                    keys.privateKeyB64
+                )
+                val rows = commentDao.updateSignatureIfUnchanged(c.id, c.authorPublicKeyB64, c.signature, c.timestamp, c.content, newSig)
+                if (rows > 0) Logger.info("REPOSITORY", "Re-issued canonical signature for local authored comment ${c.id}")
+            }
+        }
+    }
+
     suspend fun onTorReady() = withContext(Dispatchers.IO) {
         Logger.info("REPOSITORY", "Tor is READY: Triggering high-priority DM catchup and peer heartbeat")
         reissueLocalPostsWithCanonicalSignatures()
+        reissueLocalCommentsWithCanonicalSignatures()
         meshSocialRepository.requestAllPeersDmSync()
         startPresenceHeartbeat()
     }

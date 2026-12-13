@@ -34,12 +34,19 @@
         <package android:name="org.torproject.torbrowser_alpha" />
     </queries>
 
+    <!-- NOSLOP_NO_DEVICE_TRANSFER_V1: allowBackup="false" turns off Android's cloud backup, but on
+         Android 12+ it does not stop a phone-to-phone transfer from copying the app's files. Those files
+         are encrypted with keys held in the old phone's Keystore, so a copy can't be opened and the new
+         phone would show the "locked database" screen. data_extraction_rules excludes everything, so a
+         moved phone starts at onboarding, where the user restores from their NoSlop backup file or Word
+         Cloud. NoSlop's own backup export/import does not use Android backup and is not affected.
+         No roundIcon: launchers use the NoSlop icon (ic_launcher); the round one was the template robot. -->
     <application
         android:name=".NoSlopApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:largeHeap="true"
         android:theme="@style/Theme.NoSlop"
@@ -50,8 +57,7 @@
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
             android:exported="false"
-            tools:node="merge"
-            xmlns:tools="http://schemas.android.com/tools">
+            tools:node="merge">
             <meta-data
                 android:name="androidx.work.WorkManagerInitializer"
                 android:value="androidx.startup"

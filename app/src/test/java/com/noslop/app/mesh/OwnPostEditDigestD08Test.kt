@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/OwnPostEditDigestD08Test.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -18,7 +17,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * Round-2 review D08: editing only the caption of one's own media post keeps the C17 v2 signature
+ * Editing only the caption of one's own media post keeps the v2 (media-hash) signature
  * (the one covering the media digest). It used to re-sign in the 8-field form, so receivers had no
  * signed digest to check the file against. Real repository and Room database; only the socket send
  * is replaced.

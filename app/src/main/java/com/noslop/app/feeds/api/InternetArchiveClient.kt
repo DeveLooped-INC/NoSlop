@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/feeds/api/InternetArchiveClient.kt
 package com.noslop.app.feeds.api
 
 import com.google.gson.Gson
@@ -279,19 +278,21 @@ object InternetArchiveClient {
                                             // lines came from this client alone.
                                             // Logger.debug(TAG, "Found ${files.size()} files in metadata for $identifier")
                                             if (resolvedMediaType == "audio") {
-                                                var bestAudio: String? = null
-                                                for (f in files) {
+                                                // NOSLOP_AUDIO_QUALITY_V1: the file is chosen for the Audio Quality setting
+                                                // (it used to be the first playable one, which could be a FLAC master).
+                                                val candidates = files.mapNotNull { f ->
                                                     val fObj = f.asJsonObject
-                                                    val format = fObj.get("format")?.asString
-                                                    val name = fObj.get("name")?.asString ?: continue
-                                                    val nLow = name.lowercase()
-                                                    if (format == "VBR MP3" || format == "128Kbps MP3" || format == "MP3" || 
-                                                        nLow.endsWith(".mp3") || nLow.endsWith(".ogg") || nLow.endsWith(".m4a") || nLow.endsWith(".flac")) {
-                                                        val encodedName = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
-                                                        bestAudio = "https://archive.org/download/$identifier/$encodedName"
-                                                        Logger.info(TAG, "Resolved audio for $identifier: $bestAudio (format=$format)")
-                                                        break
-                                                    }
+                                                    val name = fObj.get("name")?.asString ?: return@mapNotNull null
+                                                    name to fObj.get("format")?.asString
+                                                }
+                                                val chosen = com.noslop.app.data.AudioQuality.pickArchiveAudio(
+                                                    candidates, com.noslop.app.data.AudioQuality.current()
+                                                )
+                                                val bestAudio = chosen?.let { (name, format) ->
+                                                    val encodedName = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+                                                    val audioUrl = "https://archive.org/download/$identifier/$encodedName"
+                                                    Logger.info(TAG, "Resolved audio for $identifier: $audioUrl (format=$format)")
+                                                    audioUrl
                                                 }
                                                 if (bestAudio != null) {
                                                     archiveMediaUrl = bestAudio

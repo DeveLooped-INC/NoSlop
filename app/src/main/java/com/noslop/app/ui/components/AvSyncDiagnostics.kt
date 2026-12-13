@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/components/AvSyncDiagnostics.kt
 package com.noslop.app.ui.components
 
 import android.os.SystemClock
@@ -28,6 +27,10 @@ private const val SAMPLE_COUNT = 8
  *  - A player tapped to pause logs `playWhenReady=false reason=1`.
  *
  * Callbacks and samples run on the main thread, as does everything that touches [byPlayer].
+ *
+ * NOSLOP_DEBUG_ONLY_DIAGNOSTICS_V1: the log lines and the player event listener are for debug builds
+ * only. The sampler in [sampleWhilePlaying] runs in every build, because it also does the one-off
+ * drift resync (NOSLOP_KEEP_SWIPED_V1), which is a playback fix, not a diagnostic.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class AvSyncDiagnostics private constructor(path: String, rawUrl: String) : AnalyticsListener {
@@ -152,6 +155,7 @@ internal class AvSyncDiagnostics private constructor(path: String, rawUrl: Strin
         log("video codec error: ${videoCodecError.message}")
 
     private fun log(message: String) {
+        if (!com.noslop.app.BuildConfig.DEBUG) return // NOSLOP_DEBUG_ONLY_DIAGNOSTICS_V1
         Logger.info(AV_SYNC_TAG, "$label +${SystemClock.elapsedRealtime() - startRealtimeMs}ms $message")
     }
 
@@ -167,10 +171,13 @@ internal class AvSyncDiagnostics private constructor(path: String, rawUrl: Strin
         private val nextNumber = AtomicInteger()
         private val byPlayer = WeakHashMap<ExoPlayer, AvSyncDiagnostics>()
 
-        /** Starts recording [player]. Call before prepare(), so that its decoders are seen. */
+        /**
+         * Starts watching [player]. Call before prepare(), so that its decoders are seen. Every build gets
+         * the drift resync; only debug builds listen to the player's events (NOSLOP_DEBUG_ONLY_DIAGNOSTICS_V1).
+         */
         fun attach(player: ExoPlayer, path: String, rawUrl: String): AvSyncDiagnostics {
             val diagnostics = AvSyncDiagnostics(path, rawUrl)
-            player.addAnalyticsListener(diagnostics)
+            if (com.noslop.app.BuildConfig.DEBUG) player.addAnalyticsListener(diagnostics)
             byPlayer[player] = diagnostics
             return diagnostics
         }

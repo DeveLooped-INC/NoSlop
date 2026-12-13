@@ -2,7 +2,7 @@
 
 **Scope**: This document is a purely technical reference for the NoSlop
 Android application as it exists in the codebase (`com.noslop.app`,
-versionName `0.8.7-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
+versionName `0.8.8-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
 targetSdk 36, minSdk 24). It is intended to complement — not replace — `README.md` and
 `docs/PROJECT_STATUS.md`. Where this document and those files overlap, this
 document goes deeper into implementation detail (file paths, function names,
@@ -286,9 +286,9 @@ ciphertext    = ChaCha20-Poly1305(chacha_key, nonce, plaintext_utf8)
 
 This is the legacy v1 form. Current senders use `encryptDMV2` (directional
 HKDF key, AAD binding sender, recipient, message id, group id and timestamp;
-see WIRE_PROTOCOL_REFERENCE §3 MESSAGE). Since 2026-10-10 (review D05) a
-receiver reads v1 only from a key never seen speaking v2
-(`app_settings["dm_v2_seen_<key>"]`, set by `DmPacketHandler.markDmV2Seen`).
+see WIRE_PROTOCOL_REFERENCE §3 MESSAGE). Since 2026-12-08 a received v1 DM is
+refused from everyone (`NOSLOP_V1_DM_REFUSED_V1`, §16.79); v1 history already
+stored still opens in the chat screen.
 `DM_ACK` uses AAD label `CryptoService.DM_AAD_ACK` (`noslop-dm-ack-v3`),
 distinct from `DM_AAD_MESSAGE` (`noslop-dm-v2`), and must open to `"ACK"`.
 
@@ -513,9 +513,9 @@ checksum word). The mnemonic seeds the PBKDF2-HMAC-SHA512 key used by
     rest — background presence and typing/read receipts are dropped if no
     permit is free, other bulk packets wait up to 4 s.
   - **Attempts / connect timeouts**: handshakes 2 × 35 s, DM-priority 2 × 25 s,
-    media 2 × 28 s, typing/read receipts 1 × 10 s, everything else 1 × 15 s.
+    media 2 × 28 s, typing indicators 1 × 10 s, everything else 1 × 15 s.
   - **Failure accounting**: a failed send counts toward the peer's cooldown
-    unless it is `TYPING`, `READ_RECEIPT` or `DM_ACK` (`countsAsPeerFailure`).
+    unless it is `TYPING` or `DM_ACK` (`countsAsPeerFailure`).
 - **Outbound sends** (`sendPacket(onionAddress, port, packet)`, original design):
   1. `TorService.waitForProxy(timeoutSeconds = 5)` — abort if SOCKS5 not
      reachable.
@@ -590,8 +590,8 @@ copy goes through `outboundFor(packet, peerKnowsCreator, mainPub, creatorPub)`:
   sent the way a relay of someone else's packet looks (hops one lower; envelope
   = the relaying node, or the original sender for the types a relay keeps it
   for: `MESSAGE`, `ANNOUNCE_DISCOVERABLE`, `CHAT_REACTION`, `DELETE_MESSAGE`,
-  `GROUP_*`). `ANNOUNCE_PEER`, `IDENTITY_UPDATE`, `USER_EXIT`, `FOLLOW`,
-  `UNFOLLOW` and `PEER_REMOVED` are never sent across identities;
+  `GROUP_*`). `ANNOUNCE_PEER`, `IDENTITY_UPDATE`, `USER_EXIT` and
+  `PEER_REMOVED` are never sent across identities;
 - anything else → the envelope names the identity the peer knows.
 Group and friends-only packets keep their existing envelope rule, except
 `GROUP_QUERY` (E4, 2026-10-13): it names its requester in the payload, and the
@@ -985,7 +985,7 @@ compression of large files.
 ### 7.1 HTTP Client Separation (`net/HttpClientProvider.kt`)
 
 Per the `01-clearnet-aggregator.md` architecture proposal (now implemented):
-- `rawClearnetClient: OkHttpClient` — no proxy, used for direct network fetches avoiding Tor (such as background update checks). Configured with a cascading DNS (System -> Cloudflare DoH -> Google DoH) to avoid DNS resolution failures.
+- `rawClearnetClient: OkHttpClient` — no proxy, used for direct network fetches avoiding Tor (such as background update checks). Uses the Android system resolver (`systemDns`); the Cloudflare/Google DNS-over-HTTPS fallback, which nothing switched on, was removed on 2026-12-08 (`NOSLOP_NO_DOH_V1`, §16.79). NXDOMAIN (for example a Pi-hole block) stays final.
 - `torClient: OkHttpClient` — SOCKS5 proxy `127.0.0.1:TOR_SOCKS_PORT` (one port per build variant, §16.54), used by `MeshTransport` and mesh data paths.
 - `activeClearnetClient: OkHttpClient` — dynamic proxy client. Returns `torClient` if the user has enabled "Use Tor for Clearnet" (default: true), otherwise returns `rawClearnetClient`. Used by `FeedParser` and `feeds/api/*Client` classes.
 
@@ -1025,7 +1025,6 @@ and continue using natural trending/hot sorting.
 | Client | Auth | Notes |
 |---|---|---|
 | `YouTubeInternalClient` | none | Primary YouTube integration via InnerTube API. Marked `requiresUserKey = false` in `ApiKeyRepository.SERVICES` (InnerTube proxy & direct fallbacks). Bypasses PoToken using TVHTML5 and native Android/iOS client spoofing. Prioritizes HLS streams for native ExoPlayer playback. |
-| `InvidiousApiClient` | none | Last-resort stream resolver on a direct connection: `resolveStreamUrl` races Piped and Invidious instances when YouTube's own clients could not play a video. Not used over Tor. Searches through it were removed on 2026-11-06, because no public instance answered them. |
 | `InternetArchiveClient` | none | `getPopularVideos()`, `getPopularAudio()`, `searchAudio(query)` — supports keyless MP3/FLAC music and podcast browsing. Each fetch has its own limit of 10 metadata lookups, and logs one INFO line: `fetched N of M results (dropped: reason count, ...)`. |
 | `OpenverseApiClient` | none | `searchAudio(query)`, `searchImages(query)` — CC-licensed audio and photography, 5 min rate-limit cooldown |
 | `NasaApiClient` | optional | `fetchAPOD()`, `searchImageLibrary(query)`. The image library needs no key. APOD uses the user's key, or `DEMO_KEY` on a direct connection; `DEMO_KEY` is blocked over Tor, so APOD is skipped there without a key. |
@@ -1365,7 +1364,7 @@ Database migrations (`MIGRATION_1_2` through `MIGRATION_18_19`) safely preserve 
 | `applicationId` | `com.noslop.app` (`github` flavor) / `com.noslop.me.app` (`play` flavor) |
 | `compileSdk` / `targetSdk` | 37.1 (`release(37) { minorApiLevel = 1 }`, required by `tor-android` 0.4.9.13+) / 36 |
 | `minSdk` | 24 (`app/build.gradle.kts`) — matches [BUILD.md](BUILD.md), which previously stated 26; that doc has been corrected to 24. |
-| `versionCode` / `versionName` | 87 / `0.8.7-alpha` |
+| `versionCode` / `versionName` | 88 / `0.8.8-alpha` |
 | ABIs | `armeabi-v7a, arm64-v8a, x86, x86_64` (`useLegacyPackaging = true` for jniLibs — required by `tor-android`) |
 | Java/Kotlin target | 11 |
 | Compose | enabled, via Compose BOM |
@@ -1377,8 +1376,9 @@ Database migrations (`MIGRATION_1_2` through `MIGRATION_18_19`) safely preserve 
 - **Tor**: `info.guardianproject:tor-android:0.4.9.14` (jtorctl and netcipher
   were removed, C24; control goes through `TorControlChannel`, §17.1)
 - **Crypto**: `org.bouncycastle:bcprov-jdk15to18:1.78.1` (Lazysodium and JNA were removed, C13)
-- **Networking**: `okhttp` and `okhttp-dnsoverhttps` 4.12.0, both from
-  `gradle/libs.versions.toml` (§14 item 8), `gson:2.10.1`
+- **Networking**: `okhttp` 4.12.0 from `gradle/libs.versions.toml`,
+  `gson:2.10.1` (`okhttp-dnsoverhttps` and `logging-interceptor` were removed
+  on 2026-12-08/09, §16.79)
 - **Media**: `androidx.media3` **1.11.1** (`exoplayer`, `transformer`,
   `effect`, `exoplayer-hls`, `exoplayer-dash`, `ui`, `datasource-okhttp`; all
   seven on one version, round E5). Since 1.4 the player calls the
@@ -1406,8 +1406,11 @@ Database migrations (`MIGRATION_1_2` through `MIGRATION_18_19`) safely preserve 
 at run time since 2026-11-11, §16.39), `CAMERA` (optional feature, for QR scanning),
 `RECEIVE_BOOT_COMPLETED` (WorkManager rescheduling), `FOREGROUND_SERVICE` and
 `FOREGROUND_SERVICE_DATA_SYNC` (required for `NoSlopForegroundService`, see
-§11). `android:allowBackup="false"` — OS-level backup is disabled in favor of
-the app's own encrypted export. Two services are declared, both
+§11). `android:allowBackup="false"` and `android:dataExtractionRules`
+(`res/xml/data_extraction_rules.xml`, which excludes every domain from both
+`cloud-backup` and `device-transfer`) — neither Android's cloud backup nor its
+phone-to-phone transfer copies anything of NoSlop's (`NOSLOP_NO_DEVICE_TRANSFER_V1`,
+§16.79). Moving to a new phone uses the app's own encrypted export. Two services are declared, both
 non-exported: `org.torproject.jni.TorService` and
 `.mesh.NoSlopForegroundService` (`foregroundServiceType="dataSync"`). A
 custom `network_security_config.xml` is referenced for strict TLS with
@@ -1535,7 +1538,7 @@ An architectural audit of the legacy Android app codebase (`app/`) evaluated the
 - **Non-Blocking Background Traffic**: `MeshTransport.kt` queues `ANNOUNCE_DISCOVERABLE` alongside `ANNOUNCE_PEER` as non-blocking background traffic, dropping queued background announcements when Tor circuit permits are full.
 
 ### 15.5 Strict Tor Isolation & Zero Clearnet Fallback Policy
-- **Tor Guard Interceptor**: When `useTorForClearnet = true`, `HttpClientProvider.torClient` and `InvidiousApiClient.probeClientTor` enforce a `torGuardInterceptor`. If `TorService.torState.value != TorState.READY` (Tor is disconnected/starting/failed), all outbound HTTP/HTTPS requests throw an immediate `IOException`, preventing any packet transmission or unproxied socket initialization when Tor is offline.
+- **Tor Guard Interceptor**: When `useTorForClearnet = true`, `HttpClientProvider.torClient` enforces a `torGuardInterceptor`. If `TorService.torState.value != TorState.READY` (Tor is disconnected/starting/failed), all outbound HTTP/HTTPS requests throw an immediate `IOException`, preventing any packet transmission or unproxied socket initialization when Tor is offline.
 - **WebView Embed Prohibition**: When `useTorForClearnet = true`, `VideoPlayer.kt` strictly blocks `VideoSource.Embed` (WebView players for YouTube/Vimeo/Archive.org). Android system `WebView` bypasses OkHttp/SOCKS proxies, so embeds are converted to `VideoSource.Unavailable` to prevent direct IP leaks to content platforms.
 - **Coil Image Loader Isolation**: All Coil `ImageLoader` instances (app-wide and custom GIF loaders in `ChatThreadScreen.kt` and `GroupChatThreadScreen.kt`) configure `.okHttpClient { HttpClientProvider.activeClearnetClient }`, ensuring thumbnail and image traffic follows Tor routing and strict Tor guard interceptors.
 - **Verified Private LAN Guard**: In `NoSlopRepository.kt`, unproxied `rawClearnetClient` is strictly restricted to verified RFC1918 private IPv4 LAN addresses (`192.168.x.x`, `10.x.x.x`, `172.16-31.x.x`, `127.0.0.1`). Any attempt to connect to non-private WAN IP addresses via `rawClearnetClient` is rejected.
@@ -1597,8 +1600,8 @@ syntactically perfect and returns **403 on the first byte-range request**.
 Critically, this counted as a *successful* resolve: the slide received a
 `VideoSource.Direct`, ExoPlayer failed, both `MAX_AUTO_RESOLVE_RETRIES` were
 spent re-resolving the identical dead URL, and the slide gave up — never
-reaching the next InnerTube client or the Invidious/Piped failover, both of
-which return pre-signed URLs.
+reaching the next InnerTube client or the Invidious/Piped failover (removed
+2026-12-09, §16.79), both of which returned pre-signed URLs.
 
 Formats that only offer `s` are now skipped with a `YT_INTERNAL_API` warning,
 so resolution falls through as designed. NoSlop does not, and should not,
@@ -1677,7 +1680,7 @@ in different countries, so a signed URL can be refused on fetch. In the
 no URL without `gcr` was refused.
 
 `resolveStreamUrl` now sets a `gcr`-bearing URL aside, tries the remaining
-InnerTube clients and the Invidious/Piped failover first, and only returns
+InnerTube clients (and then, until 2026-12-09, the Invidious/Piped failover) first, and only returns
 the geo-locked URL if nothing else resolved. `describeStreamUrl` reports
 `signedFor=` and `geoLock=` so a geo-lock 403 is distinguishable from an
 expired URL in the log.
@@ -1884,8 +1887,8 @@ slide sat at `bufPos=0` indefinitely.
 Muxing two streams requires a demuxer NoSlop does not have. A client that
 offers neither progressive formats nor HLS has not given us anything
 playable, and the correct response is to report an unresolved stream so the
-caller falls through to the next client and then to the Invidious/Piped
-failover, which return muxed URLs.
+caller falls through to the next client (and, until 2026-12-09, to the
+Invidious/Piped failover, which returned muxed URLs).
 
 **`itag=18` is the format to expect.** Every working capture in this
 project's history used it: 360p, muxed, small. If a `PLAYBACK_DIAG resolved
@@ -2056,7 +2059,7 @@ button is the honest answer.
 
 > **The rule below still holds, the mechanism has moved.** A resolve now
 > changes route by bumping its stream nonce (§18.3, §16.32). The Invidious
-> failover runs only with Tor off: public instances are dead or blocked over Tor.
+> failover is gone (2026-12-09, §16.79): the public instances it raced were dead.
 
 `requestNewCircuit()` is rate limited (§16.4) and returns `false` when it
 refuses. Retrying a YouTube resolve after a refused rotation re-asks the
@@ -2216,8 +2219,8 @@ through three steps:
 
 `PreloadManager.retire` stops a player now and releases it 1.2 s later.
 
-**`MainThreadStallMonitor`** (`debug/`) pings the main thread every 200 ms
-between `onStart` and `onStop`. After 600 ms of silence it logs `JANK` with the
+**`MainThreadStallMonitor`** (`debug/`, debug builds only since 2026-12-09,
+§16.79) pings the main thread every 200 ms between `onStart` and `onStop`. After 600 ms of silence it logs `JANK` with the
 main thread's stack, and logs again when it is free. Treat any `JANK` line as a
 bug: it names the code that froze the app.
 
@@ -2584,7 +2587,9 @@ Tests: `NotificationSettingsTest`.
 
 `app/build.gradle.kts` sets `BuildConfig.ENABLE_HUB` from the environment
 variable `NOSLOP_ENABLE_HUB`, else the Gradle property of that name; anything
-but `true` is false. `HubFeature.enabled` starts from it; tests may set it.
+but `true` is false. `HubFeature.enabled` is that value as a compile-time
+constant (since 2026-12-09, §16.79), so R8 removes the Hub code from a build
+without the HUB; nothing can switch it at run time, tests included.
 
 * **One gate for every Hub path.** `NoSlopRepository.getAppSetting` answers
   null for `HubFeature.STATUS_KEY` (`hub_deployment_status`) when the HUB is
@@ -2604,7 +2609,7 @@ but `true` is false. `HubFeature.enabled` starts from it; tests may set it.
   `hainet_auth` code with "HUB support is not part of this build."; and
   `handleQrLogin` returns at once.
 
-Tests: `HubFeatureGateTest`, `HubBuildSwitchArchitectureTest`, `OnionAddressUpdateTest`.
+Tests: `HubFeatureGateTest`, `HubBuildSwitchArchitectureTest`.
 
 ### 16.41 Type filters skip what was seen and fetch more (`NOSLOP_TYPE_FILTER_REFILL_V1`)
 
@@ -2645,8 +2650,9 @@ Tests: `TypeFilterRefillTest`, `TypeFilterRefillArchitectureTest`.
   User-Agent (Reddit feed URLs did too, until §16.77): images from general CDNs (`MediaComponents`; Wikimedia and Art
   Institute images send `value`), streams (`VideoPlayer`), and any request that names no User-Agent
   (`HttpClientProvider`'s default). Jamendo, Guardian and Vimeo API calls, which named none, now send
-  `value`. `HonestUserAgentArchitectureTest` allows a browser literal only in those files and
-  `YouTubeInternalClient`, `InvidiousApiClient` and `NoSlopUserAgent`.
+  `value`. `HonestUserAgentArchitectureTest` allows a browser literal only in
+  `YouTubeInternalClient` and `NoSlopUserAgent` (the others take `NoSlopUserAgent.BROWSER` or
+  `BROWSER_MOBILE`, §16.79).
 * `FeedCard` media overlay: the source badge opens `item.url` in `ArticleWebViewDialog` (which blocks
   the WebView under Tor and offers the browser). `SourceCredit.licenceLine` shows the Openverse
   excerpt, or the licence at the start of a Wikimedia excerpt (`LicenseShortName`).
@@ -3490,6 +3496,411 @@ Seen 2026-12-06 on the owner's phone, updating 0.8.5-alpha to 0.8.6-alpha, twice
   same way; the release notes ask for a manual install once.
 
 Tests: `UpdatePolicyTest` (`certCheck`, `downloadStillIntact`), `UpdateDownloadArchitectureTest`.
+
+### 16.79 Pre-audit cleanup (2026-12-08 – 2026-12-10)
+
+Three pre-audit reports were merged, each finding re-checked against the code at `fdf300a`
+(v0.8.7-alpha), and the owner decided the open choices on 2026-12-08. The MVP was out of scope; it
+was read only to see which packet types it sends. Delivered as batches 1–6, each built and unit
+tested by the owner before the next. Owner decisions are marked **(owner)**.
+
+**Security fixes (batch 1)**
+
+* **QR login signs only Hub session ids** (`NOSLOP_HUB_QR_SESSION_ID_V1`). The identity key signed
+  the scanned session id as it was, with no label, so a crafted QR could make it sign a string equal
+  to a mesh payload (a comment, a reaction). Both Hub servers issue UUID v4 ids, so
+  `HubFeature.isHubSessionId` refuses anything else, in `handleQrLogin` and for the server's id.
+  Test: `HubQrSessionIdTest`.
+* **WebView allow-list matches on a dot boundary.** `VideoPlayer`'s embed host check used
+  `endsWith("archive.org")`, which also let `evilarchive.org` through; now `host == d || host.endsWith(".$d")`.
+* **No raw proxy secret.** `PROXY_SEND_LEGACY_SECRET` / `NOSLOP_PROXY_LEGACY_SECRET` and the
+  `X-Proxy-Secret` header are removed; only the HMAC signature is sent.
+* **Release builds ignore the test-only flags.** `SHOW_SENSITIVE_LOGS` and `AUTOFILL_BACKUP_MNEMONIC`
+  are forced to `false` in the release build type, whatever the environment says.
+* **Test hooks.** `DbKeyStore.testWrapKeyOverride` removed; the remaining hooks
+  (`GroupMessageCrypto.testKeyProviderOverride`, `MeshPacketVerifier.enforce`, the `resetForTesting`
+  functions) are `internal`.
+* **Redaction.** Log lines that printed a URL next to its redacted form now print only the redacted one.
+* **Logger timestamps** use one `SimpleDateFormat` per thread (`ThreadLocal`); the shared instance
+  was not thread-safe. (`java.time` needs API 26 or desugaring; `minSdk` is 24.)
+* The report's S8 (the Tor check's ipify fallback) was a false positive: that request goes through
+  NoSlop's own Tor SOCKS port. No change.
+
+**Protocol (batch 2)** — WIRE_PROTOCOL_REFERENCE §7 has every format.
+
+* **One signed form per type** (`NOSLOP_CANONICAL_SIGNATURES_ONLY_V1`) **(owner: drop all legacy
+  forms now)**. Receivers accept only what current Legacy and MVP senders sign. The formats shared
+  by sender, handler and `MeshPacketVerifier` live in `mesh/SigningPayloads.kt` (comments, comment
+  deletes, reactions, `ANNOUNCE_DISCOVERABLE`, `verifyComment`, the null-safe `verifies`).
+  Comment edits now sign the comment's own form, so the signature an edit leaves in the comments
+  table still verifies when sync re-serves the comment. `ANNOUNCE_DISCOVERABLE` signs every field
+  behind the label `noslop-announce-discoverable-v2`. On the first Tor start,
+  `reissueLocalCommentsWithCanonicalSignatures` (with the existing post re-signing) re-signs our own
+  comments that carry a retired form, unless they changed since they were read
+  (`CommentDao.updateSignatureIfUnchanged`). A peer on an older Legacy version must update before its
+  comments, edits, deletes and reactions are accepted. Tests: `CommentSignatureReissueTest`,
+  `MeshPacketVerifierTest` (restates each format independently) and the handler tests.
+* **v1 DMs refused** (`NOSLOP_V1_DM_REFUSED_V1`) **(owner)**. Received v1 DMs are refused from
+  everyone; DMs pulled from a Hub are sealed as v2 in both directions; stored v1 history still opens.
+  The `isLegacy` column stays (always false) to avoid a migration. Test: `HubDmSealTest`.
+* **`READ_RECEIPT` removed.** Nothing sent it, and its unsigned handler marked any named message read.
+* **The metadata reply removed** (`NOSLOP_NO_METADATA_RESPONSE_V1`). A chunk-size-0 `MEDIA_REQUEST`
+  is sent by nothing, and the `MEDIA_METADATA_RESPONSE` it got was handled by nothing.
+* **Our own content is never dropped** (`NOSLOP_OWN_CONTENT_NEVER_DROPPED_V1`). A post, comment,
+  reaction or vote (and their edits and deletes) we write, which the transport could not send because
+  sync replies held every circuit, is queued in the persistent outbox for that peer
+  (`GossipService.OWN_CONTENT_TYPES`, `NoSlopRepository.enqueueForRetry`); it used to be lost.
+  Test: `OwnContentRetryTest`.
+* **One inventory reply per peer** (`NOSLOP_ONE_SYNC_REPLY_PER_PEER_V1`). A reply can take minutes on a
+  new connection. `PerPeerReplyGate` runs at most one per peer and keeps only the newest request
+  waiting. Test: `PerPeerReplyGateTest`.
+* **Inventory sync on open is throttled** (`NOSLOP_INVENTORY_SYNC_THROTTLE_V1`). Opening comments or
+  refreshing the mesh feed asks a peer again only after 3 minutes
+  (`INVENTORY_SYNC_ON_OPEN_MIN_MS`); the request after a handshake and the manual sync are not
+  throttled. Test: `InventorySyncThrottleTest`.
+
+**Dead code and settings (batch 3)**
+
+* Verified dead functions, properties, DAO methods, repository facades and settings keys removed,
+  with the unreachable Settings branch (screen 9) and the matching test fakes.
+* **The "Direct messages" alert switch works** (`NOSLOP_DM_NOTIFICATION_SWITCH_V1`). It was saved but
+  never read; it now covers direct and group messages. Test: `DmNotificationSwitchTest`.
+* **"Mentions" switch removed** **(owner)**: there is no mention feature.
+* **Audio Quality takes effect** (`NOSLOP_AUDIO_QUALITY_V1`, `data/AudioQuality.kt`) **(owner)**. It picks
+  the Jamendo encoding and the Internet Archive file for clearnet audio fetched from then on. Podcast
+  enclosures and mesh audio have nothing to choose. Test: `AudioQualityTest`.
+* **DNS-over-HTTPS fallback removed** (`NOSLOP_NO_DOH_V1`) **(owner)**, with `okhttp-dnsoverhttps`.
+  Nothing switched it on. The direct clients use the system resolver.
+* **The Saved list keeps its order across restarts** (`NOSLOP_SAVED_ORDER_V1`). The `saved_at_<id>`
+  settings were written but never read; they are loaded now, and stale or empty rows are removed.
+  Test: `SavedTimestampsTest`.
+
+**Build, resources and translations (batch 4)**
+
+* Unused dependencies removed: appcompat, androidx.webkit, navigation-compose, logging-interceptor,
+  lifecycle-viewmodel-compose, ui-tooling-preview, the Compose UI test libraries,
+  kotlinx-coroutines-test, unit-test room-testing, a duplicate `ext:junit`, and their catalog entries.
+  Espresso became `androidx.test:runner` 1.7.0; `ui-tooling` stays for debug builds.
+* Template leftovers removed: `colors.xml`, `backup_rules.xml`, the round launcher icon and its two
+  drawables (`roundIcon` removed), the FileProvider `apk_updates` path and a duplicate `xmlns:tools`.
+  `MyApplicationTheme` is `NoSlopTheme`, dark scheme only.
+* **No phone-to-phone copy** (`NOSLOP_NO_DEVICE_TRANSFER_V1`) **(owner)**. `data_extraction_rules.xml`
+  excludes every domain from `cloud-backup` and `device-transfer`; Android 11 and older are covered
+  by `allowBackup="false"`. A copied database or media file couldn't be opened anyway: their keys
+  never leave the old phone's Keystore. See "Moving to a new phone" in `docs/SUPPORT.md`.
+  Test: `DataExtractionRulesTest`.
+* 54 translation keys that no code used removed from all 21 languages;
+  `TranslationParityTest.everyEnglishKey_isStillUsedByTheApp` keeps it that way.
+* `RECEIVE_BOOT_COMPLETED` stays: WorkManager declares it anyway.
+* **The presence loop's rubbish dump skips its first pass** (`NOSLOP_RUBBISH_DUMP_NOT_AT_START_V1`).
+  It purged non-contact content at :00 and :30 even on the first pass after a start, which made
+  `ReplayAndOriginP1Test` fail when run at those minutes; `rubbishDumpDue(nowMs, firstPass)`
+  decides **(owner: skip the first pass)**. Test: `RubbishDumpScheduleTest`.
+* **The mesh listener clears the "port held" notice before it reports listening**
+  (`NOSLOP_LISTENER_STATE_ORDER_V1`), so an observer never sees both. Found as a race in
+  `MeshListenerRetryTest`.
+
+**Release diagnostics, updates, YouTube fallback, Hub, duplicates (batch 5)**
+
+* **Debug-only diagnostics** (`NOSLOP_DEBUG_ONLY_DIAGNOSTICS_V1`) **(owner)**. `MainThreadStallMonitor`
+  starts in debug builds only, and `AvSyncDiagnostics` logs and attaches its analytics listener only
+  there. Its clock-drift resync stays in every build. Release logs no longer have `JANK` lines or
+  the per-player `AV_SYNC` timing lines (`warm#N +<n>ms …`). The `AV_SYNC` lines that report a
+  resync (`Resync at claim`, `Resync at first READY`, `Audio output changed`, `No first frame`) come
+  from `PreloadManager` and `VideoPlayer` and stay in every build (corrected 2026-12-10).
+  Test: `DebugOnlyDiagnosticsTest`.
+* **The Play build schedules no update check** (`NOSLOP_NO_UPDATE_JOB_ON_PLAY_V1`); one queued
+  earlier (`update_check_daily`) is cancelled. Test: `PlayUpdateJobTest`.
+* **Invidious/Piped fallback removed** (`NOSLOP_NO_INVIDIOUS_FALLBACK_V1`) **(owner)**.
+  `InvidiousApiClient` is deleted. The instances it raced were dead, and with Tor off the race added
+  long waits before a video failed. The proxy Worker's `/player` route is removed too
+  (`NOSLOP_PROXY_NO_PLAYER_V1`): YouTube's stream URLs are locked to the address that asked, so the
+  app never used it. Test: `YouTubeFallbackRemovedTest`; `proxy/test_worker.mjs`.
+* **The HUB switch is compile-time** (`NOSLOP_HUB_COMPILE_TIME_V1`) **(owner)**.
+  `HubFeature.enabled` is `const val = BuildConfig.ENABLE_HUB`, so R8 strips the Hub code from a
+  build without the HUB; `hidesSetting(key, hubBuilt)` keeps the gate testable. `HubClient`'s
+  request paths, `SshDeployer.deployHaiNetHub` and `HubSyncWorker` also check it, and
+  `MeshSocialRepository.deletePeer` reads the Hub link through the gated repository call. The JSch
+  keep rule is conditional (`-if class com.jcraft.jsch.JSch`), so the SSH installer goes too: the
+  release APK without the HUB is about 224 KB smaller (545 KB less dex). The Hub installer itself is
+  unchanged **(owner)**. Tests: `HubFeatureGateTest` (rewritten), `HubBuildSwitchArchitectureTest`
+  (`withoutTheHub_nothingKeepsTheSshInstaller`).
+* **Drifted copies merged** (`NOSLOP_ONE_REACTION_TABLE_V1`, `NOSLOP_ONE_ANCHOR_DERIVATION_V1`,
+  `NOSLOP_ONE_INVENTORY_HASH_V1`, `NOSLOP_ONE_IDENTITY_VALIDATOR_V1`, `NOSLOP_ONE_BROWSER_UA_V1`).
+  One reaction table (`data/Reactions.kt`); clearnet reactions use `ReactionAnchor.forUrl`; one
+  `inventoryHash(post)` (`mesh/SyncPayloads.kt`); identity restore runs `validateIdentityObject`;
+  `NoSlopUserAgent.BROWSER_MOBILE`; settings keys as constants. Test: `DriftedCopiesMergedTest`.
+* **One media classification** (`NOSLOP_ONE_MEDIA_KIND_V1`, `feeds/MediaKind.kt`). The feed builder,
+  the type filters, `PreloadManager` and `VideoPlayer` all ask `MediaKind` (video, audio, image,
+  article; `streamMimeType`). Test: `MediaKindTest`.
+* **`FOLLOW` / `UNFOLLOW` removed** (`NOSLOP_NO_FOLLOW_PROTOCOL_V1`) **(owner)**: the payload, its
+  handler, verifier rule and gossip exemptions, both `toggleFollowPeer` and `updateFollowState`.
+  Nothing sent these. The `isFollowing` column stays (no schema change). Test:
+  `FollowProtocolRemovedTest`.
+
+**Repository hygiene (batch 6)** **(owner)**
+
+* The 237 `// FILE:` header comments removed.
+* Ticket codes (C08, D05, R2 …) in about 800 comment lines of app and test code rewritten to say
+  what the code does. `NOSLOP_*_V1` markers are kept **(owner)**; the docs still use the codes as
+  history.
+* `.gitignore` ignores `*.py`, `*.sh`, `*.patch` and `*.diff` in the repository root only, so
+  `scripts/` is tracked. 21 internal notes deleted from `docs/archived/` (the nine external reports,
+  handoff and must-fix notes, audit and remediation working files, `report_v0.5.6`–`8`); the links
+  to them in `PROJECT_STATUS.md`, `PROJECT_STATUS_HISTORY.md`, `migration/README.md` and
+  `MustFixBeforeRelease.md` are updated. Test: `RepoHygieneTest`.
+
+**Kept on purpose:** the `SYNC_REQUEST` handler (the MVP sends it), the logged `MEDIA_TRANSFER_ACK`
+(sent by both apps), the Reddit label and URL normalisation for Reddit rows still stored until
+retention removes them, and `RECEIVE_BOOT_COMPLETED`.
+
+**Wire and storage changes:** packets as listed above; no Room schema or backup archive format
+change.
+
+### 16.80 Automated device checks (`scripts/device_checks.sh`, 2026-12-10)
+
+The first part of the Manual Test Check List to be automated: the checks that adb can do without a
+person. Since 2026-12-13 it also drives the app itself, so it asks nothing while it runs (it used
+to ask the tester to use the app during the recording and to open three screens); what it can't
+check is left to the check list, after every automated check. The script is plain bash around `adb` (Android platform-tools);
+`aapt2` is used when present to read an APK's package.
+
+1. **Install** (`--apk`): `adb install -r`, which keeps the app's data. A signing-key mismatch stops the
+   script; it never uninstalls or clears data. Reports an update over the installed app, or a fresh
+   install.
+2. **Package flags:** no `ALLOW_BACKUP` (§16.79, `NOSLOP_NO_DEVICE_TRANSFER_V1`). `DEBUGGABLE` decides
+   whether the log is held to debug or release rules.
+3. **A whole start:** force-stop, clear every log buffer, record `logcat -v threadtime`, start
+   `com.noslop.app.MainActivity` in the chosen package, wait for `Tor is READY` (`--tor-wait`, 240 s).
+4. **Recording** (`--soak`, 120 s): every ten seconds or so the script reads the screen
+   (`uiautomator dump`), closes a pop-up (Remind Me Later, Later, Continue Browsing) or swipes on to
+   the next feed item (also through the feed tutorial), so videos start and stop as a person's
+   scrolling would make them.
+5. **Screens**, opened by the script with taps on the labels' positions from `uiautomator dump`
+   (English labels; a screen it can't reach is a SKIP, never a FAIL): the bottom bar shows the HUBs
+   tab only in a HUB build; Settings > General, swiped down to the notification switches, shows no
+   Mentions switch; then the DMs tab, last, since its tutorial spotlight on a fresh install lets only
+   its own targets through, whose window must carry `FLAG_SECURE` (`dumpsys window`). Swipes run
+   through the middle of the screen, never from the bottom edge, where the gesture bar would send
+   the app home. DMs is tapped on the bottom bar from Settings (Back from a main tab leaves the
+   app), and General only when Settings opens on another tab. Every tap goes into `taps.txt` with
+   the screen dump it was aimed from; if the app is no longer on screen (`dumpsys activity`), the
+   script starts it again and reports that as INFO.
+
+   **`cmd | grep -q` under `set -o pipefail`.** On the owner's first runs, checks 98 and 65 were
+   skipped: the tap on General "failed" although the label was found. The script finds a label
+   with `grep -o '<node …>' | grep -m1`; `grep -m1` stops at the first match, the first `grep`
+   then dies of SIGPIPE (exit 141), and with `pipefail` the whole pipeline counts as failed. Under
+   a UTF-8 locale the first `grep` is slow enough for that to happen nearly every time (reproduced
+   with the owner's screen dump under `LC_ALL=C.UTF-8`). The script then pressed Back on the
+   Settings tab, which closes the app's activity: what looked like the app quitting on its own.
+   Both scripts now read every check that stops early through `< <(cmd)`, which pipefail doesn't
+   see, instead of a pipe (in `ui_checks.sh` too: device and package checks, the keyboard check,
+   the screen dump).
+6. **Random taps** (`--monkey N`, off by default, asks for YES): crash or freeze from `monkey`.
+7. **The log:** only the checked package's own lines count. Another NoSlop build running beside it
+   (a debug build next to the release, say) logs under the same `NoSlop/` tags, so the script keeps
+   the process ids of the package and its `<package>:<name>` processes (from `ps` during the run
+   and the system's `Start proc` lines) and reads only their lines; it names any other NoSlop
+   package that was running. Then: no crash (`Process: <package>,` in `logcat -b crash` or the log)
+   or `ANR in <package>`; `Tor is READY` from the app itself; no `Invidious`/`Piped`; in a release
+   build no `JANK` lines and no `AV_SYNC` timing lines (` +<n>ms `), and any unredacted URL (a path
+   or query after the host; `Logger` keeps only `https://host/…`) listed for a person to judge; in
+   a debug build each `Main thread blocked` is a failure, except on an emulator a stall whose top
+   frame is `HardwareRenderer.nSyncAndDrawFrame` (the main thread waiting for the emulator's
+   software graphics to draw a frame, with no NoSlop code in the stack), which is INFO; how many
+   old signatures were re-issued; the most frequent error tags.
+
+Each result is PASS, FAIL, SKIP or INFO with the check list numbers it covers. `report.txt`,
+`logcat.txt` and `crash.txt` go to `--out` (default `./device-checks/<package>-<time>/`, ignored by
+git). Exit code 1 when anything failed, 2 when it could not run. BUILD.md §8.0 has the usage and the
+owner's step-through release that calls it.
+
+`DeviceChecksScriptTest` holds the texts the script depends on (log lines, packages, the activity,
+screen labels and the timing prefix) against the source, so a renamed log line fails a unit test
+instead of making the script report the wrong thing.
+
+The UI flows (Maestro) and the two-phone flows followed: §16.81.
+
+### 16.81 UI checks with Maestro (`scripts/ui_checks.sh`, `scripts/maestro/`, 2026-12-12; three devices 2026-12-13)
+
+The second and third parts of the Manual Test Check List to be automated. `scripts/ui_checks.sh`
+drives the debug build on emulators with [Maestro](https://maestro.dev) flows and prints PASS / FAIL /
+SKIP per step with the check list numbers; each step leaves `<step>.log`, a JUnit `<step>.xml` and
+Maestro's screenshots and screen data in `<step>/`, under `--out` (default `./ui-checks/<time>/`,
+ignored by git). It needs `adb`, `maestro` and `python3`.
+
+**One device** (`--suite single`): onboarding from a fresh install (8–12); Settings: Tor active and
+Test Tor, the Direct Messages switch, no Mentions switch, Send Chat on Enter, About (14, 15, 63, 64,
+98, 102); the feed: items, All / Mesh, the four type filters, a search, History, Refresh Feed (19,
+21–24, 46); the Saved order across a restart (45); and screenshots of Settings, Feed and DMs in each
+language of `--langs` (97, for a person to look over).
+
+**Two devices** (`--suite pair`), each step waiting for the one before: A's contact card to B, B's
+request, A's accept, each sees the other (49, 50, 53); a DM each way and a deleted DM gone on the
+other side (57, 61); A's mesh post on B, B's comment reaching A as a notification that opens it (73,
+76); A's new display name on B (55). The steps wait up to 8 minutes each over Tor; the full run takes
+one to two hours.
+
+**Three devices** (`--suite trio`, `-c SERIAL`; also in `all` when a third emulator runs): a chain
+A – B – C where A and B, and B and C, are contacts and A and C are not (made by the same contact-card
+steps; in `all` the A – B link from the pair suite is reused). A posts friends-only, then public; B
+gets both, C gets the public one through B, and the friends-only one never shows on C, looked for
+under "See Old Posts" and on every page for about 2 minutes after the public one arrived (73, 74). B
+makes a group with A and C: both accept the invite from Notifications, B's message reaches both, A's
+reaches C (members who aren't contacts), B's new title reaches both (67, 68); B removes C, B's next
+message reaches A and never C (69); A leaves and the group goes from A's list (71). The rules the
+steps hold the app to: `GossipService` doesn't forward friends-only packets and a sync shares them
+only between the author and a contact; public posts are passed on hop by hop. 42 steps, about an hour
+and a half with a fresh start on all three.
+
+**Safety.** Onboarding runs `launchApp: clearState`, which clears the app's data, so the script runs
+only on emulators (or with `--real-devices`) and asks for `WIPE` first. The two- and three-device
+suites refuse different builds (`versionName` and `versionCode` must match; `--apk` installs one on
+every device used). "Hide messages from screenshots" is turned off only while screenshots are taken
+(the language screens, the two- and three-device suites) and on again at the end on every device it
+was turned off on; a failure to turn it back on is a FAIL.
+
+**What the flows have to get past** (each found on a real run, `common/ready.yaml` and
+`common/start.yaml`):
+* the start screen ("Welcome Back") and the "Tor required" dialog, which hide the bottom bar while Tor
+  starts (up to 5 minutes; Retry pressed if Tor failed);
+* the feed tutorial (swiped through) and the DM tutorial, whose spotlight only lets its own target
+  through (`common/skip_dm_tutorial.yaml`: My ID, Share, Add Peer, Gallery, the first discoverable
+  node, closing what each opens);
+* pop-ups (backup reminder, update notice, break reminder), closed while waiting; the backup
+  reminder comes a moment after the feed tutorial is finished (`BackupPromptPolicy`), so
+  `common/skip_tutorial.yaml` waits for it, and the post waits close pop-ups every round;
+* the Mesh feed lists only posts not yet seen (a post counts as seen once its page has shown), then
+  "Nothing New Here" with "See Old Posts": the post waits open "See Old Posts", look through every
+  page, and reload by switching to All and back to Mesh;
+* text erased backwards from the cursor, which a tap leaves mid-field: renaming taps and erases
+  until the field is empty, then checks it holds exactly the new text before saving;
+* an open chat (a DM recognised by its "Refresh chat" button, a group chat by "Message Audience:";
+  a text field's hint isn't reported reliably) and a keyboard left open (its keys belong to the keyboard app, `…inputmethod…:id/…`; it
+  also has a "Settings" button of its own), both left with Back;
+* in the two-device suite the app is brought to the front, not restarted (`common/resume.yaml`), so
+  Tor and the mesh keep running between steps.
+
+**Three jobs Maestro can't do alone, done by the script:**
+* A's contact card reaches B through the screen: A copies it (My ID → Copy Raw), the script pastes
+  it into A's own paste field (KEYCODE_PASTE, or the text menu's Paste) and reads it from a
+  uiautomator dump; B's flow types it into B's paste field.
+* The App Language menu runs to the bottom of the screen, under the gesture bar, and an item scrolled
+  out of view reports `[0,0][0,0]`. The script picks a language from the menu by the positions
+  uiautomator reports, with slow drags through the middle of the menu (a drag from the gesture bar
+  sends the app home; a swipe started on an item can pick it), and after each language puts the app
+  back in English through every language's word for Settings, General, "Tor required" and
+  "Welcome Back", taken from `assets/languages/`.
+* Removing one group member: Maestro's `rightOf` takes any Remove button to the right, also the one in
+  another member's row (a run removed A instead of C). The script taps the Remove button on that
+  member's own line from a uiautomator dump, checks that only that row went, and the flow then saves.
+
+**The release build.** `--package com.noslop.app` runs the flows against the release APK, which is
+what the owner's step-through does (step 8): what ships is what is tested, with R8's shrinking
+applied. Such a run ends with check 110: PASS when every step passed, FAIL (suspect R8 if the
+debug build passes) when one failed. The flows don't change: labels, ids and the launcher activity
+are the same in both builds.
+
+**Speed** (2026-12-13, measured on the owner's three-emulator run: 45 flows, 39 minutes inside
+Maestro, 47 minutes in all). Two checks for the keyboard by its ids (`…inputmethod…:id/…`) in
+`common/ready.yaml` took about 7 seconds each whenever there was no keyboard, while a check by text
+took a fifth of a second: about a quarter of every run. They are gone; `ui_checks.sh` closes a
+keyboard over adb before every step, and Back over an open chat closes one first. `ready.yaml` now
+leaves the chat, then waits out the start screen and pop-ups only when the bottom bar (its Alerts or
+HUBs tab) doesn't show (`common/ready_screen.yaml`). Flows that only wait for something to arrive
+(`wait_*`, `group_wait*`, `accept`, `group_accept`) wait half as long (4 minutes, Tor 2) and are
+tried twice (`FLOW_TRIES`, default 2), each try from a fresh look at the app; flows that send or
+change something are never repeated. The friends-only check on C looks once for 30 seconds instead
+of three times (the public post sent after it has already arrived), and a removed member's group
+is watched for a minute instead of three. Expected: about a third off the three-emulator run, less
+off the others; a step that needed its second try says so in the report.
+
+The first run after that failed at once: A's app was on the home screen when `trio-tor-A` began.
+The driver's keyboard check had pressed Back with no keyboard showing, on the Feed tab, which leaves
+the app. Its pattern also took the keyboard app's own `mIsInputViewShown=true`, which can stay true
+after the keyboard went; until the pipefail fix above the check rarely matched at all, so the
+removed `ready.yaml` checks had been doing the work. Now `mInputShown` (input_method's own flag)
+decides wherever Android prints it, the other two only where it doesn't (Android 16); after a Back
+the driver checks the app is still in front and brings it back if not; and `ready.yaml` starts
+every step with `launchApp` (`stopApp: false`), so no step begins on another app's screen.
+
+The Saved order is compared page by page before and after a restart by each item's first three
+texts, leaving out what changes between looks (a source status banner, "Buffering", times, counts).
+
+`UiChecksFlowsTest` holds every English label the flows tap or wait for against the app's source,
+and checks that every flow a flow runs, and every flow `ui_checks.sh` runs (`single/`, `pair/`,
+`trio/`, `common/`), exists, so a renamed label fails a unit test instead of a two-hour run.
+
+Seen on the three-device run, not changed: a public post C gets from someone who isn't its contact
+is deleted by the half-hourly clean-up (`purgeOrphanedPeerContent`, xx:00 and xx:30) and comes back
+with the next sync from B, so on C it can vanish and return.
+
+Still manual (the Automated column of `docs/testing/CHECKLIST.md` shows which checks are covered, and
+how far): the rest of group chats
+(avatar and description, adding a member, the invite and leave switches, deleting a group or a
+message, Resend Invites), attachments, offline delivery, creator mode and Studio, backup export and import and the move to a
+new phone, the Home HUB, sources that need API keys, picture and sound quality, release-only
+behaviour beyond the device checks, and the destructive Factory Reset and Burn Creator Identity.
+
+### 16.82 Check list runs (`scripts/checklist.py`, `docs/testing/`, 2026-12-13)
+
+The Manual Test Check List moved into the repository as `docs/testing/CHECKLIST.md` (it was a Sheet
+outside it): 113 checks, each with a fixed number, its area, what it needs, what automates it and the
+cleanup batch it tests again. The numbers are the ones `device_checks.sh` and `ui_checks.sh` report
+by, so they are never reused or renumbered; a new check takes the next free number.
+
+**Automated** is `Device`, `UI` or `Device + UI`, and `; part: …` when the scripts cover only the part
+named. 16 checks are covered in full (1, 3, 8, 14, 19, 45, 50, 53, 57, 65, 67, 74, 95, 98, 111, 113)
+and 27 in part. When the column was written, the flows were read against each check's full wording:
+a check whose flow only opens a screen or tries one of several things it names is marked part.
+
+`scripts/checklist.py` (Python 3, no packages) keeps one run per version,
+`docs/testing/runs/<version>.md`: the same table with Result (Pass, Fail, Skipped, Not run), By
+(which report, or who and when) and Notes, a count at the top and the reports read. Commands:
+`new`, `auto VERSION DIR...`, `ask VERSION [--needs TEXT] [--area TEXT] [--from N] [--all]`,
+`set VERSION N RESULT [NOTE]` and `summary VERSION` (exit 0 only when nothing failed and nothing is
+open). Every write goes through a temporary file, so a run is never left half-written.
+
+**From the reports.** `auto` reads every `report.txt` under the folders given. A report belongs to
+the version its header names: `device_checks.sh` writes the package and version on its second line,
+and `ui_checks.sh` now writes the version after the package. An older UI report with no version counts
+only inside a folder named after the version. Of each kind of report (device checks of a debug build,
+of a release build, UI checks) the newest one that mentions a check decides it: a FAIL there fails
+the check, otherwise a PASS passes it, so a failed step passes once a later run passes it. A check
+marked part is never passed by a report; the report's result and what is left to check by hand go
+into its notes. INFO lines go into the notes too (check 7, say, which the device checks can't
+confirm). A result a person gave is never changed by a report.
+
+**By hand.** `ask` shows each check still open (its area, needs, the automated part and the notes so
+far) and takes `p`, `f` (with what failed), `s`, Enter to leave it, `b` to go back and `q` to stop. By
+is `$NOSLOP_TESTER` (or the login name) and the date.
+
+The owner's `release.sh` runs it from the NoSlop menu (8) and as step 9 of the step-through: the
+reports from the release folder and the repository's own `device-checks/` and `ui-checks/`, then
+`ask`, then the summary, then a commit of the run file. A failed or open check fails the step, which
+then needs `RELEASE` typed before publishing.
+
+`ChecklistTest` keeps the list and the scripts in step: the table parses, numbers are unique, every
+check has its Needs, the Automated column has its form, every check marked Device or UI has a result
+from that script, and every check a script passes or fails is marked (65 aside: `ui_checks.sh` fails
+it only when it couldn't turn "Hide messages from screenshots" back on).
+
+**Keeping the checks in step with the app.** The device checks, the UI flows and the check list are
+part of every change, like the language files, the unit tests and the docs (CONTRIBUTING.md, "Rules
+the project holds to"):
+
+* A label that changes (a button, a tab, a dialog title, a log line the scripts read) changes in the
+  flows and scripts that use it. `UiChecksFlowsTest` and `DeviceChecksScriptTest` fail at once when
+  one is missing from the app, so run the unit tests before the UI checks.
+* A screen whose steps change (a new dialog, a moved button, another tutorial step) gets its flows
+  changed, and the UI checks are run on emulators before the change is merged.
+* New behaviour gets a check in `docs/testing/CHECKLIST.md` (the next free number), and a flow or a
+  device check where one can test it, with its Automated cell saying how far ("part: …").
+* A check or a flow that no longer fits the app is changed or removed in the same change, never left
+  failing or skipped. `ChecklistTest` holds the list and the scripts to each other.
+* Each run's lessons (what a flow had to get past, why a run failed) go into §16.80 – §16.82, so the
+  next person doesn't rediscover them.
 
 ## 17. Audit and Hardening Pass (2026-09-02)
 

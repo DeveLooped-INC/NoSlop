@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/ui/HubBuildSwitchArchitectureTest.kt
 package com.noslop.app.ui
 
 import org.junit.Assert.assertEquals
@@ -24,7 +23,8 @@ class HubBuildSwitchArchitectureTest {
         assertTrue("ENABLE_HUB comes from NOSLOP_ENABLE_HUB", gradle.contains("System.getenv(\"NOSLOP_ENABLE_HUB\")"))
         assertTrue("ENABLE_HUB defaults to false", gradle.contains("project.findProperty(\"NOSLOP_ENABLE_HUB\")?.toString() ?: \"false\""))
         assertTrue(gradle.contains("buildConfigField(\"boolean\", \"ENABLE_HUB\""))
-        assertTrue(read("HubFeature.kt").contains("var enabled: Boolean = BuildConfig.ENABLE_HUB"))
+        assertTrue("a compile-time constant, so R8 drops the Hub code (NOSLOP_HUB_COMPILE_TIME_V1)",
+            read("HubFeature.kt").contains("const val enabled: Boolean = BuildConfig.ENABLE_HUB"))
     }
 
     @Test
@@ -32,13 +32,45 @@ class HubBuildSwitchArchitectureTest {
         val repo = read("data/NoSlopRepository.kt")
         assertTrue(
             "getAppSetting hides the Hub link when the HUB is not built in",
-            repo.contains("if (key == HubFeature.STATUS_KEY && !HubFeature.enabled) return null")
+            repo.contains("if (HubFeature.hidesSetting(key)) return null")
         )
         // Every reader goes through NoSlopRepository.getAppSetting, never the DAO directly.
         val direct = src.walkTopDown().filter { it.isFile && it.extension == "kt" }
-            .filter { Regex("""appSettingDao\.getSetting\(\s*"hub_deployment_status"""").containsMatchIn(it.readText()) }
+            .filter { Regex("""appSettingDao(\(\))?\.getSetting\(\s*("hub_deployment_status"|(com\.noslop\.app\.)?HubFeature\.STATUS_KEY)""").containsMatchIn(it.readText()) }
             .map { it.name }.toList()
         assertEquals(emptyList<String>(), direct)
+    }
+
+    @Test
+    fun theHubNetworkPathsStopFirstWithoutTheHub() {
+        // NOSLOP_HUB_COMPILE_TIME_V1: with the constant false, everything after these lines is dead code.
+        val gate = "if (!com.noslop.app.HubFeature.enabled) return"
+        val client = read("data/HubClient.kt")
+        for (fn in listOf("suspend fun <T> requestWith(", "suspend fun postUnsigned(")) {
+            val body = client.substring(client.indexOf(fn))
+            assertTrue("$fn is gated", body.substringBefore("routes(repo").contains(gate))
+        }
+        val ssh = read("net/SshDeployer.kt")
+        val deploy = ssh.substring(ssh.indexOf("suspend fun deployHaiNetHub("))
+        assertTrue(deploy.substringBefore("deployHaiNetHubInSession(").contains(gate))
+        val worker = read("data/HubSyncWorker.kt")
+        val work = worker.substring(worker.indexOf("override suspend fun doWork()"))
+        assertTrue(work.substringBefore("NoSlopApp.repository").contains(gate))
+    }
+
+    @Test
+    fun withoutTheHub_nothingKeepsTheSshInstaller() {
+        // NOSLOP_HUB_COMPILE_TIME_V1: the Settings Hub section tests the constant first, and JSch is kept
+        // only while something still uses it.
+        val settings = read("ui/tabs/SettingsTab.kt")
+        assertTrue(settings.contains("if (com.noslop.app.HubFeature.enabled && !hubDeploymentStatus.isNullOrBlank()) {"))
+        // The files that call the installer (SshDeployer.kt itself only matched through its old
+        // "// FILE:" header line, which batch 6a removed).
+        val callers = src.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name != "SshDeployer.kt" }
+            .filter { it.readText().contains("SshDeployer.") }.map { it.name }.toSortedSet()
+        assertEquals(sortedSetOf("HubSetupScreen.kt", "SettingsTab.kt"), callers)
+        val rules = File(appDir, "proguard-rules.pro").readText()
+        assertTrue(rules.contains("-if class com.jcraft.jsch.JSch\n-keep class com.jcraft.jsch.** { *; }"))
     }
 
     @Test

@@ -142,7 +142,7 @@ class MeshSocialRepositoryTest {
     @Test
     fun acceptConnectionRequest_trustsPeerAndClearsIncoming() = runBlocking {
         val bob = CryptoService.generateIdentity("bob")
-        // D01: only a stored INCOMING_PENDING request can be accepted.
+        // Only a stored INCOMING_PENDING request can be accepted.
         val peer = Peer(
             publicKeyB64 = bob.publicKeyB64, handle = "bob", tripcode = bob.tripcode,
             onionAddress = "bob.onion", encPublicKeyB64 = bob.encPublicKeyB64, isTrusted = false,
@@ -160,7 +160,7 @@ class MeshSocialRepositoryTest {
         coVerify { meshTransport.sendPacket("bob.onion", any(), any()) }
     }
 
-    /** D11 (E1): without the contact's X25519 key nothing is stored or sent (no Ed25519 stand-in). */
+    /** Without the contact's X25519 key nothing is stored or sent (no Ed25519 stand-in). */
     @Test
     fun sendDirectMessage_withoutEncryptionKey_failsAndSendsNothing() = runBlocking {
         val bob = CryptoService.generateIdentity("bob")

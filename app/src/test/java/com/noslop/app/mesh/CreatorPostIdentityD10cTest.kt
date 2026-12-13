@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Round D10c. In creator mode the privacy of a post decides the identity it is signed by, and an edit
+ * In creator mode the privacy of a post decides the identity it is signed by, and an edit
  * that crosses that line moves the post (a friends-only post edited to public used to stay with the
  * personal identity, which creator contacts never receive). Attachments name the identity that sends
  * them. A follower's secondary identity goes by the personal handle and tells the creators it follows.

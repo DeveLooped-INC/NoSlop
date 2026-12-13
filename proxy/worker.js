@@ -15,7 +15,7 @@
  *   Over a limit the answer is 429 with Retry-After; the app then goes direct.
  * - No client leaks: upstream requests carry only the headers built here, never the
  *   client's address or the proxy's own headers.
- * - Caching: YouTube search and player answers by body hash, Jamendo by URL,
+ * - Caching: YouTube search answers by body hash, Jamendo by URL,
  *   for a few minutes. The Cache API only works when the worker is served on a custom
  *   domain; on *.workers.dev every lookup is a MISS.
  *
@@ -28,7 +28,7 @@
 
 const MAX_CLOCK_SKEW_SECONDS = 600; // Tor latency and phone clock drift
 const UPSTREAM_TIMEOUT_MS = 15000;
-const MAX_BODY_BYTES = 16 * 1024; // an InnerTube search or player body is about 1 KB
+const MAX_BODY_BYTES = 16 * 1024; // an InnerTube search body is about 1 KB
 
 const DEFAULT_UA = 'NoSlop-Android/1.0 (+https://github.com/DeveLooped-INC/NoSlop)';
 
@@ -41,7 +41,10 @@ const ROUTES = [
     name: 'youtube',
     prefix: '/youtubei/v1',
     method: 'POST',
-    path: /^\/(search|player)$/,
+    // Search only. /player is never proxied (NOSLOP_PLAYER_IP_LOCK_V1 in YouTubeInternalClient): the
+    // stream URLs it returns are locked to the address that asked, so they must come over the same
+    // route the video bytes take (NOSLOP_PROXY_NO_PLAYER_V1).
+    path: /^\/search$/,
     cacheSeconds: 300,
   },
   {

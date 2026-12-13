@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/MeshPacketHandler.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.data.NoSlopDatabase
@@ -31,7 +30,7 @@ class MeshPacketHandler(
 
     /**
      * [reply] is only present for packets that arrived on a direct inbound connection; only the
-     * CONNECTION_REQUEST handler may use it (Round A2 handshake reply path).
+     * CONNECTION_REQUEST handler may use it (the handshake reply path).
      */
     suspend fun handleIncomingPacket(packet: NetworkPacket, reply: ReplyChannel? = null): Boolean = withContext(Dispatchers.IO) {
         val localKeys = repo.getLocalIdentity()
@@ -90,14 +89,12 @@ class MeshPacketHandler(
             "DELETE_POST" -> post.handleDeletePost(packet)
             "EDIT_COMMENT" -> comment.handleEditComment(packet)
             "DELETE_COMMENT" -> comment.handleDeleteComment(packet)
-            "FOLLOW", "UNFOLLOW" -> handshake.handleFollow(packet)
             "GROUP_INVITE" -> handshake.handleGroupInvite(packet)
             "GROUP_UPDATE" -> handshake.handleGroupUpdate(packet)
             "GROUP_DELETE" -> handshake.handleGroupDelete(packet)
             "GROUP_QUERY" -> handshake.handleGroupQuery(packet)
             "GROUP_SYNC" -> handshake.handleGroupSync(packet)
             "TYPING" -> dm.handleTyping(packet)
-            "READ_RECEIPT" -> dm.handleReadReceipt(packet)
             else -> {
                 Logger.warn(TAG, "Unknown packet type received: ${packet.type}")
                 false

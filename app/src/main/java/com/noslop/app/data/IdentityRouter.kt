@@ -1,11 +1,10 @@
-// FILE: app/src/main/java/com/noslop/app/data/IdentityRouter.kt
 package com.noslop.app.data
 
 import com.noslop.app.crypto.CryptoService
 
 /**
  * One of our two identities, with the profile that goes with it. The personal identity carries the
- * personal handle, bio and avatar. D10d: so does the creator (burnable) identity by default; on a
+ * personal handle, bio and avatar. So does the creator (burnable) identity by default; on a
  * creator node, each field set on the Studio page ([CREATOR_PROFILE_KEY]) replaces the personal one
  * (see [resolveSecondaryProfile]).
  */
@@ -23,7 +22,7 @@ data class RoutedIdentity(
 }
 
 /**
- * Review D04: the single place that decides which of our identities, and which profile, a packet
+ * The single place that decides which of our identities, and which profile, a packet
  * for a given peer is built from. Before, every send path chose for itself (by `contact_identity_*`,
  * by `Peer.isTemporary`, by creator mode, or not at all), and the creator identity went out with the
  * personal handle, bio and avatar, so creator contacts could link it to the personal identity.

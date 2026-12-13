@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/ui/tabs/HubSetupScreen.kt
 package com.noslop.app.ui.tabs
 
 import androidx.compose.foundation.BorderStroke

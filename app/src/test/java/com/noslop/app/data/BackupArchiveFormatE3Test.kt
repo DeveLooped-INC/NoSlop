@@ -18,7 +18,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * C07 (round E3): the backup container on its own. NSG2 round trips, refuses anything modified,
+ * The backup container on its own. NSG2 round trips, refuses anything modified,
  * truncated, reordered or extended, and uses a per-archive HKDF key; NSG1 and CBC archives still open.
  * (BackupNsg2E3Test covers exportData / importBackup end to end.)
  */

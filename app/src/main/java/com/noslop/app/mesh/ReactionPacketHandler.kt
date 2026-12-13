@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/ReactionPacketHandler.kt
 package com.noslop.app.mesh
 
 import com.noslop.app.data.*
@@ -18,19 +17,17 @@ class ReactionPacketHandler(
 ) {
     private val TAG = "MESH_HANDLER"
     private val reactionDao = db.reactionDao()
-    // P1-B: add/remove are applied newest-signed-timestamp-wins, so a replayed old "add" cannot undo a "remove".
+    // Add/remove are applied newest-signed-timestamp-wins, so a replayed old "add" cannot undo a "remove".
     private val ordering = EngagementOrdering(db.appSettingDao())
 
     suspend fun handleReaction(packet: NetworkPacket): Boolean {
         val payload = packet.getReactionPayload() ?: return false
         
-        // Verify signature (dual-mode: length-prefixed and pipe)
-        val encPayload = com.noslop.app.crypto.CryptoService.encodeForSigning(
-            payload.postId, payload.reactionType, payload.authorId, payload.timestamp.toString()
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the canonical form only.
+        val isValid = SigningPayloads.verifies(
+            SigningPayloads.reaction(payload.postId, payload.reactionType, payload.authorId, payload.timestamp),
+            payload.signature, payload.authorId
         )
-        val pipePayload = "${payload.postId}|${payload.reactionType}|${payload.authorId}|${payload.timestamp}"
-        val isValid = CryptoService.verify(encPayload, payload.signature, payload.authorId) ||
-            CryptoService.verify(pipePayload, payload.signature, payload.authorId)
         if (!isValid) {
             Logger.warn(TAG, "Reaction signature verification failed for post ${payload.postId} from ${payload.authorId}")
             return false
@@ -72,13 +69,7 @@ class ReactionPacketHandler(
                 if (post?.authorPublicKeyB64 == localKeys?.publicKeyB64 && payload.authorId != localKeys?.publicKeyB64) {
                     val peer = repo.peerDao.getPeerByPublicKey(payload.authorId)
                     val authorName = peer?.handle ?: "Someone"
-                    val emojiMap = mapOf(
-                        "like" to "❤️", "upvote" to "👍", "laugh" to "😂", "fire" to "🔥", "wow" to "😮",
-                        "celebrate" to "🎉", "insightful" to "💡", "clap" to "👏", "gem" to "💎",
-                        "sad" to "😢", "angry" to "😡", "shocked" to "😱", "thinking" to "🤔", "mindblown" to "🤯", "mindful" to "🧘",
-                        "downvote" to "👎", "slop" to "💩", "vomit" to "🤮", "clown" to "🤡", "noslop" to "🚫"
-                    )
-                    val displayEmoji = emojiMap[payload.reactionType] ?: payload.reactionType
+                    val displayEmoji = com.noslop.app.data.Reactions.emojiFor(payload.reactionType)
                     
                     val title = com.noslop.app.util.LanguageManager.translate("New Reaction")
                     val msg = com.noslop.app.util.LanguageManager.translate("{author} reacted {emoji} to your post.")
@@ -259,13 +250,7 @@ class ReactionPacketHandler(
                 if (comment?.authorPublicKeyB64 == localKeys?.publicKeyB64 && reactionPay.authorId != localKeys?.publicKeyB64) {
                     val peer = repo.peerDao.getPeerByPublicKey(reactionPay.authorId)
                     val authorName = peer?.handle ?: "Someone"
-                    val emojiMap = mapOf(
-                        "like" to "❤️", "upvote" to "👍", "laugh" to "😂", "fire" to "🔥", "wow" to "😮",
-                        "celebrate" to "🎉", "insightful" to "💡", "clap" to "👏", "gem" to "💎",
-                        "sad" to "😢", "angry" to "😡", "shocked" to "😱", "thinking" to "🤔", "mindblown" to "🤯", "mindful" to "🧘",
-                        "downvote" to "👎", "slop" to "💩", "vomit" to "🤮", "clown" to "🤡", "noslop" to "🚫"
-                    )
-                    val displayEmoji = emojiMap[reactionPay.reactionType] ?: reactionPay.reactionType
+                    val displayEmoji = com.noslop.app.data.Reactions.emojiFor(reactionPay.reactionType)
                     
                     val title = com.noslop.app.util.LanguageManager.translate("New Reaction")
                     val msg = com.noslop.app.util.LanguageManager.translate("{author} reacted {emoji} to your comment.")

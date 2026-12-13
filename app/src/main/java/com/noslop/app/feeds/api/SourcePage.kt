@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/feeds/api/SourcePage.kt
 package com.noslop.app.feeds.api
 
 import com.google.gson.JsonObject

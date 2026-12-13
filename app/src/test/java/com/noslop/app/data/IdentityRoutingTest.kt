@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/data/IdentityRoutingTest.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -24,7 +23,7 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Review D04: IdentityRouter (which identity and profile a peer gets), GossipService.outboundFor (what
+ * IdentityRouter (which identity and profile a peer gets), GossipService.outboundFor (what
  * one of our broadcasts looks like to each peer), the creator handle on the burnable identity, and
  * IDENTITY_UPDATE verification. Real repository and Room database.
  */
@@ -67,7 +66,7 @@ class IdentityRoutingTest {
 
     @Test
     fun theCreatorIdentity_usesTheStudioName_andThePersonalHandleUntilOneIsSet() = runBlocking<Unit> {
-        // D10d: one profile by default; a Studio field replaces the personal one in creator mode.
+        // One profile by default; a Studio field replaces the personal one in creator mode.
         repo.putAppSetting(CREATOR_MODE_KEY, "true")
         val burnable = repo.generateBurnableIdentity()
         assertEquals("the personal handle until a Studio name is set", "alice", repo.getBurnableIdentity()!!.displayName)
@@ -82,8 +81,8 @@ class IdentityRoutingTest {
 
     @Test
     fun theSecondaryIdentity_usesThePersonalProfile_unlessTheStudioSetsAField() = runBlocking<Unit> {
-        // D10d (user decision): every identity uses the personal profile by default. A node that is not
-        // a creator uses its secondary identity only to follow creators (D04 named it "Creator" there).
+        // Every identity uses the personal profile by default. A node that is not
+        // a creator uses its secondary identity only to follow creators (it used to be named "Creator" there).
         repo.saveUserProfile(UserProfile(displayName = "alice", bio = "personal bio", avatarB64 = "UEVSU09OQUw="))
         val burnable = repo.generateBurnableIdentity()
         assertEquals("generated from the personal handle", "alice.${burnable.tripcode}", burnable.displayName)
@@ -173,7 +172,7 @@ class IdentityRoutingTest {
         val disc = GossipService.outboundFor(p("ANNOUNCE_DISCOVERABLE", creator, hops = 4), false, main, creator)!!
         assertEquals("a relay keeps the original sender of a discoverable announce", creator, disc.senderId)
         assertEquals(3, disc.hops)
-        for (type in listOf("ANNOUNCE_PEER", "IDENTITY_UPDATE", "USER_EXIT", "FOLLOW", "PEER_REMOVED")) {
+        for (type in listOf("ANNOUNCE_PEER", "IDENTITY_UPDATE", "USER_EXIT", "PEER_REMOVED")) {
             assertNull("$type is never sent across identities", GossipService.outboundFor(p(type, creator), false, main, creator))
         }
 

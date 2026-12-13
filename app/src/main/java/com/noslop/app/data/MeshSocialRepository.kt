@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/data/MeshSocialRepository.kt
 package com.noslop.app.data
 
 import com.noslop.app.crypto.CryptoService
@@ -40,7 +39,7 @@ class MeshSocialRepository(
     private val getLocalHandle: suspend () -> String,
     private val getUserProfile: suspend () -> UserProfile,
     private val getMeshFilterSettings: suspend () -> com.noslop.app.data.MeshFilterSettings = { com.noslop.app.data.MeshFilterSettings() },
-    /** D04: picks the identity and profile for each outgoing packet (NoSlopRepository passes its own). */
+    /** Picks the identity and profile for each outgoing packet (NoSlopRepository passes its own). */
     private val identityRouter: IdentityRouter = IdentityRouter(
         db, getLocalIdentity, getBurnableIdentity, getLocalHandle, getUserProfile, getCreatorProfile = { UserProfile() }
     )
@@ -70,7 +69,7 @@ class MeshSocialRepository(
     private val commentReactionDao = db.commentReactionDao()
     private val voteDao = db.voteDao()
     private val commentVoteDao = db.commentVoteDao()
-    // P1-B: own add/remove keep the engagement tombstones in step (see EngagementOrdering).
+    // Own add/remove keep the engagement tombstones in step (see EngagementOrdering).
     private val engagementOrdering = EngagementOrdering(db.appSettingDao())
 
     /**
@@ -78,7 +77,7 @@ class MeshSocialRepository(
      * wins; before the user has accepted, the identity the peer addressed (requested_identity_*) is used
      * so a reply to someone who contacted our burnable identity never comes from the personal one.
      *
-     * D04: null when the peer knows us as a creator and the creator identity is gone. Callers used to
+     * Null when the peer knows us as a creator and the creator identity is gone. Callers used to
      * fall back to the personal identity then, which handed that peer the personal key.
      */
     private suspend fun getIdentityForPeer(peerPubKey: String): CryptoService.IdentityKeys? =
@@ -87,12 +86,14 @@ class MeshSocialRepository(
     // Persistent DM outbox: queued packets waiting for peer connection
     private val pendingOutboxMessages = java.util.concurrent.ConcurrentHashMap<String, MutableList<com.noslop.app.mesh.NetworkPacket>>()
     private val inFlightFlushes = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** NOSLOP_INVENTORY_SYNC_THROTTLE_V1: when we last asked each peer (by public key) for an inventory sync. */
+    private val lastInventoryRequestAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val packetRetryAttempts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val packetLastAttemptTime = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private var outboxWorkerJob: kotlinx.coroutines.Job? = null
 
     /**
-     * R3 (register R8 / review D05): per outbox entry (keyed by packet id), when it was queued and how
+     * Per outbox entry (keyed by packet id), when it was queued and how
      * many times it was delivered to the peer without a DM_ACK coming back. Persisted next to the
      * outbox ("pending_dm_outbox_meta") so the limits survive restarts. Before this, an unanswered
      * entry was re-sent forever, across restarts.
@@ -108,7 +109,32 @@ class MeshSocialRepository(
         const val DM_SYNC_ON_ANNOUNCE_MIN_MS = 10 * 60_000L
 
         /**
-         * D10b fix 2: whether the inactive-discoverable clean-up may delete this row: only a node we
+         * NOSLOP_INVENTORY_SYNC_THROTTLE_V1: how often opening comments or refreshing the mesh feed may ask
+         * one peer for an inventory sync. A peer answers with everything we lack (on a new connection,
+         * hundreds of posts), so asking again every time a comment sheet opened kept its circuits busy.
+         * Requests after a handshake and the manual "sync with this peer" are not throttled.
+         */
+        const val INVENTORY_SYNC_ON_OPEN_MIN_MS = 3 * 60_000L
+
+        /**
+         * NOSLOP_RUBBISH_DUMP_NOT_AT_START_V1: the presence loop purges content from non-contacts
+         * (purgeOrphanedPeerContent) during the first 65 s of each half hour by the wall clock. It no longer
+         * does so on the pass it runs as it starts (app start, unlock, identity save): that pass ran at
+         * whatever moment the loop began, so a start inside the window purged at once. Unit tests that save
+         * an identity and then receive a non-contact's post had their post deleted mid-test when run at
+         * xx:00 or xx:30 (ReplayAndOriginP1Test, 2026-12-09). The next pass, 60 s later, can still purge.
+         */
+        internal const val RUBBISH_DUMP_PERIOD_MS = 30 * 60 * 1000L
+        internal const val RUBBISH_DUMP_WINDOW_MS = 65_000L
+
+        internal fun rubbishDumpDue(nowMs: Long, firstPass: Boolean): Boolean =
+            !firstPass && nowMs % RUBBISH_DUMP_PERIOD_MS < RUBBISH_DUMP_WINDOW_MS
+
+        internal fun inventoryRequestDue(lastRequestedAt: Long?, now: Long): Boolean =
+            lastRequestedAt == null || now - lastRequestedAt >= INVENTORY_SYNC_ON_OPEN_MIN_MS
+
+        /**
+         * Whether the inactive-discoverable clean-up may delete this row: only a node we
          * merely saw announce itself. A pending request (either way) or a followed creator stays; the
          * clean-up used to delete those too, and the pending request with them.
          */
@@ -116,13 +142,13 @@ class MeshSocialRepository(
             !peer.isTrusted && peer.relationship == PeerRelationship.NONE && !peer.isFollowing
 
         /**
-         * D10c: in creator mode the identity a post is signed by follows its privacy, as when it is
+         * In creator mode the identity a post is signed by follows its privacy, as when it is
          * written ([composeAndBroadcastPost]): public posts are the creator identity's, friends-only
          * posts the personal identity's. An edit that crosses that line moves the post to the other
          * identity ([moveMeshPostToOtherIdentity]). Null when nothing moves: creator mode off, no
          * creator identity, or a post that is not ours.
          *
-         * Before D10c a friends-only post edited to public stayed the personal identity's, and D04
+         * Before the identity was chosen by privacy, a friends-only post edited to public stayed the personal identity's, and identity routing
          * keeps personal posts from creator contacts, so the creator's followers never got it.
          */
         internal fun identityMoveFor(
@@ -140,7 +166,7 @@ class MeshSocialRepository(
             }
         }
 
-        /** D10c: "<creator key>|<name>" last sent to the creator identity's contacts (announceCreatorPresence). */
+        /** "<creator key>|<name>" last sent to the creator identity's contacts (announceCreatorPresence). */
         internal const val CREATOR_NAME_SENT_KEY = "creator_identity_name_sent"
 
         /** An entry not delivered (or, for a DM, not acknowledged) within 7 days is given up. */
@@ -212,7 +238,7 @@ class MeshSocialRepository(
                     val total = pendingOutboxMessages.values.sumOf { it.size }
                     Logger.info(TAG, "Restored $total pending DM(s) from persistent outbox")
                 }
-                // R3: restore the entry ages / unacknowledged delivery counts. Stored as
+                // Restore the entry ages / unacknowledged delivery counts. Stored as
                 // {packetId: [enqueuedAt, unackedDeliveries]} (plain JSON, no reflection, R8-safe).
                 // Entries queued by an older build have no record and start their clock now.
                 try {
@@ -235,7 +261,7 @@ class MeshSocialRepository(
     }
 
     /**
-     * Writes the outbox and its metadata. R3: the snapshot is taken under a lock, so concurrent saves
+     * Writes the outbox and its metadata. The snapshot is taken under a lock, so concurrent saves
      * can no longer land out of order and leave an older outbox on disk than in memory.
      */
     internal suspend fun persistOutboxNow() {
@@ -274,7 +300,7 @@ class MeshSocialRepository(
     }
 
     /**
-     * R3: gives up on entries older than [OUTBOX_MAX_AGE_MS], and on DMs delivered
+     * Gives up on entries older than [OUTBOX_MAX_AGE_MS], and on DMs delivered
      * [OUTBOX_MAX_UNACKED_DELIVERIES] times without an ACK. A DM given up on is marked
      * [DELIVERY_FAILED] (unless an ACK already marked it DELIVERED); the chat offers "retry".
      * Returns the number of entries removed.
@@ -317,7 +343,7 @@ class MeshSocialRepository(
     }
 
     /**
-     * R3: re-sends a DM the outbox gave up on, byte-for-byte (same id, nonce and ciphertext), so the
+     * Re-sends a DM the outbox gave up on, byte-for-byte (same id, nonce and ciphertext), so the
      * receiver's de-duplication and ACK work exactly as for the first send. Only for our own 1:1 DMs.
      */
     suspend fun retryFailedDirectMessage(msgId: String): Boolean = withContext(Dispatchers.IO) {
@@ -372,7 +398,7 @@ class MeshSocialRepository(
 
     /**
      * [force] marks an event-triggered flush (the peer was just seen, the chat was opened, Tor came
-     * up). R3 (register R8): such a flush skips the exponential backoff (but still spaces attempts by
+     * up). Such a flush skips the exponential backoff (but still spaces attempts by
      * [OUTBOX_EVENT_MIN_INTERVAL_MS]); before, a DM that had backed off to 5 minutes waited them out
      * even though the peer had just announced itself. The periodic worker keeps the backoff.
      */
@@ -397,7 +423,7 @@ class MeshSocialRepository(
                             val msgId = packet.getMessagePayload()?.id ?: packet.id ?: ""
                             val attempts = packetRetryAttempts.getOrDefault(msgId, 0)
                             val lastAttempt = packetLastAttemptTime.getOrDefault(msgId, 0L)
-                            // C18: Exponential backoff retry: 10s * 2^attempts, capped at 5 minutes
+                            // Exponential backoff retry: 10s * 2^attempts, capped at 5 minutes
                             val backoffMs = if (attempts <= 0) 0L else (10_000L * (1L shl (attempts - 1).coerceAtMost(5))).coerceAtMost(300_000L)
                             val waitMs = if (force) minOf(backoffMs, OUTBOX_EVENT_MIN_INTERVAL_MS) else backoffMs
                             if (attempts > 0 && now - lastAttempt < waitMs) {
@@ -409,7 +435,7 @@ class MeshSocialRepository(
 
                             val success = meshTransport.sendPacket(onionAddress, Constants.MESH_PORT, packet)
                             if (success) {
-                                // R3: only a 1:1 DM waits for its DM_ACK. Group fan-out legs (also type
+                                // Only a 1:1 DM waits for its DM_ACK. Group fan-out legs (also type
                                 // MESSAGE) are never acknowledged and were re-sent forever.
                                 if (awaitsDmAck(packet)) {
                                     if (msgId.isNotBlank()) {
@@ -442,7 +468,7 @@ class MeshSocialRepository(
             inFlightFlushes.remove(recipientPub)
         }
 
-        // 2. P0-1: Flush pending group messages for this peer
+        // 2. Flush pending group messages for this peer
         repositoryScope.launch(Dispatchers.IO) {
             try {
                 val pendingGroupMsgs = db.pendingGroupMessageDao().getPendingForMember(recipientPub)
@@ -466,7 +492,7 @@ class MeshSocialRepository(
     }
 
     /**
-     * R3: the wire packet for a queued group message. It must name the identity that encrypted it:
+     * The wire packet for a queued group message. It must name the identity that encrypted it:
      * the v2 AAD binds the sender key, and sendGroupMessage may send as the burnable identity. The
      * flush used to always send as the main identity (and as v1), so every queued message from a
      * burnable-identity member failed to decrypt at the recipient. The sender is the local echo's
@@ -503,15 +529,15 @@ class MeshSocialRepository(
         outboxWorkerJob = repositoryScope.launch(Dispatchers.IO) {
             while (isActive) {
                 kotlinx.coroutines.delay(10_000L) // Scan pending outbox every 10s
-                // R3: give up on entries past their age / unacknowledged-delivery limits.
+                // Give up on entries past their age / unacknowledged-delivery limits.
                 try { expireOutbox() } catch (e: Exception) { Logger.warn(TAG, "Outbox expiry failed: ${e.message}") }
-                // Do not flush outbox if Tor is not ready. R3 (regression restore): the outbox is no longer
+                // Do not flush outbox if Tor is not ready. The outbox is no longer
                 // paused while a video player is mounted (679a5a1) — DMs, handshakes and group messages
                 // waited indefinitely because those flags are often never cleared.
                 if (com.noslop.app.tor.TorService.torState.value != com.noslop.app.tor.TorState.READY) {
                     continue
                 }
-                // P0-1: Prune pending group messages older than 7 days
+                // Prune pending group messages older than 7 days
                 try {
                     val sevenDaysAgo = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000L
                     db.pendingGroupMessageDao().deleteExpired(sevenDaysAgo)
@@ -602,22 +628,10 @@ class MeshSocialRepository(
     /** Pending inbound connection request awaiting the user's accept/decline (null when none). */
     val incomingRequestFlow: StateFlow<Peer?> = _incomingRequestFlow.asStateFlow()
 
-    private val _acceptedHandshakeFlow = MutableStateFlow<Peer?>(null)
-    /** Fires once when a peer accepts our outgoing connection request; cleared after consumption. */
-    val acceptedHandshakeFlow: StateFlow<Peer?> = _acceptedHandshakeFlow.asStateFlow()
-
-    fun setHandshakeAccepted(peer: Peer) {
-        _acceptedHandshakeFlow.value = peer
-    }
-
-    fun clearHandshakeAccepted() {
-        _acceptedHandshakeFlow.value = null
-    }
-
     private var creatorPresenceJob: kotlinx.coroutines.Job? = null
 
     /**
-     * D04: the creator identity's own presence. An ANNOUNCE_PEER signed by the creator key (only creator
+     * The creator identity's own presence. An ANNOUNCE_PEER signed by the creator key (only creator
      * contacts receive it; they never got one before, since the personal announce names the personal
      * key) and, when discoverable, the ANNOUNCE_DISCOVERABLE with the creator profile's handle and bio
      * (it used to carry the personal handle and bio).
@@ -632,7 +646,7 @@ class MeshSocialRepository(
         val hubHostsCreator = com.noslop.app.HubFeature.enabled &&
             db.appSettingDao().getSetting(NoSlopRepository.HUB_CREATOR_HOSTED_KEY) == "true" &&
             !meshTransport.repository.getAppSetting(com.noslop.app.HubFeature.STATUS_KEY).isNullOrBlank()
-        // S2 (E2): the v2 announce signature covers the onion address.
+        // The v2 announce signature covers the onion address.
         val announceSig = CryptoService.sign(CryptoService.canonicalAnnouncePeerV2(keys.publicKeyB64, keys.onionAddress, timestamp), keys.privateKeyB64)
         if (!hubHostsCreator) com.noslop.app.mesh.GossipService.broadcast(
             com.noslop.app.mesh.NetworkPacket(
@@ -652,8 +666,8 @@ class MeshSocialRepository(
             )
         )
 
-        // D10c: the contacts that know this identity learn its current name. A follower's secondary
-        // identity went out as "Creator" before D10c, and the creators it follows kept that name. Sent
+        // The contacts that know this identity learn its current name. A follower's secondary
+        // identity went out as "Creator" before the creator profile change, and the creators it follows kept that name. Sent
         // when the name differs from the one last sent and one of those contacts is online, so it is
         // not lost while nobody is reachable.
         val nameToSend = "${keys.publicKeyB64}|${creator.handle}"
@@ -668,10 +682,13 @@ class MeshSocialRepository(
         if (hubHostsCreator) return
         if (db.appSettingDao().getSetting("is_discoverable_enabled") != "true") return
         val creatorAddress = keys.onionAddress.takeIf { it.isNotBlank() } ?: com.noslop.app.tor.TorService.currentBurnableOnionAddress ?: return
-        val isCreator = db.appSettingDao().getSetting("is_creator_enabled") == "true"
+        val isCreator = db.appSettingDao().getSetting(com.noslop.app.data.CREATOR_MODE_KEY) == "true"
         val link = db.appSettingDao().getSetting("creator_fundme_link")?.takeIf { it.isNotBlank() }
-        // Omit avatar to save bandwidth on the periodic background heartbeat
-        val msgToSign = "${keys.publicKeyB64}:${creator.handle}:${creatorAddress}:${keys.encPublicKeyB64}:${isCreator}:${link ?: ""}::${creator.bio ?: ""}:${timestamp}"
+        // Omit avatar to save bandwidth on the periodic background heartbeat.
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: canonical form (was `:`-joined).
+        val msgToSign = com.noslop.app.mesh.SigningPayloads.announceDiscoverable(
+            keys.publicKeyB64, creator.handle, creatorAddress, keys.encPublicKeyB64, isCreator, link, null, creator.bio, timestamp
+        )
         val sig = CryptoService.sign(msgToSign, keys.privateKeyB64)
         val discPayload = com.noslop.app.mesh.AnnounceDiscoverablePayload(
             authorId = keys.publicKeyB64,
@@ -697,7 +714,7 @@ class MeshSocialRepository(
         )
     }
 
-    /** Stops the background presence loop and any pending-request probing (Round A2). */
+    /** Stops the background presence loop and any pending-request probing. */
     fun stopPresenceHeartbeat() {
         presenceJob?.cancel()
         presenceJob = null
@@ -709,12 +726,13 @@ class MeshSocialRepository(
     fun startPresenceHeartbeat() {
         if (presenceJob?.isActive == true) return
         presenceJob = repositoryScope.launch {
+            var firstPass = true // NOSLOP_RUBBISH_DUMP_NOT_AT_START_V1
             while (isActive) {
                 try {
                     val myKeys = getLocalIdentity()
                     if (myKeys != null) {
                         val timestamp = System.currentTimeMillis()
-                        // S2 (E2): the v2 announce signature covers the onion address.
+                        // The v2 announce signature covers the onion address.
                         val payload = com.noslop.app.crypto.CryptoService.canonicalAnnouncePeerV2(myKeys.publicKeyB64, myKeys.onionAddress, timestamp)
                         val signature = CryptoService.sign(payload, myKeys.privateKeyB64)
                         
@@ -736,7 +754,7 @@ class MeshSocialRepository(
                         
                         com.noslop.app.mesh.GossipService.broadcast(packet)
 
-                        // D04: the creator identity's presence (and discoverable announcement) goes out
+                        // The creator identity's presence (and discoverable announcement) goes out
                         // separately, a random 5-50 s later, so the two never arrive together.
                         if (creatorPresenceJob?.isActive != true) {
                             creatorPresenceJob = repositoryScope.launch {
@@ -755,8 +773,8 @@ class MeshSocialRepository(
                     val timeout = System.currentTimeMillis() - 3 * 60 * 1000
                     val discoverableTimeout = System.currentTimeMillis() - 15 * 60 * 1000
                     val archiveTimeout = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000L
-                    // Rubbish dumping cycle every 30 minutes
-                    if (System.currentTimeMillis() % (30 * 60 * 1000L) < 65_000L) {
+                    // Rubbish dumping cycle every 30 minutes (not on the pass that starts the loop)
+                    if (rubbishDumpDue(System.currentTimeMillis(), firstPass)) {
                         purgeOrphanedPeerContent()
                     }
 
@@ -773,7 +791,7 @@ class MeshSocialRepository(
                             } else if (peer.isTrusted) {
                                 peerDao.setDiscoverableFlag(peer.publicKeyB64, false)
                             }
-                            // D10b fix 2: a pending request (either way) or a followed creator stays.
+                            // A pending request (either way) or a followed creator stays.
                         }
                         if (peer.lastSeenAt < archiveTimeout) {
                             deletePeer(peer.publicKeyB64) // Wipes the peer AND their messages
@@ -820,6 +838,7 @@ class MeshSocialRepository(
                 } catch (e: Exception) {
                     Logger.error(TAG, "Error in presence heartbeat: ${e.message}")
                 }
+                firstPass = false
                 kotlinx.coroutines.delay(60_000)
             }
         }
@@ -877,17 +896,17 @@ class MeshSocialRepository(
             else -> return@withContext false
         }
 
-        // D04: the avatar of the identity that wrote the post (a creator post never gets the personal one).
+        // The avatar of the identity that wrote the post (a creator post never gets the personal one).
         val avatarB64 = identityRouter.forKey(signingKey.publicKeyB64)?.avatarB64
         val timestamp = System.currentTimeMillis()
 
         val effectiveMediaId = mediaMetadata?.id ?: existingPost.mediaUrl?.substringAfterLast("/")?.takeIf { it.isNotBlank() }
         val effectiveClearnetUrl = existingPost.clearnetUrl
 
-        // U06: Emit complete authenticated descriptor for retained attachments on text-only edits
-        // D08: with the media digest, so a caption edit keeps the C17 v2 (hash-binding) signature; it
+        // Emit complete authenticated descriptor for retained attachments on text-only edits
+        // With the media digest, so a caption edit keeps the v2 (hash-binding) signature; it
         // used to drop to the 8-field form, and receivers then had nothing signed to check the file against.
-        // D10c: a new attachment names the identity that signs the edit (the UI fills in the personal one).
+        // A new attachment names the identity that signs the edit (the UI fills in the personal one).
         val effectiveMediaMetadata = mediaMetadata?.copy(originNode = signingKey.onionAddress, ownerId = signingKey.publicKeyB64)
             ?: if (effectiveMediaId != null) {
             com.noslop.app.mesh.MediaMetadata(
@@ -965,7 +984,7 @@ class MeshSocialRepository(
     }
 
     /**
-     * D10c: saves an edit of our own post that moves it to our other identity ([identityMoveFor]).
+     * Saves an edit of our own post that moves it to our other identity ([identityMoveFor]).
      * The author key of a signed post cannot change, so the post is published again by the identity
      * its new privacy belongs to (new id; same time, attachment and clearnet link) and the old copy is
      * deleted. Likes and comments stay with the old copy. Returns the new post, or null when nothing
@@ -1030,11 +1049,11 @@ class MeshSocialRepository(
         clearnetThumbnailUrl: String? = null,
         clearnetMediaType: String? = null,
         postIdOverride: String? = null,
-        /** D10c: a post moved to our other identity keeps its time (and place in the feed). */
+        /** A post moved to our other identity keeps its time (and place in the feed). */
         timestampOverride: Long? = null
     ): MeshPost? = withContext(Dispatchers.IO) {
-        val isCreator = db.appSettingDao().getSetting("is_creator_enabled") == "true"
-        // D04: a creator post carries the creator profile's handle and avatar (it used to carry the
+        val isCreator = db.appSettingDao().getSetting(com.noslop.app.data.CREATOR_MODE_KEY) == "true"
+        // A creator post carries the creator profile's handle and avatar (it used to carry the
         // personal ones, signed by the creator key).
         val me = (if (isCreator && privacy != "friends") identityRouter.creator() else null) ?: identityRouter.main() ?: return@withContext null
         val myKeys = me.keys
@@ -1069,7 +1088,7 @@ class MeshSocialRepository(
             signature = signature,
             privacy = privacy,
             mediaId = mediaMetadata?.id,
-            // D10c: the attachment names the identity that posts. The UI fills in the personal onion
+            // The attachment names the identity that posts. The UI fills in the personal onion
             // and key, which put them in every creator post with an attachment.
             mediaMetadata = mediaMetadata?.copy(originNode = myKeys.onionAddress, ownerId = myKeys.publicKeyB64),
             clearnetUrl = clearnetUrl,
@@ -1137,9 +1156,9 @@ class MeshSocialRepository(
 
     /**
      * Sends a CONNECTION_REQUEST. Must only be called from an explicit user action: an
-     * OUTGOING_PENDING row is treated as the user's consent when the peer's request crosses ours (D06).
+     * OUTGOING_PENDING row is treated as the user's consent when the peer's request crosses ours.
      *
-     * D06: the peer row is merged, never rebuilt — an ACCEPTED friend is never downgraded, a
+     * The peer row is merged, never rebuilt — an ACCEPTED friend is never downgraded, a
      * BLOCKED peer is never contacted, and an INCOMING_PENDING request is simply accepted.
      *
      * True when a request went out or their pending request was accepted; [sendConnectionRequestResult]
@@ -1173,13 +1192,13 @@ class MeshSocialRepository(
         useBurnableIdentity: Boolean = false,
         intro: String = ContactIntro.NETWORK,
         /**
-         * E4: "Share Permanent Identity" in a temporary chat: ask from the personal identity even when the
+         * "Share Permanent Identity" in a temporary chat: ask from the personal identity even when the
          * contact knows our secondary one (see [completeMainIdentityShare]).
          */
         shareMainIdentity: Boolean = false
     ): ConnectionRequestResult = withContext(Dispatchers.IO) {
         val existing = peerDao.getPeerByPublicKey(publicKeyB64)
-        // D10b: scanning their QR code with the camera verifies them in person, for the keys in the code.
+        // Scanning their QR code with the camera verifies them in person, for the keys in the code.
         val scanPin = if (intro == ContactIntro.QR_CAMERA && encPublicKeyB64.isNotBlank()) {
             CryptoService.deriveSafetyFingerprint(publicKeyB64, encPublicKeyB64)
         } else null
@@ -1210,14 +1229,14 @@ class MeshSocialRepository(
             // Re-sending to a friend (e.g. the DM screen's "reconnect"): keep ACCEPTED and every
             // stored field; their handshake reply is processed as a profile refresh.
             Logger.info(TAG, "Re-sending CONNECTION_REQUEST to already-accepted peer ${existing!!.handle}")
-            // D10b: scanned in person; verified only if the code carries the keys we already use.
+            // Scanned in person; verified only if the code carries the keys we already use.
             if (scanPin != null && scanPin == CryptoService.deriveSafetyFingerprint(existing.publicKeyB64, existing.encPublicKeyB64)) {
                 peerDao.setVerifiedFingerprint(publicKeyB64, scanPin)
             }
         }
 
         val boundIdentity = db.appSettingDao().getSetting("contact_identity_$publicKeyB64")
-        // E4 (D04 leftover): "Share Permanent Identity" asked from the secondary identity, because a contact
+        // "Share Permanent Identity" asked from the secondary identity, because a contact
         // bound to it always got that one. It now asks from the personal identity. The contact stays bound
         // to the secondary identity (so the temporary chat keeps working) until they accept: the answer to
         // this request's nonce moves the contact to the personal identity (completeMainIdentityShare).
@@ -1276,7 +1295,7 @@ class MeshSocialRepository(
             // Nonce is only needed if the peer lost us; store it so their echo can be matched.
             peerDao.getPeerByPublicKey(publicKeyB64)?.let { peerDao.insertPeer(it.copy(pendingNonce = nonce)) }
         }
-        // D10b: remembered so the pending-request probes carry the same signed intro.
+        // Remembered so the pending-request probes carry the same signed intro.
         if (intro == ContactIntro.QR_CAMERA) {
             db.appSettingDao().insertSetting(AppSetting("outgoing_intro_$publicKeyB64", intro))
         } else {
@@ -1292,7 +1311,7 @@ class MeshSocialRepository(
 
     /**
      * Builds a v2 CONNECTION_REQUEST from [myKeys] to [targetPub] for [nonce], signed now. Used for
-     * the first send and for every Round A2 probe (same nonce, fresh timestamp and packet id).
+     * the first send and for every probe (same nonce, fresh timestamp and packet id).
      */
     private suspend fun buildConnectionRequestPacket(
         me: RoutedIdentity,
@@ -1300,7 +1319,7 @@ class MeshSocialRepository(
         nonce: String,
         intro: String = ContactIntro.NETWORK
     ): com.noslop.app.mesh.NetworkPacket {
-        // D04: the profile of the identity we ask from (the creator profile for a creator request).
+        // The profile of the identity we ask from (the creator profile for a creator request).
         val myKeys = me.keys
         val avatarB64 = me.avatarB64
         val now = System.currentTimeMillis()
@@ -1318,7 +1337,7 @@ class MeshSocialRepository(
             requestNonce = nonce,
             targetUserId = targetPub,
             version = 2,
-            // D10b: only a camera scan is announced; everything else sends no intro.
+            // Only a camera scan is announced; everything else sends no intro.
             intro = intro.takeIf { it == ContactIntro.QR_CAMERA }
         )
         val payloadToSign = com.noslop.app.crypto.CryptoService.canonicalHandshakePayloadV2(
@@ -1345,11 +1364,11 @@ class MeshSocialRepository(
         )
     }
 
-    /** E4: where the nonce of a pending "Share Permanent Identity" request is kept. */
+    /** Where the nonce of a pending "Share Permanent Identity" request is kept. */
     internal fun mainShareKey(peerPub: String) = "main_share_nonce_$peerPub"
 
     /**
-     * E4: [peerPub] answered (with [inReplyToNonce]) the request we sent from our personal identity with
+     * [peerPub] answered (with [inReplyToNonce]) the request we sent from our personal identity with
      * "Share Permanent Identity". From now on the contact knows our personal identity: it is no longer
      * bound to the secondary one, and no longer temporary. Only the answer to that request's nonce does
      * this. Returns whether it did. Called by HandshakePacketHandler on an accepted USER_HANDSHAKE.
@@ -1365,7 +1384,7 @@ class MeshSocialRepository(
         return true
     }
 
-    // ---- Round A2: requester-side probing while our request is pending -----------------------
+    // ---- Requester-side probing while our request is pending -----------------------
 
     private val outgoingRequestPolls = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
     private val OUTGOING_POLL_INTERVAL_MS = 15_000L
@@ -1381,7 +1400,7 @@ class MeshSocialRepository(
         val row = peerDao.getPeerByPublicKey(peerPub) ?: return null
         val nonce = row.pendingNonce
         if (row.relationship != PeerRelationship.OUTGOING_PENDING || nonce.isNullOrBlank()) return null
-        // E4: a pending "Share Permanent Identity" request is probed from the personal identity.
+        // A pending "Share Permanent Identity" request is probed from the personal identity.
         val useBurnable = db.appSettingDao().getSetting("contact_identity_$peerPub") == "burnable" &&
             db.appSettingDao().getSetting(mainShareKey(peerPub)) != nonce
         val me = (if (useBurnable) identityRouter.creator() else identityRouter.main()) ?: return null
@@ -1448,7 +1467,7 @@ class MeshSocialRepository(
             if (_incomingRequestFlow.value?.publicKeyB64 == peer.publicKeyB64) _incomingRequestFlow.value = null
             return@withContext false
         }
-        // D01: the contact identity is bound only now, from the identity the peer actually addressed.
+        // The contact identity is bound only now, from the identity the peer actually addressed.
         val boundIdentity = db.appSettingDao().getSetting("contact_identity_${current.publicKeyB64}")
         val requestedIdentity = db.appSettingDao().getSetting("requested_identity_${current.publicKeyB64}")
         val contactIdentity = boundIdentity ?: requestedIdentity
@@ -1457,7 +1476,7 @@ class MeshSocialRepository(
         }
         db.appSettingDao().removeSetting("requested_identity_${current.publicKeyB64}")
         db.appSettingDao().removeSetting("declined_request_${current.publicKeyB64}")
-        // D10b: read (if needed) by NoSlopRepository.acceptConnectionRequest before this point.
+        // Read (if needed) by NoSlopRepository.acceptConnectionRequest before this point.
         db.appSettingDao().removeSetting("request_intro_${current.publicKeyB64}")
         val isTemp = current.isTemporary || contactIdentity == "burnable"
         val replyNonce = current.pendingNonce ?: ""
@@ -1468,7 +1487,7 @@ class MeshSocialRepository(
         // Sync with hub before dispatching so the hub firewall is aware of the new peer
         meshTransport.repository.syncPeersWithHub()
         
-        // D04: answer as the identity they addressed, with that identity's profile. No fallback to the
+        // Answer as the identity they addressed, with that identity's profile. No fallback to the
         // personal identity (and no personal avatar or bio on a creator handshake).
         val me = identityRouter.forPeer(current.publicKeyB64)
         val myKeys = me?.keys
@@ -1512,7 +1531,7 @@ class MeshSocialRepository(
                 payload = gson.toJsonTree(handshakePay),
                 signature = handshakeSig
             )
-            // Round A2: answer on the requester's own connection when we have one. Our outbound
+            // Answer on the requester's own connection when we have one. Our outbound
             // connection to a freshly (re)started requester can take minutes to build.
             val repliedInline = replyVia != null && try { replyVia(packet) } catch (_: Exception) { false }
             if (repliedInline) {
@@ -1538,7 +1557,7 @@ class MeshSocialRepository(
     }
 
     /**
-     * Round A2: a requester still probing a request the user already declined gets the rejection
+     * A requester still probing a request the user already declined gets the rejection
      * on its own connection, signed by the identity the request addressed.
      */
     suspend fun answerDeclinedRequest(
@@ -1655,7 +1674,13 @@ class MeshSocialRepository(
     suspend fun requestAllPeersInventorySync() = withContext(Dispatchers.IO) {
         val myKeys = getLocalIdentity() ?: return@withContext
         val peers = peerDao.getAllPeersList().filter { it.isTrusted && it.onionAddress.isNotBlank() }
-        for (peer in peers) {
+        // NOSLOP_INVENTORY_SYNC_THROTTLE_V1: a peer asked in the last few minutes is skipped.
+        val now = System.currentTimeMillis()
+        val due = peers.filter { inventoryRequestDue(lastInventoryRequestAt[it.publicKeyB64], now) }
+        if (due.size < peers.size) {
+            Logger.info(TAG, "Inventory sync: asking ${due.size} of ${peers.size} peers; the others were asked in the last ${INVENTORY_SYNC_ON_OPEN_MIN_MS / 60_000} min")
+        }
+        for (peer in due) {
             requestInventorySync(peer)
         }
     }
@@ -1665,7 +1690,7 @@ class MeshSocialRepository(
         val myKeys = me.keys
         val contactIdentity = db.appSettingDao().getSetting("contact_identity_${peer.publicKeyB64}")
         val isTrustedDirectPeer = peer.isFriend && contactIdentity != "burnable"
-        // D04: a creator contact is never told which posts our personal identity wrote.
+        // A creator contact is never told which posts our personal identity wrote.
         val hiddenAuthor = if (me.isCreator) getLocalIdentity()?.publicKeyB64 else null
 
         val syncCutoff = System.currentTimeMillis() - 365L * 24 * 60 * 60 * 1000L
@@ -1680,13 +1705,7 @@ class MeshSocialRepository(
         }
         candidatePosts.addAll(olderOwnPosts)
         val inventory = candidatePosts.map { post ->
-            val hashInput = "${post.id}|${post.authorPublicKeyB64}|${post.content}|${post.timestamp}".toByteArray(Charsets.UTF_8)
-            val digest = org.bouncycastle.crypto.digests.SHA3Digest(256)
-            val hashBytes = ByteArray(digest.digestSize)
-            digest.update(hashInput, 0, hashInput.size)
-            digest.doFinal(hashBytes, 0)
-            val hashHex = hashBytes.joinToString("") { "%02x".format(it) }
-            com.noslop.app.mesh.InventoryItem(post.id, hashHex)
+            com.noslop.app.mesh.InventoryItem(post.id, com.noslop.app.mesh.inventoryHash(post))
         }
         
         val syncReqPay = com.noslop.app.mesh.InventorySyncRequestPayload(inventory = inventory)
@@ -1699,13 +1718,14 @@ class MeshSocialRepository(
             type = "INVENTORY_SYNC_REQUEST",
             payload = gson.toJsonTree(syncReqPay)
         )
+        lastInventoryRequestAt[peer.publicKeyB64] = System.currentTimeMillis() // NOSLOP_INVENTORY_SYNC_THROTTLE_V1
         dispatchPacket(peer.onionAddress, syncPacket)
     }
 
     suspend fun rejectConnectionRequest(peer: Peer): Boolean = withContext(Dispatchers.IO) {
         val current = peerDao.getPeerByPublicKey(peer.publicKeyB64)
         _incomingRequestFlow.value = null
-        // D06: only a pending incoming request can be rejected; a stale notification must never
+        // Only a pending incoming request can be rejected; a stale notification must never
         // delete an accepted friend or a group-member stub.
         if (current == null || current.relationship != PeerRelationship.INCOMING_PENDING) {
             Logger.warn(TAG, "rejectConnectionRequest ignored for ${peer.publicKeyB64.take(12)}: relationship is ${current?.relationship ?: "absent"}")
@@ -1716,7 +1736,7 @@ class MeshSocialRepository(
         val myKeys = getIdentityForPeer(peer.publicKeyB64)
         peerDao.deletePeer(current)
         db.appSettingDao().removeSetting("requested_identity_${peer.publicKeyB64}")
-        // Round A2: their requester keeps probing with this nonce; remember the decision so the
+        // Their requester keeps probing with this nonce; remember the decision so the
         // probes are answered with the rejection instead of re-asking the user.
         current.pendingNonce?.takeIf { it.isNotBlank() }?.let { declined ->
             db.appSettingDao().insertSetting(AppSetting("declined_request_${peer.publicKeyB64}", declined))
@@ -1731,7 +1751,7 @@ class MeshSocialRepository(
         return@withContext true
     }
 
-    /** D07: cancels a request we sent that was never answered (e.g. the peer runs an older version). */
+    /** Cancels a request we sent that was never answered (e.g. the peer runs an older version). */
     suspend fun cancelOutgoingRequest(publicKeyB64: String): Boolean = withContext(Dispatchers.IO) {
         val current = peerDao.getPeerByPublicKey(publicKeyB64) ?: return@withContext false
         if (current.relationship != PeerRelationship.OUTGOING_PENDING) return@withContext false
@@ -1797,7 +1817,7 @@ class MeshSocialRepository(
         val mediaIdsToDelete = mutableListOf<String>()
         try {
             val posts = postDao.getAllPostsList().filter { 
-                // D10b: by key only. Anyone can post under the same handle.
+                // By key only. Anyone can post under the same handle.
                 it.authorPublicKeyB64 == targetPub
             }
             posts.forEach { p ->
@@ -1855,7 +1875,7 @@ class MeshSocialRepository(
             voteDao.deleteVotesByAuthor(targetPub)
             chatReactionDao.deleteChatReactionsByAuthor(targetPub)
             commentReactionDao.deleteCommentReactionsByAuthor(targetPub)
-            // D10b: by key only. Anyone can post under the same handle.
+            // By key only. Anyone can post under the same handle.
             postDao.deletePostsByAuthor(targetPub)
             db.notificationDao().deleteNotificationsBySender(targetPub)
             db.pendingGroupMessageDao().deleteForMember(targetPub)
@@ -1873,7 +1893,8 @@ class MeshSocialRepository(
 
         // NOSLOP_HUB_CONTACT_REMOVE_V1: the Home HUB learns of the removal now, not at the next 60 s contact push;
         // until then its copy kept answering the removed contact as an accepted follower.
-        if (!db.appSettingDao().getSetting("hub_deployment_status").isNullOrBlank()) {
+        // Through the repository, so a build without the HUB sees no link (NOSLOP_HUB_BUILD_SWITCH_V1).
+        if (!meshTransport.repository.getAppSetting(com.noslop.app.HubFeature.STATUS_KEY).isNullOrBlank()) {
             try {
                 meshTransport.repository.syncPeersWithHub()
                 // NOSLOP_HUB_DM_PULL_GUARD_V1: and their conversation, which the Hub kept and a restart pulled back.
@@ -1918,7 +1939,7 @@ class MeshSocialRepository(
     ): Boolean = withContext(Dispatchers.IO) {
         val myKeys = getIdentityForPeer(recipientPubB64) ?: return@withContext false
         val peer = peerDao.getPeerByPublicKey(recipientPubB64) ?: return@withContext false
-        // D11 (E1): a DM is sealed to the contact's X25519 key. Without one, fail clearly: the Ed25519
+        // A DM is sealed to the contact's X25519 key. Without one, fail clearly: the Ed25519
         // identity key used to stand in for it, and the contact could never decrypt that message.
         val recipientEncPub = peer.encPublicKeyB64
         if (recipientEncPub.isBlank()) {
@@ -1929,7 +1950,7 @@ class MeshSocialRepository(
         // Always wrap content with JSON to securely pass metadata over X25519 channel
         val map = mutableMapOf<String, Any>("content" to messageText)
         if (mediaMetadata != null) {
-            // D10c: the attachment names the identity this contact knows (the creator for a follower).
+            // The attachment names the identity this contact knows (the creator for a follower).
             map["media"] = mediaMetadata.copy(originNode = myKeys.onionAddress, ownerId = myKeys.publicKeyB64)
         }
         if (replyToMessageId != null) {
@@ -1940,7 +1961,7 @@ class MeshSocialRepository(
         val msgId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
 
-        // C08: DM v2 Directional AAD encryption
+        // DM v2 Directional AAD encryption
         val (ciphertext, nonce) = CryptoService.encryptDMV2(
             plaintext = contentToSend,
             theirEncPubB64 = recipientEncPub,
@@ -1994,7 +2015,7 @@ class MeshSocialRepository(
             payload = payloadJson
         )
 
-        // C18: Enqueue in persistent outbox until DM_ACK arrives
+        // Enqueue in persistent outbox until DM_ACK arrives
         enqueuePendingDm(recipientPubB64, packet)
 
         dispatchPacket(peer.onionAddress, packet)
@@ -2012,7 +2033,7 @@ class MeshSocialRepository(
         parentCommentId: String? = null,
         mediaMetadata: com.noslop.app.mesh.MediaMetadata? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        // D04: on our own creator posts, and on posts by peers who know us as a creator, we comment as the
+        // On our own creator posts, and on posts by peers who know us as a creator, we comment as the
         // creator (it used to be the personal identity, handle and avatar on every comment).
         val me = identityRouter.forPostAuthor(postDao.getPostById(postId)?.authorPublicKeyB64) ?: return@withContext false
         val myKeys = me.keys
@@ -2022,15 +2043,7 @@ class MeshSocialRepository(
         val avatarB64 = me.avatarB64
 
         val mediaHash = mediaMetadata?.sha256
-        val payload = if (mediaHash != null) {
-            com.noslop.app.crypto.CryptoService.encodeForSigning(
-                postId, id, content, timestamp.toString(), avatarB64, mediaHash
-            )
-        } else {
-            com.noslop.app.crypto.CryptoService.encodeForSigning(
-                postId, id, content, timestamp.toString(), avatarB64
-            )
-        }
+        val payload = com.noslop.app.mesh.SigningPayloads.comment(postId, id, content, timestamp, avatarB64, mediaHash)
         val signature = CryptoService.sign(payload, myKeys.privateKeyB64)
 
         val commentData = com.noslop.app.mesh.CommentData(
@@ -2043,7 +2056,7 @@ class MeshSocialRepository(
             signature = signature,
             mediaId = mediaMetadata?.id,
             mediaType = mediaMetadata?.type,
-            // D10c: the attachment names the identity that comments (the creator on creator posts).
+            // The attachment names the identity that comments (the creator on creator posts).
             mediaMetadata = mediaMetadata?.copy(originNode = myKeys.onionAddress, ownerId = myKeys.publicKeyB64)
         )
 
@@ -2097,14 +2110,13 @@ class MeshSocialRepository(
             else -> return@withContext false
         }
 
-        // D04: the avatar of the identity that wrote the comment.
+        // The avatar of the identity that wrote the comment.
         val avatarB64 = identityRouter.forKey(signingKey.publicKeyB64)?.avatarB64
         val timestamp = System.currentTimeMillis()
 
-        var payloadToSign = "${existing.postId}|${commentId}|$newContent|$timestamp"
-        if (avatarB64 != null) {
-            payloadToSign += "|$avatarB64"
-        }
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: the comment's own canonical form (was `|`-joined), so the
+        // signature stored with the edited comment also verifies when the comment is re-served in a sync reply.
+        val payloadToSign = com.noslop.app.mesh.SigningPayloads.comment(existing.postId, commentId, newContent, timestamp, avatarB64)
         val signature = CryptoService.sign(payloadToSign, signingKey.privateKeyB64)
 
         val editPay = com.noslop.app.mesh.EditCommentPayload(
@@ -2146,7 +2158,8 @@ class MeshSocialRepository(
         }
 
         val timestamp = System.currentTimeMillis()
-        val payloadToSign = "${existing.postId}|${commentId}|${signingKey.publicKeyB64}|$timestamp"
+        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: canonical form (was `|`-joined).
+        val payloadToSign = com.noslop.app.mesh.SigningPayloads.deleteComment(existing.postId, commentId, signingKey.publicKeyB64, timestamp)
         val signature = CryptoService.sign(payloadToSign, signingKey.privateKeyB64)
 
         val deletePay = com.noslop.app.mesh.DeleteCommentPayload(
@@ -2157,7 +2170,7 @@ class MeshSocialRepository(
             signature = signature
         )
 
-        // P1-A: tombstoned, so a COMMENT replayed back to us (e.g. in a sync reply) cannot restore it.
+        // Tombstoned, so a COMMENT replayed back to us (e.g. in a sync reply) cannot restore it.
         commentDao.deleteCommentWithTombstone(commentId, signingKey.publicKeyB64, timestamp)
 
         val existingPost = postDao.getPostById(existing.postId)
@@ -2176,7 +2189,7 @@ class MeshSocialRepository(
     }
 
     suspend fun reactToMeshPost(postId: String, reactionType: String, isBridging: Boolean = false): Boolean = withContext(Dispatchers.IO) {
-        // E4 (D04 leftover): a reaction is made by the identity that comments on this post
+        // A reaction is made by the identity that comments on this post
         // (IdentityRouter.forPostAuthor): the creator identity on our own creator posts and on posts by
         // peers who know us as a creator, the personal one otherwise. It used to be the personal identity
         // on every post, and relays carried it to creator contacts. Taking a reaction back always goes out
@@ -2189,7 +2202,7 @@ class MeshSocialRepository(
         val action = if (madeBy != null) "remove" else "add"
 
         val timestamp = System.currentTimeMillis()
-        val payloadToSign = com.noslop.app.crypto.CryptoService.encodeForSigning(postId, reactionType, myKeys.publicKeyB64, timestamp.toString())
+        val payloadToSign = com.noslop.app.mesh.SigningPayloads.reaction(postId, reactionType, myKeys.publicKeyB64, timestamp)
         val signature = CryptoService.sign(payloadToSign, myKeys.privateKeyB64)
 
         val reactionPayload = com.noslop.app.mesh.ReactionPayload(
@@ -2232,7 +2245,7 @@ class MeshSocialRepository(
     }
 
     suspend fun voteToMeshPost(postId: String, voteType: String): Boolean = withContext(Dispatchers.IO) {
-        // E4 (D04 leftover): the identity that comments on this post, as for reactions (reactToMeshPost).
+        // The identity that comments on this post, as for reactions (reactToMeshPost).
         val madeBy = ownIdentityWith { pub -> voteDao.getVoteById("${postId}_${pub}_$voteType") != null }
         val myKeys = madeBy ?: identityRouter.forPostAuthor(postDao.getPostById(postId)?.authorPublicKeyB64)?.keys
             ?: return@withContext false
@@ -2284,7 +2297,7 @@ class MeshSocialRepository(
     }
 
     /**
-     * E4: the one of our identities (personal first, then the secondary one) whose public key satisfies
+     * The one of our identities (personal first, then the secondary one) whose public key satisfies
      * [hasMade], or null. Used to find which identity made a reaction or vote that is being taken back.
      */
     private suspend fun ownIdentityWith(hasMade: suspend (String) -> Boolean): CryptoService.IdentityKeys? {
@@ -2294,7 +2307,7 @@ class MeshSocialRepository(
         return null
     }
 
-    /** E4: the author of the post that [commentId] belongs to, when both are stored. */
+    /** The author of the post that [commentId] belongs to, when both are stored. */
     private suspend fun postAuthorOfComment(commentId: String): String? =
         commentDao.getCommentById(commentId)?.postId?.let { postDao.getPostById(it) }?.authorPublicKeyB64
 
@@ -2303,16 +2316,12 @@ class MeshSocialRepository(
     }
 
     suspend fun reactToFeedItemWithType(item: FeedItem, reactionType: String): Boolean = withContext(Dispatchers.IO) {
-        // Derive deterministic Post ID for clearnet URL
+        // Derive deterministic Post ID for clearnet URL (NOSLOP_ONE_ANCHOR_DERIVATION_V1: the same function the
+        // feed uses to find the reactions again, so the two can never disagree)
         val clearnetUrl = item.url ?: return@withContext false
-        val digest = org.bouncycastle.crypto.digests.SHA3Digest(256)
-        val hash = ByteArray(digest.digestSize)
-        val urlBytes = clearnetUrl.toByteArray()
-        digest.update(urlBytes, 0, urlBytes.size)
-        digest.doFinal(hash, 0)
-        val anchorId = "clearnet_" + hash.joinToString("") { "%02x".format(it) }.take(16)
+        val anchorId = ReactionAnchor.forUrl(clearnetUrl)
 
-        val isNegative = reactionType in setOf("downvote", "slop", "vomit", "clown", "noslop")
+        val isNegative = reactionType in Reactions.NEGATIVE
 
         // Ensure anchor post exists locally and on mesh
         val existingCount = postDao.hasPost(anchorId)
@@ -2402,7 +2411,7 @@ class MeshSocialRepository(
         val parsedMembers: List<String> = try {
             com.noslop.app.util.Json.gson.fromJson(group.membersJson, Array<String>::class.java).toList()
         } catch (e: Exception) { emptyList() }
-        // R3: the identity that is actually a member (see NoSlopRepository.groupMemberIdentity). An open
+        // The identity that is actually a member (see NoSlopRepository.groupMemberIdentity). An open
         // group no longer switches to the burnable identity when the main key is the member key.
         val senderKeys = if (burnableKeys != null && group.adminPublicKeyB64 == burnableKeys.publicKeyB64) {
             burnableKeys
@@ -2483,7 +2492,7 @@ class MeshSocialRepository(
     }
 
     suspend fun reactToComment(commentId: String, reactionType: String): Boolean = withContext(Dispatchers.IO) {
-        // E4 (D04 leftover): the identity that comments on the post this comment belongs to (it used to be
+        // The identity that comments on the post this comment belongs to (it used to be
         // the personal identity everywhere). Taking a reaction back goes out from the identity that made it.
         val madeBy = ownIdentityWith { pub -> commentReactionDao.getReactionById("${commentId}_${pub}_$reactionType") != null }
         val myKeys = madeBy ?: identityRouter.forPostAuthor(postAuthorOfComment(commentId))?.keys
@@ -2538,7 +2547,7 @@ class MeshSocialRepository(
     }
 
     suspend fun voteToComment(commentId: String, voteType: String): Boolean = withContext(Dispatchers.IO) {
-        // E4 (D04 leftover): as reactToComment.
+        // As reactToComment.
         val madeBy = ownIdentityWith { pub -> commentVoteDao.getVoteById("${commentId}_${pub}_$voteType") != null }
         val myKeys = madeBy ?: identityRouter.forPostAuthor(postAuthorOfComment(commentId))?.keys
             ?: return@withContext false
@@ -2622,7 +2631,7 @@ class MeshSocialRepository(
     }
 
     /**
-     * D04: tells the creator identity's contacts about a changed creator profile. Signed by the creator
+     * Tells the creator identity's contacts about a changed creator profile. Signed by the creator
      * key over the same fields as [broadcastIdentityUpdate]; GossipService sends it to creator contacts
      * only.
      */
@@ -2746,7 +2755,7 @@ class MeshSocialRepository(
             }
             connectedPeers.forEach { validPubKeys.add(it.publicKeyB64) }
 
-            // D10b: by key only. A stranger posting under a contact's (or our) handle is not kept.
+            // By key only. A stranger posting under a contact's (or our) handle is not kept.
             val allPosts = postDao.getAllPostsList()
             val orphanedPosts = allPosts.filter { post -> post.authorPublicKeyB64 !in validPubKeys }
 
@@ -2770,7 +2779,7 @@ class MeshSocialRepository(
     }
 
     suspend fun clearChat(peerPubB64: String) = withContext(Dispatchers.IO) {
-        // D04: without the identity this contact knows (creator identity gone) nothing is announced, but
+        // Without the identity this contact knows (creator identity gone) nothing is announced, but
         // the chat is still cleared locally.
         val myKeys = getIdentityForPeer(peerPubB64)
         val peer = peerDao.getPeerByPublicKey(peerPubB64) ?: return@withContext
@@ -2812,5 +2821,5 @@ class MeshSocialRepository(
     }
 }
 
-/** D10c: the identity an edited post moves to (see MeshSocialRepository.identityMoveFor). */
+/** The identity an edited post moves to (see MeshSocialRepository.identityMoveFor). */
 enum class IdentityMove { TO_CREATOR, TO_PERSONAL }

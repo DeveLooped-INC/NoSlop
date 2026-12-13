@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/data/BackupImportResultD09Test.kt
 package com.noslop.app.data
 
 import android.content.Context
@@ -25,7 +24,7 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Round-2 review D09: BackupManager.importBackup reports what actually happened (ImportResult), a legacy
+ * BackupManager.importBackup reports what actually happened (ImportResult), a legacy
  * archive whose identity the Word Cloud can't rebuild is "restored, recovery required" rather than
  * "failed" after the data was replaced, and a diverged cached X25519 public key is repaired on load.
  *
@@ -67,7 +66,7 @@ class BackupImportResultD09Test {
         return out.toByteArray()
     }
 
-    /** E3: exports are NSG2. Older archives (NSG1, built by [encryptArchive]) must still restore. */
+    /** Exports are NSG2. Older archives (NSG1, built by [encryptArchive]) must still restore. */
     private fun decryptArchive(bytes: ByteArray): Map<String, ByteArray> =
         BackupArchiveTestSupport.entries(BackupArchiveTestSupport.zipOf(bytes, mnemonic))
 

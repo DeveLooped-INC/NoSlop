@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/tor/TorControlChannel.kt
 package com.noslop.app.tor
 
 import android.content.Context

@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/mesh/MeshFraming.kt
 package com.noslop.app.mesh
 
 import java.io.BufferedReader
@@ -7,7 +6,7 @@ import java.io.InputStream
 import java.io.InputStreamReader
 
 /**
- * Round A2: a way for a packet handler to answer on the connection the packet arrived on.
+ * A way for a packet handler to answer on the connection the packet arrived on.
  *
  * Only [MeshTransport.handleIncomingConnection] creates one, and only the CONNECTION_REQUEST
  * handler uses it, after the request passed signature, target and freshness checks. Returns

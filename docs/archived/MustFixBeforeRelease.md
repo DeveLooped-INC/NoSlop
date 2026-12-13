@@ -89,7 +89,7 @@ NoSlop's own README calls the Hub's local LLM assistant "an almost working proje
 
 ## 🟡 Worth fixing, lower urgency
 
-- **`resolveRssUrl()` dead code** (flagged in your own `docs/archived/LATEST_REVIEW.md`) — the RSS auto-discovery helper isn't called from anywhere, so "paste a bare site URL and we'll find the feed" silently doesn't work. Either wire it back in or remove it to avoid confusing future contributors.
+- **`resolveRssUrl()` dead code** (flagged in an earlier internal log review) — the RSS auto-discovery helper isn't called from anywhere, so "paste a bare site URL and we'll find the feed" silently doesn't work. Either wire it back in or remove it to avoid confusing future contributors.
 - **`rssfeeds.webmd.com`** was flagged as intermittently failing in your own review notes — confirm the WebMD → Medical Xpress swap mentioned in `GAP_ANALYSIS.md §13.1` actually landed in `SourceLibrary.kt` for this legacy app (it may only have landed in `mvp/`).
 - **`FOLLOW`/`UNFOLLOW`** and **group chats** remain unimplemented per your own `GAP_ANALYSIS.md` — fine to ship without them, just don't imply they exist in the videos.
 - **Test coverage is present but thin relative to surface area** — 12 test files cover crypto, a few repositories, and the mesh/gossip pipeline, but large chunks of UI and the SSH deployer/Hub linking flow have no automated coverage. Not a blocker, but worth flagging since Hub deployment is the single highest-stakes user flow (it transmits private keys).

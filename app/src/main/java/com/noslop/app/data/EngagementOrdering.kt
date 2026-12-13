@@ -1,11 +1,10 @@
-// FILE: app/src/main/java/com/noslop/app/data/EngagementOrdering.kt
 package com.noslop.app.data
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * P1-B: last-writer-wins ordering for reactions and votes (post reactions, post votes, comment votes,
+ * Last-writer-wins ordering for reactions and votes (post reactions, post votes, comment votes,
  * comment reactions, chat reactions). Receiver side only; nothing on the wire changes.
  *
  * Each engagement is one row keyed by (target, author, type). "add" REPLACEd the row and "remove"

@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/data/SavedSourcesTest.kt
 package com.noslop.app.data
 
 import com.noslop.app.feeds.BuiltInSource

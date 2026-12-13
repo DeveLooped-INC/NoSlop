@@ -32,8 +32,8 @@ android {
         applicationId = "com.noslop.me.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 87
-        versionName = "0.8.7-alpha"
+        versionCode = 88
+        versionName = "0.8.8-alpha"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -44,9 +44,7 @@ android {
         // The optional API proxy (the Worker in proxy/) and its HMAC key. Both are empty by
         // default: a build uses no proxy unless NOSLOP_PROXY_URL and NOSLOP_PROXY_SECRET are set
         // (in ~/.gradle/gradle.properties, not committed), or the user enters them in Settings.
-        //
-        // NOSLOP_PROXY_LEGACY_SECRET controls whether the raw secret is still
-        // sent as an X-Proxy-Secret header. Defaults to false.
+        // Only the HMAC signature is sent; the secret itself never crosses the wire.
         buildConfigField(
             "String",
             "PROXY_URL",
@@ -56,11 +54,6 @@ android {
             "String",
             "PROXY_SECRET",
             "\"" + (project.findProperty("NOSLOP_PROXY_SECRET") ?: "") + "\""
-        )
-        buildConfigField(
-            "boolean",
-            "PROXY_SEND_LEGACY_SECRET",
-            (project.findProperty("NOSLOP_PROXY_LEGACY_SECRET") ?: "false").toString()
         )
 
         // NOSLOP_HUB_BUILD_SWITCH_V1
@@ -132,8 +125,10 @@ android {
             // Loopback ports (mesh listener, media proxy, Tor SOCKS and control) are set per
             // variant in noslopVariantPorts below (NOSLOP_VARIANT_PORTS_V1).
             
-            val showSensitiveLogs = System.getenv("NOSLOP_SHOW_SENSITIVE_LOGS") == "true"
-            buildConfigField("boolean", "SHOW_SENSITIVE_LOGS", showSensitiveLogs.toString())
+            // Release builds never log sensitive values and never pre-fill the Word Cloud, whatever the
+            // environment says (these override the defaultConfig values above).
+            buildConfigField("boolean", "SHOW_SENSITIVE_LOGS", "false")
+            buildConfigField("boolean", "AUTOFILL_BACKUP_MNEMONIC", "false")
         }
         debug {
             isDebuggable = true
@@ -246,23 +241,19 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.compose.material.icons.extended) // Full icon set
+    // Debug builds only: Android Studio's Compose tooling (Layout Inspector). Not in release builds.
     debugImplementation(libs.androidx.compose.ui.tooling)
-    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     // --- Core Android ---
     implementation(libs.androidx.core.ktx)
-    implementation("androidx.appcompat:appcompat:1.7.0")
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.androidx.lifecycle.common)
-    implementation(libs.androidx.navigation.compose)
 
     // --- Room (SQLite) ---
     implementation(libs.androidx.room.runtime)
@@ -273,9 +264,7 @@ dependencies {
     implementation("net.zetetic:sqlcipher-android:4.20.0@aar")
     implementation("androidx.sqlite:sqlite:2.7.0")
     implementation("androidx.sqlite:sqlite-framework:2.7.0")
-    testImplementation("androidx.room:room-testing:2.7.0")
     androidTestImplementation("androidx.room:room-testing:2.7.0")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 
     // --- Security: EncryptedSharedPreferences for private key storage ---
     implementation(libs.androidx.security.crypto)
@@ -286,8 +275,6 @@ dependencies {
 
     // --- Networking: OkHttp with SOCKS5 proxy support ---
     implementation(libs.okhttp)
-    implementation(libs.logging.interceptor)
-    implementation(libs.okhttp.dnsoverhttps)
     implementation("com.google.code.gson:gson:2.10.1")
     // NOSLOP_EXIF_ORIENTATION_V1 — BitmapFactory ignores EXIF orientation, so
     // every photo the app re-encoded came out sideways. See ui/ExifUtils.kt.
@@ -311,8 +298,6 @@ dependencies {
     // --- Bouncy Castle ---
     implementation("org.bouncycastle:bcprov-jdk15to18:1.78.1")
 
-    // --- Lazysodium ---
-
     // --- Tor ---
     implementation("info.guardianproject:tor-android:0.4.9.14")
 
@@ -325,9 +310,6 @@ dependencies {
 
     // --- WorkManager for Background Feed Sync ---
     implementation(libs.androidx.work.runtime.ktx)
-
-    // --- WebView Proxy Support ---
-    implementation("androidx.webkit:webkit:1.11.0")
 
     // --- QR Scanning and QR Code Generation (ZXing only, tracker-free) ---
     implementation(libs.zxing.core)
@@ -342,10 +324,9 @@ dependencies {
     // --- Testing ---
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
-    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.roboelectric)
-    androidTestImplementation(platform(libs.androidx.compose.bom))
+    // Instrumented tests (src/androidTest: Room migrations, database encryption). Espresso was only
+    // there to bring in AndroidJUnitRunner (testInstrumentationRunner); the runner is now named itself.
     androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.runner)
 }

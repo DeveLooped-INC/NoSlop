@@ -119,7 +119,7 @@ fun BlurredImageBackground(url: String, modifier: Modifier = Modifier, thumbnail
             activeUrl?.contains("artic.edu") == true ->
                 com.noslop.app.net.NoSlopUserAgent.value
             else ->
-                "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                com.noslop.app.net.NoSlopUserAgent.BROWSER_MOBILE
         }
 
         val request = coil.request.ImageRequest.Builder(context)
@@ -319,7 +319,7 @@ fun ZoomableImageDialog(url: String, onDismiss: () -> Unit) {
                 url.contains("artic.edu") ->
                     com.noslop.app.net.NoSlopUserAgent.value
                 else ->
-                    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                    com.noslop.app.net.NoSlopUserAgent.BROWSER_MOBILE
             }
 
             val request = coil.request.ImageRequest.Builder(LocalContext.current)
@@ -718,7 +718,7 @@ fun ArticleWebViewDialog(url: String, title: String, onDismiss: () -> Unit) {
         try { android.net.Uri.parse(url).host ?: "external website" } catch (_: Exception) { "external website" }
     }
 
-    // D11 (E1): the installed Tor Browser package (stable first, then alpha), or null. Visible on
+    // The installed Tor Browser package (stable first, then alpha), or null. Visible on
     // API 30+ only through the <queries> entries in AndroidManifest.xml. The button opens the package
     // found here; with only the alpha installed it used to target the stable package and do nothing.
     val torBrowserPackage = remember(context) {
@@ -799,7 +799,7 @@ fun ArticleWebViewDialog(url: String, title: String, onDismiss: () -> Unit) {
                 }
 
                 if (isTorActive) {
-                    // C04: Block WebView under Tor to prevent IP leak
+                    // Block WebView under Tor to prevent IP leak
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -872,7 +872,7 @@ fun ArticleWebViewDialog(url: String, title: String, onDismiss: () -> Unit) {
                         }
                     }
                 } else {
-                    // C04: Hardened WebView when Tor is off: JS off by default, no geolocation, no file access
+                    // Hardened WebView when Tor is off: JS off by default, no geolocation, no file access
                     AndroidView(
                         factory = { ctx ->
                             android.webkit.WebView(ctx).apply {
@@ -1019,13 +1019,8 @@ fun OverlayInteractions(
 ) {
     var showReactionPicker by remember { mutableStateOf(false) }
 
-    // Map reaction types to emojis for display
-    val emojiMap = mapOf(
-        "like" to "❤️", "upvote" to "👍", "laugh" to "😂", "fire" to "🔥", "wow" to "😮",
-        "celebrate" to "🎉", "insightful" to "💡", "clap" to "👏", "gem" to "💎",
-        "sad" to "😢", "angry" to "😡", "shocked" to "😱", "thinking" to "🤔", "mindblown" to "🤯", "mindful" to "🧘",
-        "downvote" to "👎", "slop" to "💩", "vomit" to "🤮", "clown" to "🤡", "noslop" to "🚫"
-    )
+    // Map reaction types to emojis for display (NOSLOP_ONE_REACTION_TABLE_V1)
+    val emojiMap = com.noslop.app.data.Reactions.EMOJI
 
     Column(
         modifier = modifier
@@ -1213,19 +1208,10 @@ fun ReactionPicker(
     onReactionSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val positiveReactions = listOf(
-        "like" to "❤️", "upvote" to "👍", "laugh" to "😂",
-        "fire" to "🔥", "wow" to "😮", "celebrate" to "🎉",
-        "insightful" to "💡", "clap" to "👏", "gem" to "💎"
-    )
-    val neutralReactions = listOf(
-        "sad" to "😢", "angry" to "😡", "shocked" to "😱",
-        "thinking" to "🤔", "mindblown" to "🤯", "mindful" to "🧘"
-    )
-    val negativeReactions = listOf(
-        "downvote" to "👎", "slop" to "💩", "vomit" to "🤮",
-        "clown" to "🤡", "noslop" to "🚫"
-    )
+    // NOSLOP_ONE_REACTION_TABLE_V1
+    val positiveReactions = com.noslop.app.data.Reactions.POSITIVE
+    val neutralReactions = com.noslop.app.data.Reactions.NEUTRAL
+    val negativeReactions = com.noslop.app.data.Reactions.NEGATIVE_PICKS
 
     androidx.compose.ui.window.Popup(
         alignment = Alignment.CenterEnd,

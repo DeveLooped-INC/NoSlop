@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/PostDigestBindingD08Test.kt
 package com.noslop.app.mesh
 
 import com.google.gson.Gson
@@ -20,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Round-2 review D08: a media digest that the signature does not cover is never used to check a
+ * A media digest that the signature does not cover is never used to check a
  * download, and a same-revision signature change must cover every signed field, including the
  * avatar and the recorded media digest.
  *
@@ -128,7 +127,7 @@ class PostDigestBindingD08Test {
         assertEquals(digest, requested.single().sha256)
     }
 
-    // ---------------------------------------------------------------- same-revision signature change (W07)
+    // ---------------------------------------------------------------- same-revision signature change
 
     @Test
     fun sameRevision_withADifferentSignedAvatar_doesNotReplaceTheSignature() = runBlocking {

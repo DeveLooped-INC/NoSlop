@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/util/UpdateDownloadArchitectureTest.kt
 package com.noslop.app.util
 
 import org.junit.Assert.assertEquals

@@ -1,4 +1,3 @@
-// FILE: app/src/main/java/com/noslop/app/feeds/PublicApiService.kt
 package com.noslop.app.feeds
 
 import com.noslop.app.data.ApiKeyRepository
@@ -29,12 +28,12 @@ object PublicApiService {
         activeApiSourceIds: List<String>,
         language: String = "en",
         /**
-         * E5s: set for a user search from the search modal. The sources that can page (YouTube and
+         * Set for a user search from the search modal. The sources that can page (YouTube and
          * the numbered-page sources) then fetch newest first where they can, and record in the cursor where
          * they got to. Null for every other caller, which get exactly what they always got.
          */
         searchCursor: SearchCursor? = null,
-        /** E5s: with [searchCursor]: only the next page of the sources that page, nothing else. */
+        /** With [searchCursor]: only the next page of the sources that page, nothing else. */
         nextPagesOnly: Boolean = false
     ): List<FeedItem> = supervisorScope {
         if (!com.noslop.app.net.HttpClientProvider.awaitNetworkReady(60_000L)) {
@@ -171,7 +170,7 @@ object PublicApiService {
                         fetchAsync("api-yt-search") { YouTubeInternalClient.searchVideos(query) }
                         fetchAsync("api-pexels-video") { PexelsApiClient.searchVideos(query, apiKeyRepo) }
                     } else {
-                        // E5s: paged, newest first, every date (see SearchCursor).
+                        // Paged, newest first, every date (see SearchCursor).
                         fetchAsync("api-yt-search") { youTubeSearchPage(query, searchCursor) }
                         if (!nextPagesOnly) fetchAsync("api-pexels-video") { PexelsApiClient.searchVideos(query, apiKeyRepo) }
                     }
@@ -255,7 +254,7 @@ object PublicApiService {
                     }
                 }
                 "Search All" -> {
-                    // E5s: "All" in the search modal. User searches with no type filter used to land in the
+                    // "All" in the search modal. User searches with no type filter used to land in the
                     // else branch below, which serves the background creator/interest searches and so asks
                     // YouTube for this year's uploads only. Same sources as that branch, with no date limit.
                     if (searchCursor == null) {
@@ -317,7 +316,7 @@ object PublicApiService {
                     }
                 }
                 if (searchCursor != null) {
-                    // E5s: a search page still on its way is cancelled rather than left to finish unseen:
+                    // A search page still on its way is cancelled rather than left to finish unseen:
                     // its source then keeps its place, and the same page is asked for next time.
                     deferredItems.filter { !it.isCompleted }.forEach { it.cancel() }
                 }
@@ -336,13 +335,13 @@ object PublicApiService {
     }
 
     /**
-     * E5s: user searches list results newest first, as asked: the first page and every later page in
+     * User searches list results newest first, as asked: the first page and every later page in
      * upload order, with no date limit. False pages through results by relevance instead.
      */
     private const val SEARCH_NEWEST_FIRST = true
 
     /**
-     * E5s: how far one user search has got in each source that can page: YouTube (continuation token)
+     * How far one user search has got in each source that can page: YouTube (continuation token)
      * and the numbered-page sources (E5s2). One cursor per search. A source is done when
      * it reports the end of its results, or after a few failed requests in a row; a failed request
      * leaves its place unchanged, so the same page is asked for again.
@@ -437,7 +436,7 @@ object PublicApiService {
         }
     }
 
-    // E5s: one page from each source that pages. Each records the outcome in the cursor only after the
+    // One page from each source that pages. Each records the outcome in the cursor only after the
     // request returned: a page cancelled on the way leaves its source where it was.
 
     private suspend fun youTubeSearchPage(query: String, cursor: SearchCursor): List<FeedItem> {

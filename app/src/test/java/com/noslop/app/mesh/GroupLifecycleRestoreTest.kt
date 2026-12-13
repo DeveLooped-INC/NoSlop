@@ -1,4 +1,3 @@
-// FILE: app/src/test/java/com/noslop/app/mesh/GroupLifecycleRestoreTest.kt
 package com.noslop.app.mesh
 
 import android.content.Context
@@ -22,12 +21,12 @@ import org.robolectric.annotation.Config
 import java.util.UUID
 
 /**
- * Round R3 — group regressions from the git-history review, against the real handlers and an
+ * Group regressions found in a review of the git history, tested against the real handlers and an
  * in-memory Room database (nothing under test is mocked):
- *  - R7a: a member's leave was signed in an 11-field form no receiver verifies (7de5d96).
- *  - R7b: GROUP_SYNC answers were stamped with the state revision, so a member that missed a
+ *  - A member's leave was signed in an 11-field form no receiver verifies (7de5d96).
+ *  - GROUP_SYNC answers were stamped with the state revision, so a member that missed a
  *    member-initiated change (which never advances the revision) could never catch up.
- *  - R7c: group messages from members who are not contacts hit the 10/min stranger-DM limit.
+ *  - Group messages from members who are not contacts hit the 10/min stranger-DM limit.
  *  - Members signed / sent as an identity that is not their member key (burnable vs main), and
  *    queued group messages were flushed under the wrong sender, so recipients dropped them.
  */
@@ -80,7 +79,7 @@ class GroupLifecycleRestoreTest {
         type = "GROUP_UPDATE", payload = Json.gson.toJsonTree(payload)
     )
 
-    // ------------------------------------------------------------------ R7a: leaving a group
+    // ------------------------------------------------------------------ leaving a group
 
     @Test
     fun memberLeave_isAcceptedByTheAdmin_andTheMemberIsRemoved() = runBlocking<Unit> {
@@ -138,7 +137,7 @@ class GroupLifecycleRestoreTest {
         assertEquals(burnable.publicKeyB64, NoSlopRepository.groupSenderKeys(asBurnable, true, "friends", alice, burnable).publicKeyB64)
     }
 
-    // ------------------------------------------------------------------ R7b: catch-up after member-initiated changes
+    // ------------------------------------------------------------------ catch-up after member-initiated changes
 
     private fun adminSync(adminState: GroupChat, timestamp: Long): NetworkPacket {
         val json = Json.gson.toJson(adminState)
@@ -189,7 +188,7 @@ class GroupLifecycleRestoreTest {
         assertEquals(t0 + 1_000_000, groupSyncTimestamp(state, answeringAsAdmin = true, now = t0 + 1_000_000))
     }
 
-    // ------------------------------------------------------------------ R7c: rate limit for group members
+    // ------------------------------------------------------------------ rate limit for group members
 
     private fun directed(sender: CryptoService.IdentityKeys, gid: String?) = NetworkPacket(
         id = UUID.randomUUID().toString(), hops = 1, senderId = sender.publicKeyB64, targetUserId = alice.publicKeyB64,

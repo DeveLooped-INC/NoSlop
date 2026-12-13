@@ -5,7 +5,6 @@ import com.google.gson.Gson
 data class NotificationSettings(
     val dms: Boolean = true,
     val comments: Boolean = true,
-    val mentions: Boolean = true,
     val system: Boolean = true,
     val reactions: Boolean = true,
     val connectionRequests: Boolean = true,
@@ -25,7 +24,6 @@ data class NotificationSettings(
                 NotificationSettings(
                     dms = map["dms"] as? Boolean ?: true,
                     comments = map["comments"] as? Boolean ?: true,
-                    mentions = map["mentions"] as? Boolean ?: true,
                     system = map["system"] as? Boolean ?: true,
                     reactions = map["reactions"] as? Boolean ?: true,
                     connectionRequests = map["connectionRequests"] as? Boolean ?: true,
