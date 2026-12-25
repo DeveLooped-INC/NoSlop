@@ -1,6 +1,6 @@
 # Privacy Policy — NoSlop
 
-**Effective date:** 2026-12-04
+**Effective date:** 2026-12-18
 **App:** NoSlop (Android)
 **Developer:** NoSlop (open-source project)
 **Source code:** publicly available and auditable
@@ -70,6 +70,7 @@ A fresh install lists the official NoSlop node so there is somewhere to discover
 
 - **Content sources**: the aggregator reads RSS and Atom feeds and public APIs you choose. Those sites see requests from a Tor exit (or from your IP with Route Clearnet via Tor off).
 - **Media streaming**: video and audio are streamed directly from the source's servers (for example `googlevideo.com`, `jamendo.com`).
+- **YouTube visitor id**: before asking YouTube for a video, the app gets a YouTube visitor id and sends it with that request, as YouTube's own apps do; YouTube refuses the request without one. The app gets a new one for each Tor circuit (for each video with Route Clearnet via Tor off), keeps it only in memory for at most 30 minutes, and never sends it on another circuit, so it does not tie your videos together across circuits.
 - **Update checks**: in the GitHub build, update checks go to the GitHub Releases API, and the APK is downloaded from GitHub, over your chosen route. A verified update is saved to your Download folder, and you choose whether to install it. You can turn automatic update checks off in Settings.
 
 ---
@@ -122,6 +123,8 @@ NoSlop is fully open source, including the optional proxy Worker. You don't need
 ## Changes to this policy
 
 If we change this policy, we will update the effective date above and note the change in the repository.
+
+**2026-12-18 (v0.8.9-alpha):** the YouTube visitor id (*Content sources and update checks*).
 
 **2026-12-04 (v0.8.4-alpha):** bug reports are private by default and go to a private repository unless you choose a public issue; device information and logs are off by default and more is removed from the logs; says what the relay keeps (nothing) and what it uses your IP address for. The tester sign-up form on noslop.me and what it keeps.
 

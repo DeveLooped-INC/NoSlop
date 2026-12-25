@@ -1,14 +1,11 @@
 package com.noslop.app.feeds.api
 
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.noslop.app.net.HttpClientProvider
 import com.noslop.app.tor.TorService
 import com.noslop.app.tor.TorState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
-import java.lang.reflect.Method
 
 class ClearnetTorMediaTest {
 
@@ -37,29 +34,19 @@ class ClearnetTorMediaTest {
         """.trimIndent()
         val root = JsonParser.parseString(jsonString).asJsonObject
 
-        // Access private extractUrlFromPlayerResponse via reflection
-        val method: Method = YouTubeInternalClient::class.java.getDeclaredMethod(
-            "extractUrlFromPlayerResponse",
-            JsonObject::class.java,
-            String::class.java
-        )
-        method.isAccessible = true
+        // extractUrlFromPlayerResponse is internal and takes the route as a parameter (NOSLOP_YT_VISIONOS_V1),
+        // so no reflection and no global Tor switch to flip and reset.
 
         // 1. With Tor ENABLED: 1.4GB format must be rejected, and the 37MB format must be selected
-        HttpClientProvider.useTorForClearnet = true
-        val urlTor = method.invoke(YouTubeInternalClient, root, "low") as String?
+        val urlTor = YouTubeInternalClient.extractUrlFromPlayerResponse(root, "low", isTor = true)
         assertNotNull("Should find a valid format under 250MB over Tor", urlTor)
         assertTrue("Selected URL must be the 37MB format", urlTor!!.contains("clen=37413776"))
         assertFalse("1.4GB format must NOT be selected over Tor", urlTor.contains("clen=1426628122"))
 
         // 2. With Tor DISABLED: First format (even if large) is permitted
-        HttpClientProvider.useTorForClearnet = false
-        val urlDirect = method.invoke(YouTubeInternalClient, root, "low") as String?
+        val urlDirect = YouTubeInternalClient.extractUrlFromPlayerResponse(root, "low", isTor = false)
         assertNotNull(urlDirect)
         assertTrue("When Tor is disabled, large formats are allowed", urlDirect!!.contains("clen=1426628122"))
-
-        // Reset
-        HttpClientProvider.useTorForClearnet = true
     }
 
     @Test
@@ -79,15 +66,7 @@ class ClearnetTorMediaTest {
         """.trimIndent()
         val root = JsonParser.parseString(jsonString).asJsonObject
 
-        val method: Method = YouTubeInternalClient::class.java.getDeclaredMethod(
-            "extractUrlFromPlayerResponse",
-            JsonObject::class.java,
-            String::class.java
-        )
-        method.isAccessible = true
-
-        HttpClientProvider.useTorForClearnet = true
-        val urlTor = method.invoke(YouTubeInternalClient, root, "low") as String?
+        val urlTor = YouTubeInternalClient.extractUrlFromPlayerResponse(root, "low", isTor = true)
         assertNull("Should reject video when all progressive formats exceed 250MB over Tor", urlTor)
     }
 

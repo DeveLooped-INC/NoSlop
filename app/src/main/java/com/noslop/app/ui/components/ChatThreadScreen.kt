@@ -27,6 +27,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -705,8 +708,32 @@ fun ChatThreadScreen(
                                         modifier = Modifier.align(Alignment.End).padding(top = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                      // NOSLOP_DM_STATUS_A11Y_V1 / V2: the time and the delivery state are one accessibility item,
+                                      // read as "21:33, Delivered". The 12 dp tick sits beside the React button's enlarged touch
+                                      // area, which hides it from the accessibility tree; merging alone (V1) still lost it, so
+                                      // the row now states the label itself and its children add nothing. TalkBack reads the
+                                      // delivery state, and the UI check (pair/send_dm.yaml) finds it. A failed message keeps
+                                      // its retry as the row's click action.
+                                      val timeLabel = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(com.noslop.app.data.PeerClock.localTime(msg, clockOffsets)))
+                                      val statusLabel: String? = if (!isSelf) null else when (msg.deliveryStatus) {
+                                          "SENDING" -> "Sending...".tr
+                                          "SENT" -> "Sent".tr
+                                          "DELIVERED" -> "Delivered".tr
+                                          "FAILED" -> "Not delivered. Tap to retry".tr
+                                          else -> null
+                                      }
+                                      val canRetry = isSelf && msg.deliveryStatus == "FAILED"
+                                      Row(
+                                        modifier = Modifier.clearAndSetSemantics {
+                                            contentDescription = listOfNotNull(timeLabel, statusLabel).joinToString(", ")
+                                            if (canRetry) {
+                                                onClick(label = statusLabel) { viewModel.retryFailedMessage(msg.id); true }
+                                            }
+                                        },
+                                        verticalAlignment = Alignment.CenterVertically
+                                      ) {
                                         Text(
-                                            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(com.noslop.app.data.PeerClock.localTime(msg, clockOffsets))),
+                                            text = timeLabel,
                                             color = if (isSelf) PrimaryBlack.copy(alpha = 0.6f) else TextMuted,
                                             fontSize = 9.sp,
                                         )
@@ -748,6 +775,7 @@ fun ChatThreadScreen(
                                                 }
                                             }
                                         }
+                                      }
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Icon(Icons.Default.AddReaction, contentDescription = "React".tr, tint = if (isSelf) PrimaryBlack.copy(alpha = 0.6f) else TextMuted, modifier = Modifier.size(12.dp).clickable { showReactionPicker = true })
                                         Spacer(modifier = Modifier.width(4.dp))

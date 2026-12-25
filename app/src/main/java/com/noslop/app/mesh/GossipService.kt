@@ -25,6 +25,21 @@ object GossipService {
         "REACTION", "VOTE", "COMMENT_REACTION", "COMMENT_VOTE"
     )
 
+    /** NOSLOP_RELAY_RETRY_V1: relayed content ([OWN_CONTENT_TYPES], written by others) a contact didn't get yet. */
+    private val relayRetry = RelayRetryQueue { clock() }
+
+    /**
+     * NOSLOP_IDENTITY_MISSED_V1: contacts (public key) our last new name, picture or bio could not be sent
+     * to. Kept across restarts; they get our current identity the next time they are reached or heard from.
+     */
+    private const val MISSED_IDENTITY_KEY = "identity_update_missed"
+    private const val MISSED_IDENTITY_SPACING_MS = 15_000L
+    private val missedIdentity = ConcurrentHashMap<String, Long>() // public key -> which miss (see retryMissedIdentity)
+    private val missedIdentityCount = java.util.concurrent.atomic.AtomicLong()
+    private val identityTriedAt = ConcurrentHashMap<String, Long>()
+    private val identityInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val missedIdentitySave = kotlinx.coroutines.sync.Mutex()
+
     private val processedPacketIds = LinkedHashSet<String>()
     private val senderRateLimits = ConcurrentHashMap<String, MutableList<Long>>()
     // Dedicated rate limits for unauthenticated/untrusted lifecycle announcements (max 5 per 60s)
@@ -123,6 +138,13 @@ object GossipService {
     @Volatile
     var onionDescriptorRefresher: ((String) -> Unit)? = null
 
+    /**
+     * NOSLOP_REMOVAL_CONFIRMED_V1: told the sender of every authenticated packet that arrives, so that someone
+     * we removed, whose phone still writes to us, is told again (RemovalNotices.heardFrom).
+     */
+    @Volatile
+    var onHeardFrom: ((String) -> Unit)? = null
+
     /** A descriptor is re-fetched for the same onion at most this often. */
     internal const val DESCRIPTOR_REFRESH_INTERVAL_MS = 60_000L
     private val descriptorRefreshedAt = ConcurrentHashMap<String, Long>()
@@ -205,6 +227,78 @@ object GossipService {
         if (previous != null && previous.first >= 2) {
             maybeRefreshDescriptor(peerOnionAddress, "reachable again after ${previous.first} failed sends")
         }
+        flushRelays(peerOnionAddress)
+        retryMissedIdentity(peerOnionAddress)
+    }
+
+    private suspend fun identityMissedBy(publicKeyB64: String) {
+        missedIdentity[publicKeyB64] = missedIdentityCount.incrementAndGet()
+        saveMissedIdentity()
+        Logger.info(TAG, "Identity update waits for ${publicKeyB64.take(12)} (${missedIdentity.size} waiting)")
+    }
+
+    private suspend fun saveMissedIdentity() {
+        val repo = transport?.repository ?: return
+        missedIdentitySave.lock()
+        try {
+            repo.putAppSetting(MISSED_IDENTITY_KEY, missedIdentity.keys.joinToString(","))
+        } finally {
+            missedIdentitySave.unlock()
+        }
+    }
+
+    /** NOSLOP_IDENTITY_MISSED_V1: our current identity, signed now, to a contact that missed the last change. */
+    private fun retryMissedIdentity(onion: String) {
+        if (missedIdentity.isEmpty()) return
+        val lastTry = identityTriedAt[onion]
+        if (lastTry != null && clock() - lastTry < MISSED_IDENTITY_SPACING_MS) return
+        if (!identityInFlight.add(onion)) return
+        identityTriedAt[onion] = clock()
+        scope.launch {
+            try {
+                val tx = transport ?: return@launch
+                val peer = peerDao?.getAllPeersList()?.firstOrNull { it.onionAddress == onion && missedIdentity.containsKey(it.publicKeyB64) }
+                    ?: return@launch
+                val miss = missedIdentity[peer.publicKeyB64] ?: return@launch
+                if (peer.isTrusted && !tx.repository.sendIdentityUpdateTo(peer, missed = true)) return@launch
+                // Only this miss: a change made while this was on its way can have missed the contact too.
+                missedIdentity.remove(peer.publicKeyB64, miss)
+                saveMissedIdentity()
+            } finally {
+                identityInFlight.remove(onion)
+            }
+        }
+    }
+
+    /** NOSLOP_RELAY_RETRY_V1: sends what waits for this contact, oldest first, until one fails. */
+    private fun flushRelays(onion: String) {
+        if (!relayRetry.beginFlush(onion)) return
+        scope.launch {
+            var failed = true
+            try {
+                val tx = transport ?: return@launch
+                val dao = peerDao ?: return@launch
+                if (dao.getAllPeersList().none { it.onionAddress == onion && it.isTrusted }) {
+                    relayRetry.drop(onion)
+                    return@launch
+                }
+                while (true) {
+                    val packet = relayRetry.next(onion) ?: break
+                    if (!tx.sendPacket(onion, Constants.MESH_PORT, packet)) return@launch
+                    relayRetry.sent(onion, packet)
+                    Logger.info(TAG, "Delivered relayed ${packet.type} ${packet.id} to $onion on a later attempt")
+                }
+                failed = false
+            } finally {
+                relayRetry.endFlush(onion, failed)
+            }
+        }
+    }
+
+    private fun queueRelay(onion: String, packet: NetworkPacket) {
+        if (relayRetry.add(onion, packet, packet.payload?.toString()?.length ?: 0)) {
+            Logger.info(TAG, "Relayed ${packet.type} ${packet.id} waits for $onion (${relayRetry.size(onion)} waiting)")
+        }
     }
 
 
@@ -272,6 +366,7 @@ object GossipService {
         checkIsLocalUser = null
         pushPacketToHub = null
         onionDescriptorRefresher = null
+        onHeardFrom = null
         cleanupJob?.cancel()
         cleanupJob = null
     }
@@ -289,6 +384,9 @@ object GossipService {
         recentlyDeletedPeers.clear()
         peerSendFailures.clear()
         descriptorRefreshedAt.clear()
+        relayRetry.clear()
+        missedIdentity.clear()
+        identityTriedAt.clear()
     }
 
 
@@ -377,6 +475,16 @@ object GossipService {
         this.getMeshFilterSettings = getMeshFilterSettings
         this.checkEntityExists = checkEntityExists
         this.checkIsLocalUser = checkIsLocalUser
+
+        // NOSLOP_IDENTITY_MISSED_V1: who still waits for our last change of name, picture or bio.
+        scope.launch {
+            try {
+                transport.repository.getAppSetting(MISSED_IDENTITY_KEY).orEmpty().split(",").filter { it.isNotBlank() }
+                    .forEach { missedIdentity.putIfAbsent(it, missedIdentityCount.incrementAndGet()) }
+            } catch (e: Exception) {
+                Logger.warn(TAG, "Couldn't read who missed our last identity update: ${e.message}")
+            }
+        }
         
         cleanupJob?.cancel()
         cleanupJob = scope.launch {
@@ -514,6 +622,7 @@ object GossipService {
             Logger.debug(TAG, "Dropping packet $packetId from banned node ${senderId.take(8)}...")
             return false
         }
+        if (!packet.type.startsWith("PEER_REMOVED")) onHeardFrom?.invoke(senderId)
 
         // 2. Dedup — drop if already processed.
         //
@@ -573,7 +682,8 @@ object GossipService {
         val isConnectionPacket = packet.type == "CONNECTION_REQUEST" || packet.type == "USER_HANDSHAKE" || packet.type == "CONNECTION_REJECTED" || packet.type == "ANNOUNCE_PEER" || isGroupControl
         val isMediaRelayPacket = packet.type.startsWith("MEDIA_") // ALL media packets bypass strict trust firewall
         val isDiscoverable = packet.type == "ANNOUNCE_DISCOVERABLE"
-        val isIdentityUpdate = packet.type == "IDENTITY_UPDATE" || packet.type == "USER_EXIT" || packet.type == "PEER_REMOVED"
+        val isIdentityUpdate = packet.type == "IDENTITY_UPDATE" || packet.type == "USER_EXIT" || packet.type == "PEER_REMOVED" ||
+            packet.type == "PEER_REMOVED_ACK" // comes from someone we removed, so from a stranger by now
         val isDeletePacket = packet.type == "DELETE_POST" || packet.type == "DELETE_COMMENT"
         val isDirectedMessageForUs = (packet.type == "MESSAGE" || packet.type == "DM_ACK") && !packet.targetUserId.isNullOrBlank() && 
             (checkIsLocalUser?.invoke(packet.targetUserId) ?: (packet.targetUserId == localPublicKeyB64))
@@ -809,6 +919,20 @@ object GossipService {
                         return false
                     }
                 }
+                // NOSLOP_MESH_TOPICS_V1: a public post from someone who isn't a contact must meet the mesh
+                // preferences (its author's topics or its own #tags); otherwise it is dropped, not passed on.
+                val prefs = filterSettings.preferences
+                if (!prefs.isEmpty) {
+                    val author = peerDao?.getPeerByPublicKey(postPay.authorId)
+                    val isSelf = checkIsLocalUser?.invoke(postPay.authorId) ?: (postPay.authorId == localPublicKeyB64)
+                    if (!com.noslop.app.data.MeshTopics.keepsPost(
+                            prefs, postPay.privacy, isSelf || com.noslop.app.data.MeshTopics.isContact(author),
+                            com.noslop.app.data.MeshTopics.fromJson(author?.creatorTopics), postPay.content
+                        )) {
+                        Logger.info("FIREWALL", "Mesh Preferences: Dropped incoming post ${packet.id} (its topics don't match)")
+                        return false
+                    }
+                }
             }
         }
 
@@ -920,7 +1044,7 @@ object GossipService {
      * Forward to all connected peers except sender, with hops decremented by 1
      * Re-stamp sender_id to local node ID on forward (privacy preservation)
      */
-    private suspend fun forwardPacket(packet: NetworkPacket, isFriendsOnly: Boolean = false) {
+    internal suspend fun forwardPacket(packet: NetworkPacket, isFriendsOnly: Boolean = false) {
         if (isDirectOnly(packet.type)) {
             Logger.debug(TAG, "Not relaying ${packet.type} ${packet.id}: it only goes straight to its target")
             return
@@ -983,9 +1107,10 @@ object GossipService {
         val router = tx.repository.identityRouter
         val creatorPub = if (preservesOriginalSender(packet.type)) null else tx.repository.getBurnableIdentity()?.publicKeyB64
 
+        val retryable = packet.type in OWN_CONTENT_TYPES // NOSLOP_RELAY_RETRY_V1
         for (peer in peersToForward) {
-            // Skip peers that are in cooldown due to repeated failures
-            if (isPeerInCooldown(peer.onionAddress)) {
+            // Skip peers that are in cooldown due to repeated failures; content waits for them.
+            if (!retryable && isPeerInCooldown(peer.onionAddress)) {
                 Logger.debug(TAG, "Skipping forward to ${peer.onionAddress}: peer in cooldown")
                 continue
             }
@@ -998,7 +1123,16 @@ object GossipService {
                 } else {
                     forwardedPacket
                 }
-                tx.sendPacket(peer.onionAddress, Constants.MESH_PORT, outbound)
+                val onion = peer.onionAddress
+                if (retryable && isPeerInCooldown(onion)) {
+                    queueRelay(onion, outbound)
+                } else if (retryable && relayRetry.hasPending(onion)) {
+                    // Behind what already waits, so an edit never overtakes its post.
+                    queueRelay(onion, outbound)
+                    flushRelays(onion)
+                } else if (!tx.sendPacket(onion, Constants.MESH_PORT, outbound) && retryable) {
+                    queueRelay(onion, outbound)
+                }
             }
         }
     }
@@ -1017,7 +1151,7 @@ object GossipService {
      */
     internal fun isSameIdentityOnlyType(type: String): Boolean =
         type == "ANNOUNCE_PEER" || type == "IDENTITY_UPDATE" || type == "USER_EXIT" ||
-            type == "PEER_REMOVED"
+            type == "PEER_REMOVED" || type == "PEER_REMOVED_ACK"
 
     /**
      * What one of our own broadcasts looks like to [peer], or null when that peer must not get it
@@ -1151,6 +1285,11 @@ object GossipService {
                 if (!sent && outboundPacket.type in OWN_CONTENT_TYPES) {
                     // NOSLOP_OWN_CONTENT_NEVER_DROPPED_V1
                     tx.repository.enqueueForRetry(peer.publicKeyB64, outboundPacket)
+                }
+                // Not the outbox: an update older than 5 minutes is ignored, so it is made anew.
+                if (!sent && outboundPacket.type == "IDENTITY_UPDATE" && peer.isTrusted &&
+                    (outboundPacket.targetUserId.isNullOrBlank() || outboundPacket.targetUserId == peer.publicKeyB64)) {
+                    identityMissedBy(peer.publicKeyB64)
                 }
             }
         }

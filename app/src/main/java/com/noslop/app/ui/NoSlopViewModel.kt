@@ -137,7 +137,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
     val sources: StateFlow<List<FeedSource>> = repository.allSources
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _isAggregatorEnabled = MutableStateFlow(true)
+    private val _isAggregatorEnabled = MutableStateFlow(com.noslop.app.ClearnetFeature.enabled)
     val isAggregatorEnabled: StateFlow<Boolean> = _isAggregatorEnabled.asStateFlow()
 
     private val _isContentTransparencyEnabled = MutableStateFlow(false)
@@ -379,6 +379,11 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
 
     @Volatile
     private var activeSearchQuery: String = ""
+
+    // NOSLOP_MESH_TOPICS_V1: every peer by key, read fresh from the database each time the feed's posts
+    // or filters change (the mesh preferences need the authors' topics and who is a contact), and used
+    // by the search to find posts by their creators' topics.
+    @Volatile private var topicPeers: Map<String, Peer> = emptyMap()
     // NOSLOP_TYPE_FILTER_REFILL_V1 — declared first: the setter below uses it. Its limits count per visit.
     private val typeRefill = TypeFilterRefill.Session()
     @Volatile
@@ -530,7 +535,11 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
     /** Saves the creator profile, tells creator contacts and refreshes the discoverable announcement. */
     fun updateCreatorProfile(profile: com.noslop.app.data.UserProfile) {
         viewModelScope.launch {
-            val clean = profile.copy(displayName = profile.displayName.trim(), bio = profile.bio.trim())
+            val clean = profile.copy(
+                displayName = profile.displayName.trim(),
+                bio = profile.bio.trim(),
+                topics = com.noslop.app.data.MeshTopics.clean(profile.topics)
+            )
             repository.saveCreatorProfile(clean)
             _creatorProfile.value = clean
             if (_isDiscoverableEnabled.value) {
@@ -548,8 +557,25 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
     private val _selectedVideoGenres = MutableStateFlow<List<String>>(emptyList())
     val selectedVideoGenres: StateFlow<List<String>> = _selectedVideoGenres.asStateFlow()
 
-    private val _negativeKeywords = MutableStateFlow("")
+    private val _negativeKeywords = MutableStateFlow(com.noslop.app.data.PreferencesRepository.DEFAULT_NEGATIVE_KEYWORDS.joinToString(", "))
     val negativeKeywords: StateFlow<String> = _negativeKeywords.asStateFlow()
+    @Volatile private var feedKeywordFilter: Pair<List<String>, com.noslop.app.data.KeywordFilter>? = null
+
+    /** NOSLOP_VISIBLE_FILTERS_V1: the filter for the current negative keywords, rebuilt when they change. */
+    private fun keywordFilter(): com.noslop.app.data.KeywordFilter {
+        val words = com.noslop.app.data.PreferencesRepository.activeKeywords(
+            com.noslop.app.data.PreferencesRepository.parseKeywords(_negativeKeywords.value),
+            _religiousKeywords.value, _sourceFilters.value.religion
+        )
+        feedKeywordFilter?.let { if (it.first == words) return it.second }
+        return com.noslop.app.data.KeywordFilter(words).also { feedKeywordFilter = words to it }
+    }
+
+    // NOSLOP_ALL_FILTERS_ADJUSTABLE_V1
+    private val _religiousKeywords = MutableStateFlow(com.noslop.app.data.PreferencesRepository.DEFAULT_RELIGIOUS_KEYWORDS)
+    val religiousKeywords: StateFlow<List<String>> = _religiousKeywords.asStateFlow()
+    private val _sourceFilters = MutableStateFlow(com.noslop.app.feeds.SourceFilters())
+    val sourceFilters: StateFlow<com.noslop.app.feeds.SourceFilters> = _sourceFilters.asStateFlow()
 
     private val _languagePreference = MutableStateFlow("en")
     val languagePreference: StateFlow<String> = _languagePreference.asStateFlow()
@@ -712,13 +738,17 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val appLang = repository.getAppLanguage()
             _appLanguage.value = appLang
-            com.noslop.app.util.LanguageManager.loadLanguage(appLang)
+            // NOSLOP_LANG_LOAD_OFF_MAIN_V1: reading and parsing the language file froze the main thread
+            // for ~600 ms at start (JANK in the debug device checks, 2026-12-21).
+            withContext(Dispatchers.IO) { com.noslop.app.util.LanguageManager.loadLanguage(appLang) }
             _userProfile.value = repository.getUserProfile()
             _creatorProfile.value = repository.getCreatorProfile()
             _selectedInterests.value = repository.getUserSelectedCategories()
             _selectedMusicGenres.value = repository.getSelectedMusicGenres()
             _selectedVideoGenres.value = repository.getSelectedVideoGenres()
             _negativeKeywords.value = repository.getUserNegativeKeywords().joinToString(", ")
+            _religiousKeywords.value = repository.getReligiousKeywords()
+            _sourceFilters.value = repository.getSourceFilters()
             _languagePreference.value = repository.getLanguagePreference()
             _creatorKeywords.value = repository.getCreatorKeywords().joinToString(", ")
             _bannedChannels.value = repository.getBannedChannels()
@@ -732,8 +762,13 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
             TorService.torState.collect { state ->
                 if (state == TorState.READY || state == TorState.PROXY_READY) {
                     retryCount = 0
-                    if (!_torReadyState.value.first) {
+                    // NOSLOP_TOR_STATUS_HONEST_V1 — "Active Tor Proxy" only once Tor has reached the network
+                    // (READY: bootstrap 100%). PROXY_READY is only the local port open, with Tor possibly still
+                    // at 0%: on a device without network it stayed there while the screen said Active.
+                    if (state == TorState.READY && !_torReadyState.value.first) {
                         _torReadyState.value = Pair(true, "Tor proxy connected (Port ${com.noslop.app.util.Constants.TOR_SOCKS_PORT})")
+                    } else if (state == TorState.PROXY_READY) {
+                        _torReadyState.value = Pair(false, "Connecting to the Tor network…")
                     }
                     if (state == TorState.READY && !hasRequestedCatchup) {
                         hasRequestedCatchup = true
@@ -814,6 +849,14 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
 
                 allFeeds = feeds
                 val burnablePub = burnableKeys.value?.publicKeyB64
+                val peersNow = try {
+                    repository.peerDao.getAllPeersList().associateBy { it.publicKeyB64 }
+                } catch (e: Exception) {
+                    Logger.warn("VM", "Could not read the peers for the mesh preferences: ${e.message}")
+                    topicPeers
+                }
+                topicPeers = peersNow
+                val meshPrefs = filters.preferences
                 allMeshes = meshes.filter { mesh ->
                     if (mesh.isOrphaned) return@filter false
                     if (mesh.authorPublicKeyB64 == keys?.publicKeyB64 || (burnablePub != null && mesh.authorPublicKeyB64 == burnablePub)) return@filter true
@@ -821,6 +864,11 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                     if (mesh.mediaType == "image" && !filters.allowIncomingImagePosts) return@filter false
                     if (mesh.mediaType == "video" && !filters.allowIncomingVideoPosts) return@filter false
                     if (mesh.mediaType.isNullOrEmpty() && mesh.clearnetUrl == null && !filters.allowIncomingTextPosts) return@filter false
+                    // NOSLOP_MESH_TOPICS_V1: posts stored before the preferences were set follow them too.
+                    if (!meshPrefs.isEmpty) {
+                        val author = peersNow[mesh.authorPublicKeyB64]
+                        if (!MeshTopics.keepsPost(meshPrefs, mesh.privacy, MeshTopics.isContact(author), author?.topics, mesh.content)) return@filter false
+                    }
                     true
                 }
                 
@@ -1545,6 +1593,13 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                 cKey !in excludedFeedKeys
             }
         }
+        // NOSLOP_YT_TOR_OFF_ONLY_V1 — with Route Clearnet via Tor on, YouTube items stay out of the feed, the
+        // type filters and searches: YouTube refuses Tor exits. History, Liked, Saved and My Content still list
+        // them (playing one says why it can't play).
+        val isOwnList = actualFilter == "History" || actualFilter == "Liked" || actualFilter == "Saved" || actualFilter == "My Content"
+        if (!isOwnList && !com.noslop.app.feeds.api.YouTubeRoute.available()) {
+            unseenFeeds = unseenFeeds.filterNot { com.noslop.app.feeds.api.YouTubeRoute.isYouTube(it) }
+        }
         // Strict non-resurrection: never bring back items the user already saw, swiped, or reacted to.
         val isFeedMode = actualFilter == null || actualFilter == "Live Feed" || actualFilter == "Random"
         if (isFeedMode && unseenFeeds.isEmpty() && !_isRefreshingFeeds.value && !isSearchActive) {
@@ -1571,11 +1626,15 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                     item.author?.lowercase()?.contains(term) == true
                 }
             }
+            // NOSLOP_MESH_TOPICS_V1: a mesh post is also found by its creator's category, genres, flair and tags.
+            val peersForSearch = topicPeers
             unseenMeshes = unseenMeshes.filter { item ->
+                val topicText = MeshTopics.searchText(peersForSearch[item.authorPublicKeyB64]?.topics) { com.noslop.app.util.LanguageManager.translate(it) }
                 terms.all { term ->
-                    item.content.lowercase().contains(term) || 
-                    item.clearnetTitle?.lowercase()?.contains(term) == true || 
-                    item.authorHandle.lowercase().contains(term)
+                    item.content.lowercase().contains(term) ||
+                    item.clearnetTitle?.lowercase()?.contains(term) == true ||
+                    item.authorHandle.lowercase().contains(term) ||
+                    topicText.contains(term)
                 }
             }
         }
@@ -1610,6 +1669,13 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
                     aClean == bClean || aClean.contains(bClean) || bClean.contains(aClean)
                 }
             }
+        }
+
+        // NOSLOP_VISIBLE_FILTERS_V1: items stored before a keyword was added are hidden too, and come back
+        // when it is removed. The user's own lists show everything in them.
+        if (!isOwnList) {
+            val filter = keywordFilter()
+            unseenFeeds = unseenFeeds.filterNot { filter.hides(it.id, it.title, it.excerpt) }
         }
 
         // Posts from banned nodes stay hidden in every list, search included. Banning removed them
@@ -2084,6 +2150,7 @@ class NoSlopViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 fun toggleAggregator() {
+        if (!com.noslop.app.ClearnetFeature.enabled) return
         viewModelScope.launch {
             val newState = !_isAggregatorEnabled.value
             repository.setAggregatorEnabled(newState)
@@ -2126,6 +2193,7 @@ fun toggleAggregator() {
     }
 
     fun triggerBackgroundCreatorPreFetch(keywords: String) {
+        if (!com.noslop.app.ClearnetFeature.enabled) return
         viewModelScope.launch {
             try {
                 repository.saveCreatorKeywords(keywords)
@@ -2144,6 +2212,8 @@ fun toggleAggregator() {
     }
 
     fun preloadFeedsDuringOnboarding(selectedSources: List<BuiltInSource>, selectedCategories: List<String>, selectedMusicGenres: List<String>, selectedVideoGenres: List<String>, creatorKeywords: String = "") {
+        // NOSLOP_CLEARNET_BUILD_SWITCH_V1: a build without the aggregator has no clearnet onboarding steps.
+        if (!com.noslop.app.ClearnetFeature.enabled) return
         viewModelScope.launch {
             for (bs in selectedSources) {
                 repository.insertSource(FeedSource(id = bs.id, url = bs.url, title = bs.title, feedType = bs.feedType, category = bs.category, addedDuringOnboarding = true))
@@ -2298,12 +2368,20 @@ fun toggleAggregator() {
         viewModelScope.launch {
             repository.setAppLanguage(langCode)
             _appLanguage.value = langCode
-            com.noslop.app.util.LanguageManager.loadLanguage(langCode)
+            withContext(Dispatchers.IO) { com.noslop.app.util.LanguageManager.loadLanguage(langCode) } // NOSLOP_LANG_LOAD_OFF_MAIN_V1
         }
     }
 
-    fun updateContentPreferences(selectedCategories: List<String>, selectedMusicGenres: List<String>, selectedVideoGenres: List<String>, negativeKeywords: String? = null, languagePreference: String? = null, creatorKeywords: String? = null) {
+    fun updateContentPreferences(selectedCategories: List<String>, selectedMusicGenres: List<String>, selectedVideoGenres: List<String>, negativeKeywords: String? = null, languagePreference: String? = null, creatorKeywords: String? = null, religiousKeywords: List<String>? = null, sourceFilters: com.noslop.app.feeds.SourceFilters? = null) {
         viewModelScope.launch {
+            if (religiousKeywords != null) {
+                repository.saveReligiousKeywords(religiousKeywords.joinToString(", "))
+                _religiousKeywords.value = religiousKeywords
+            }
+            if (sourceFilters != null) {
+                repository.saveSourceFilters(sourceFilters)
+                _sourceFilters.value = sourceFilters
+            }
             repository.saveSelectedCategories(selectedCategories)
             repository.saveSelectedMusicGenres(selectedMusicGenres)
             repository.saveSelectedVideoGenres(selectedVideoGenres)
@@ -2341,7 +2419,9 @@ fun toggleAggregator() {
             _selectedInterests.value = emptyList()
             _selectedMusicGenres.value = emptyList()
             _selectedVideoGenres.value = emptyList()
-            _negativeKeywords.value = ""
+            _negativeKeywords.value = com.noslop.app.data.PreferencesRepository.DEFAULT_NEGATIVE_KEYWORDS.joinToString(", ")
+            _religiousKeywords.value = com.noslop.app.data.PreferencesRepository.DEFAULT_RELIGIOUS_KEYWORDS
+            _sourceFilters.value = com.noslop.app.feeds.SourceFilters()
             _creatorKeywords.value = ""
             _bannedChannels.value = emptyList()
             _isDiscoverableEnabled.value = false
@@ -3093,6 +3173,17 @@ fun toggleAggregator() {
     }
     fun updateNotificationSettings(settings: com.noslop.app.data.NotificationSettings) { viewModelScope.launch { repository.updateNotificationSettings(settings) } }
     fun updateMeshFilterSettings(settings: MeshFilterSettings) { viewModelScope.launch { repository.updateMeshFilterSettings(settings) } }
+
+    /**
+     * NOSLOP_MESH_TOPICS_V1: saves the mesh preferences (the onboarding page, Settings → Content → Mesh
+     * Preferences), keeping the rest of the mesh filters as they are.
+     */
+    fun setMeshPreferences(prefs: MeshPreferences) {
+        viewModelScope.launch {
+            val current = repository.getMeshFilterSettings()
+            repository.updateMeshFilterSettings(current.copy(preferences = MeshTopics.clean(prefs)))
+        }
+    }
     fun updateFeedMixSettings(settings: com.noslop.app.data.FeedMixSettings) { viewModelScope.launch { repository.updateFeedMixSettings(settings) } }
 
     fun setForegroundServiceEnabled(enabled: Boolean) {
@@ -3556,25 +3647,11 @@ fun toggleAggregator() {
             val timestamp = System.currentTimeMillis()
             
             val creatorBio = secondaryProfile.bio
-            // Omit avatar to save bandwidth on the periodic background heartbeat.
-            // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: canonical form (was `:`-joined).
-            val msgToSign = com.noslop.app.mesh.SigningPayloads.announceDiscoverable(
-                localKeyB64, handle, burnableAddress, encKeyB64, isCreator, link, null, creatorBio, timestamp
-            )
-            val signature = com.noslop.app.crypto.CryptoService.sign(msgToSign, identity.privateKeyB64)
-            
-            val payload = com.noslop.app.mesh.AnnounceDiscoverablePayload(
-                authorId = localKeyB64,
-                handle = handle,
-                onionAddress = burnableAddress,
-                encPublicKey = encKeyB64,
-                isCreator = isCreator,
-                fundMeLink = link,
-                authorAvatarB64 = null,
-                bio = creatorBio,
-                timestamp = timestamp,
-                signature = signature
-            )
+            // NOSLOP_MESH_TOPICS_V1: signed form v3, with the Studio page's topics on a creator node.
+            val payload = com.noslop.app.mesh.SigningPayloads.signedAnnounceV3(
+                localKeyB64, handle, burnableAddress, encKeyB64, isCreator, link, creatorBio,
+                _creatorProfile.value.topics, timestamp
+            ) { msg -> com.noslop.app.crypto.CryptoService.sign(msg, identity.privateKeyB64) }
             
             val packet = com.noslop.app.mesh.NetworkPacket(
                 id = UUID.randomUUID().toString(),

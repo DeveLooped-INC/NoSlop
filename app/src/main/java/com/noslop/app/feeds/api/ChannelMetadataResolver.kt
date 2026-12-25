@@ -49,6 +49,9 @@ object ChannelMetadataResolver {
             return@withContext publishedAt
         }
 
+        // NOSLOP_YT_TOR_OFF_ONLY_V1: not asked over Tor, and nothing cached, so it is asked with Tor off.
+        if (!YouTubeRoute.available()) return@withContext null
+
         try {
             // Fallback: only query if no publishedAt is available
             val channelId = channelIds[key] ?: YouTubeInternalClient.findChannelId(author)?.also { channelIds[key] = it }

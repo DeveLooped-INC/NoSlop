@@ -8,6 +8,9 @@ import com.noslop.app.debug.Logger
 
 class FeedSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
+        // NOSLOP_CLEARNET_BUILD_SWITCH_V1: NoSlopApp cancels this job in a build without the aggregator;
+        // a run already queued ends here.
+        if (!com.noslop.app.ClearnetFeature.enabled) return Result.success()
         return try {
             // If user is actively watching a video, defer background feed sync to protect Tor bandwidth
             if (com.noslop.app.ui.PreloadManager.currentlyPlayingUrl != null) {

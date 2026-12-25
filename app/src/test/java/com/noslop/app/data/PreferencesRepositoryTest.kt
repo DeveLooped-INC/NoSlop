@@ -71,7 +71,42 @@ class PreferencesRepositoryTest {
 
     @Test
     fun negativeKeywords_defaultWhenUnset() = runBlocking {
-        assertEquals(listOf("advertisement", "ad", "advert", "commercial", "best deal", "coupon", "promo code"), repo.getUserNegativeKeywords())
+        assertEquals(PreferencesRepository.DEFAULT_NEGATIVE_KEYWORDS, repo.getUserNegativeKeywords())
+        assertTrue(repo.getUserNegativeKeywords().containsAll(listOf("ad", "promo code", "nsfw", "kill", "europa the last battle")))
+    }
+
+    // NOSLOP_VISIBLE_FILTERS_V1
+    @Test
+    fun negativeKeywords_savedBeforeTheHiddenOnesWereShown_getThemOnce() = runBlocking {
+        settings.insertSetting(AppSetting("negative_keywords", "spam, Sex"))
+        val upgraded = repo.getUserNegativeKeywords()
+        assertEquals(listOf("spam", "Sex"), upgraded.take(2))
+        assertEquals("not twice", 1, upgraded.count { it.equals("sex", ignoreCase = true) })
+        assertTrue(upgraded.containsAll(listOf("nude", "murder", "kill", "holohoax")))
+        repo.saveUserNegativeKeywords("spam")
+        assertEquals("what the user removed stays removed", listOf("spam"), repo.getUserNegativeKeywords())
+        repo.saveUserNegativeKeywords("")
+        assertTrue("every filter can go", repo.getUserNegativeKeywords().isEmpty())
+    }
+
+    @Test
+    fun everyFilterSwitch_isOnUntilTurnedOff() = runBlocking {
+        val allOn = com.noslop.app.feeds.SourceFilters()
+        assertEquals(allOn, repo.getSourceFilters())
+        for (one in listOf(allOn.copy(religion = false), allOn.copy(adult = false), allOn.copy(archivePlayedDown = false), allOn.copy(archiveYouTubeCopies = false))) {
+            repo.saveSourceFilters(one)
+            assertEquals(one, repo.getSourceFilters())
+        }
+    }
+
+    @Test
+    fun religiousKeywords_countOnlyWhileTheirSwitchIsOn_andCanBeEdited() = runBlocking {
+        assertTrue(repo.getActiveKeywords().containsAll(listOf("ad", "quran", "bible", "torah")))
+        repo.saveReligiousKeywords("sermon")
+        assertEquals(listOf("sermon"), repo.getReligiousKeywords())
+        assertTrue("quran" !in repo.getActiveKeywords() && "sermon" in repo.getActiveKeywords())
+        repo.saveSourceFilters(com.noslop.app.feeds.SourceFilters(religion = false))
+        assertEquals("off: only the negative keywords", repo.getUserNegativeKeywords(), repo.getActiveKeywords())
     }
 
     @Test

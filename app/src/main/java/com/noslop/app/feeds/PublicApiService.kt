@@ -21,6 +21,9 @@ object PublicApiService {
 
     private const val TAG = "PUBLIC_API_SVC"
 
+    /** The YouTube search source (SourceLibrary); asked only with Route Clearnet via Tor off (NOSLOP_YT_TOR_OFF_ONLY_V1). */
+    internal const val YOUTUBE_SOURCE_ID = "api-yt-search"
+
     suspend fun fetchItemsForCategory(
         category: String,
         userKeywords: List<String>,
@@ -46,6 +49,9 @@ object PublicApiService {
 
         // Hacker News search (Algolia) answers 403 to Tor exits, so it only runs on a direct connection.
         val hackerNewsReachable = !com.noslop.app.net.HttpClientProvider.useTorForClearnet
+        // NOSLOP_YT_TOR_OFF_ONLY_V1: YouTube refuses Tor exits, so it is asked only on a direct connection.
+        val youTubeReachable = YouTubeRoute.available()
+        if (!youTubeReachable) searchCursor?.endYouTube()
 
         // --- NOSLOP_LOCAL_SEARCH_V1 ---
         // Local results are added directly rather than through fetchAsync: they
@@ -71,6 +77,7 @@ object PublicApiService {
 
         // E5s2: returns whether the source runs (it may be switched off, or need a key it does not have).
         fun fetchAsync(sourceId: String, block: suspend () -> List<FeedItem>): Boolean {
+            if (sourceId == YOUTUBE_SOURCE_ID && !youTubeReachable) return false  // NOSLOP_YT_TOR_OFF_ONLY_V1
             if (activeApiSourceIds.contains(sourceId)) {
                 deferredItems.add(async(Dispatchers.IO) {
                     try {
@@ -362,6 +369,11 @@ object PublicApiService {
             youTubeFailures = 0
             youTubeToken = nextToken
             if (nextToken == null) youTubeDone = true
+        }
+
+        /** YouTube is not asked for this search (Route Clearnet via Tor is on, NOSLOP_YT_TOR_OFF_ONLY_V1). */
+        fun endYouTube() {
+            youTubeDone = true
         }
 
         // E5s2: sources that number their pages, by name (the constants below).

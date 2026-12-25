@@ -92,6 +92,15 @@ class MeshSocialRepository(
     private val packetLastAttemptTime = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private var outboxWorkerJob: kotlinx.coroutines.Job? = null
 
+    /** NOSLOP_REMOVAL_CONFIRMED_V1: who we removed and hasn't confirmed it. */
+    internal val removalNotices = RemovalNotices(
+        scope = repositoryScope,
+        read = { db.appSettingDao().getSetting(RemovalNotices.SETTING_KEY) },
+        write = { db.appSettingDao().insertSetting(AppSetting(RemovalNotices.SETTING_KEY, it)) },
+        isContactAgain = { pub -> peerDao.getPeerByPublicKey(pub)?.let { it.relationship != PeerRelationship.NONE } == true },
+        send = { sendRemovalNotice(it) }
+    )
+
     /**
      * Per outbox entry (keyed by packet id), when it was queued and how
      * many times it was delivered to the peer without a DM_ACK coming back. Persisted next to the
@@ -130,8 +139,39 @@ class MeshSocialRepository(
         internal fun rubbishDumpDue(nowMs: Long, firstPass: Boolean): Boolean =
             !firstPass && nowMs % RUBBISH_DUMP_PERIOD_MS < RUBBISH_DUMP_WINDOW_MS
 
+        /**
+         * NOSLOP_RELAYED_PUBLIC_KEPT_V1: how long the rubbish dump keeps a public post whose author isn't
+         * a contact (one a contact passed on). Before, every such post was deleted at the next half hour,
+         * seconds after it arrived; posts have no other age limit, so this one keeps them from piling up.
+         */
+        internal const val STRANGER_PUBLIC_POST_KEEP_MS = 30L * 24 * 60 * 60 * 1000
+        private const val FUTURE_SLACK_MS = 24L * 60 * 60 * 1000
+
+        /**
+         * Whether the rubbish dump keeps a post whose author isn't us or a contact: only a public post,
+         * stamped within the last 30 days (and not more than a day ahead), whose author doesn't use a
+         * contact's name or ours. Friends-only and private posts could only have come from a former
+         * contact, and a stranger's post under a familiar name is not kept (D10b).
+         */
+        internal fun keepsStrangersPost(
+            post: MeshPost, contacts: List<Peer>, ownNames: List<String>, nowMs: Long
+        ): Boolean {
+            if (post.privacy != "public") return false
+            if (post.timestamp < nowMs - STRANGER_PUBLIC_POST_KEEP_MS || post.timestamp > nowMs + FUTURE_SLACK_MS) return false
+            if (sameNameContact(contacts, post.authorHandle, post.authorPublicKeyB64) != null) return false
+            val name = handleWithoutTag(post.authorHandle)
+            if (name.isBlank() || ownNames.any { it.equals(name, ignoreCase = true) }) return false
+            return true
+        }
+
         internal fun inventoryRequestDue(lastRequestedAt: Long?, now: Long): Boolean =
             lastRequestedAt == null || now - lastRequestedAt >= INVENTORY_SYNC_ON_OPEN_MIN_MS
+
+        /** NOSLOP_IDENTITY_RESEND_V1: how often our name and picture may be sent again to one contact. */
+        const val IDENTITY_RESEND_MIN_MS = 10 * 60_000L
+
+        internal fun identityResendDue(lastSentAt: Long?, now: Long): Boolean =
+            lastSentAt == null || now - lastSentAt >= IDENTITY_RESEND_MIN_MS
 
         /**
          * Whether the inactive-discoverable clean-up may delete this row: only a node we
@@ -545,6 +585,8 @@ class MeshSocialRepository(
                     Logger.warn(TAG, "Pruning expired group messages failed: ${e.message}")
                 }
 
+                try { removalNotices.retryDue() } catch (e: Exception) { Logger.warn(TAG, "Sending removal notices again failed: ${e.message}") }
+
                 val hasPending = pendingOutboxMessages.values.any { it.isNotEmpty() }
                 if (hasPending) {
                     val allPeers = peerDao.getAllPeersList().filter { it.onionAddress.isNotBlank() }
@@ -684,24 +726,12 @@ class MeshSocialRepository(
         val creatorAddress = keys.onionAddress.takeIf { it.isNotBlank() } ?: com.noslop.app.tor.TorService.currentBurnableOnionAddress ?: return
         val isCreator = db.appSettingDao().getSetting(com.noslop.app.data.CREATOR_MODE_KEY) == "true"
         val link = db.appSettingDao().getSetting("creator_fundme_link")?.takeIf { it.isNotBlank() }
-        // Omit avatar to save bandwidth on the periodic background heartbeat.
-        // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: canonical form (was `:`-joined).
-        val msgToSign = com.noslop.app.mesh.SigningPayloads.announceDiscoverable(
-            keys.publicKeyB64, creator.handle, creatorAddress, keys.encPublicKeyB64, isCreator, link, null, creator.bio, timestamp
-        )
-        val sig = CryptoService.sign(msgToSign, keys.privateKeyB64)
-        val discPayload = com.noslop.app.mesh.AnnounceDiscoverablePayload(
-            authorId = keys.publicKeyB64,
-            handle = creator.handle,
-            onionAddress = creatorAddress,
-            encPublicKey = keys.encPublicKeyB64,
-            isCreator = isCreator,
-            fundMeLink = link,
-            authorAvatarB64 = null,
-            bio = creator.bio,
-            timestamp = timestamp,
-            signature = sig
-        )
+        // NOSLOP_MESH_TOPICS_V1: signed form v3, with the Studio page's topics on a creator node.
+        val topics = parseCreatorProfile(db.appSettingDao().getSetting(CREATOR_PROFILE_KEY)).topics
+        val discPayload = com.noslop.app.mesh.SigningPayloads.signedAnnounceV3(
+            keys.publicKeyB64, creator.handle, creatorAddress, keys.encPublicKeyB64, isCreator, link, creator.bio, topics, timestamp
+        ) { msg -> CryptoService.sign(msg, keys.privateKeyB64) }
+        val sig = discPayload.signature
         com.noslop.app.mesh.GossipService.broadcast(
             com.noslop.app.mesh.NetworkPacket(
                 id = UUID.randomUUID().toString(),
@@ -1779,29 +1809,16 @@ class MeshSocialRepository(
         val targetHandle = peer?.handle
         val targetOnion = peer?.onionAddress ?: ""
 
+        // NOSLOP_REMOVAL_CONFIRMED_V1: they are told at the end, and again until their phone confirms it.
         val myKeys = getIdentityForPeer(targetPub)
-        if (myKeys != null && notifyRemote && targetOnion.isNotBlank()) {
+        val tellThem = myKeys != null && notifyRemote && targetOnion.isNotBlank()
+        if (myKeys != null && tellThem) {
             val timestamp = System.currentTimeMillis()
             val payloadToSign = com.noslop.app.crypto.CryptoService.encodeForSigning(myKeys.publicKeyB64, timestamp.toString())
             val signature = CryptoService.sign(payloadToSign, myKeys.privateKeyB64)
-            
-            val removePayload = com.noslop.app.mesh.PeerRemovedPayload(
-                userId = myKeys.publicKeyB64,
-                timestamp = timestamp,
-                signature = signature
-            )
-            
-            val packet = com.noslop.app.mesh.NetworkPacket(
-                id = java.util.UUID.randomUUID().toString(),
-                hops = 3,
-                senderId = myKeys.publicKeyB64,
-                targetUserId = targetPub,
-                type = "PEER_REMOVED",
-                payload = com.noslop.app.util.Json.gson.toJsonTree(removePayload),
-                signature = signature
-            )
-            
-            dispatchPacket(targetOnion, packet)
+            removalNotices.add(RemovalNotices.Notice(targetPub, targetOnion, myKeys.publicKeyB64, timestamp, signature, queuedAt = timestamp))
+        } else if (!notifyRemote) {
+            removalNotices.drop(targetPub) // they removed us, or we banned them: nothing to tell them
         }
 
         if (targetPub == NoSlopRepository.OFFICIAL_CREATOR_PUBKEY) {
@@ -1890,6 +1907,8 @@ class MeshSocialRepository(
         savePersistedOutbox()
 
         Logger.info(TAG, "Deleted peer and all of their content & media: $targetHandle ($targetPub)")
+        // Only now: while they are still stored as a contact, the notice counts as outdated.
+        if (tellThem) removalNotices.sendNow(targetPub)
 
         // NOSLOP_HUB_CONTACT_REMOVE_V1: the Home HUB learns of the removal now, not at the next 60 s contact push;
         // until then its copy kept answering the removed contact as an accepted follower.
@@ -1906,7 +1925,53 @@ class MeshSocialRepository(
         }
     }
 
+    /** One PEER_REMOVED, straight to them: a relayed copy names the relaying node and is refused. */
+    private suspend fun sendRemovalNotice(notice: RemovalNotices.Notice): Boolean? {
+        val main = getLocalIdentity() ?: return false // locked: later
+        if (notice.ourPub != main.publicKeyB64 && notice.ourPub != getBurnableIdentity()?.publicKeyB64) return null
+        return meshTransport.sendPacket(notice.onion, Constants.MESH_PORT, com.noslop.app.mesh.NetworkPacket(
+            id = UUID.randomUUID().toString(), // new each time: a repeated id is dropped before it is confirmed
+            hops = 1,
+            senderId = notice.ourPub,
+            targetUserId = notice.peerPub,
+            type = "PEER_REMOVED",
+            payload = com.noslop.app.util.Json.gson.toJsonTree(
+                com.noslop.app.mesh.PeerRemovedPayload(notice.ourPub, notice.removedAt, notice.signature)
+            ),
+            signature = notice.signature
+        ))
+    }
+
+    /**
+     * Confirms to [removerPub] that we no longer list them: on the connection the notice came on, else on
+     * one of our own to [onion] (blank when we don't know it any more; the next notice brings a connection).
+     */
+    suspend fun confirmRemovedBy(
+        removerPub: String, removedAt: Long, ourPub: String?, onion: String, reply: com.noslop.app.mesh.ReplyChannel?
+    ) {
+        val main = getLocalIdentity() ?: return
+        val keys = if (ourPub == null || ourPub == main.publicKeyB64) main
+            else getBurnableIdentity()?.takeIf { it.publicKeyB64 == ourPub } ?: return
+        val signature = CryptoService.sign(
+            com.noslop.app.mesh.PeerRemovedAckPayload.signed(keys.publicKeyB64, removerPub, removedAt), keys.privateKeyB64
+        )
+        val packet = com.noslop.app.mesh.NetworkPacket(
+            id = UUID.randomUUID().toString(),
+            hops = 1,
+            senderId = keys.publicKeyB64,
+            targetUserId = removerPub,
+            type = "PEER_REMOVED_ACK",
+            payload = com.noslop.app.util.Json.gson.toJsonTree(
+                com.noslop.app.mesh.PeerRemovedAckPayload(keys.publicKeyB64, removerPub, removedAt, signature)
+            ),
+            signature = signature
+        )
+        if (reply != null && reply(packet)) return
+        if (onion.isNotBlank()) repositoryScope.launch { meshTransport.sendPacket(onion, Constants.MESH_PORT, packet) }
+    }
+
     fun clearOutbox() {
+        repositoryScope.launch { removalNotices.clear() }
         pendingOutboxMessages.clear()
         savePersistedOutbox()
     }
@@ -2630,6 +2695,57 @@ class MeshSocialRepository(
         true
     }
 
+    // NOSLOP_IDENTITY_RESEND_V1: an IDENTITY_UPDATE (a new name, picture or bio) goes out once and is not
+    // retried, so a contact that couldn't be reached right then (Tor down on either side, the contact
+    // offline) kept the old name for good: announcements carry no name. It is sent again, signed now,
+    // to one contact when that contact comes back: when it asks us for an inventory sync (it does so
+    // when we reappear after it had marked us offline) and when it announces itself after we had
+    // marked it offline. With the identity that contact knows (personal or creator), at most every
+    // [IDENTITY_RESEND_MIN_MS] per contact.
+    private val lastIdentityResendAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    //
+    // NOSLOP_IDENTITY_MISSED_V1: with [missed] (GossipService knows that the last change didn't reach this
+    // contact) the 10 minutes don't count, and the result says whether it was sent. A contact that stayed
+    // online through one failed connection used to keep the old name.
+    suspend fun sendIdentityUpdateTo(peer: Peer, missed: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        if (!peer.isTrusted || peer.onionAddress.isBlank()) return@withContext false
+        val now = System.currentTimeMillis()
+        if (!missed && !identityResendDue(lastIdentityResendAt[peer.publicKeyB64], now)) return@withContext false
+        val me = identityRouter.forPeer(peer.publicKeyB64, peer) ?: return@withContext false
+        if (me.handle.isBlank()) return@withContext false
+        lastIdentityResendAt[peer.publicKeyB64] = now
+        val payloadToSign = com.noslop.app.crypto.CryptoService.encodeForSigning(
+            me.publicKeyB64, me.handle, now.toString(), me.avatarB64, me.bio
+        )
+        val signature = CryptoService.sign(payloadToSign, me.keys.privateKeyB64)
+        val updatePayload = com.noslop.app.mesh.IdentityUpdatePayload(
+            userId = me.publicKeyB64,
+            handle = me.handle,
+            authorAvatarB64 = me.avatarB64,
+            bio = me.bio,
+            timestamp = now,
+            signature = signature
+        )
+        val update = com.noslop.app.mesh.NetworkPacket(
+            id = UUID.randomUUID().toString(),
+            hops = 3,
+            senderId = me.publicKeyB64,
+            targetUserId = peer.publicKeyB64,
+            type = "IDENTITY_UPDATE",
+            payload = com.noslop.app.util.Json.gson.toJsonTree(updatePayload),
+            signature = signature
+        )
+        if (missed) {
+            val sent = meshTransport.sendPacket(peer.onionAddress, Constants.MESH_PORT, update)
+            if (sent) Logger.info(TAG, "Sent our identity to ${peer.handle}, which had missed the last change")
+            return@withContext sent
+        }
+        dispatchPacket(peer.onionAddress, update)
+        Logger.info(TAG, "Sent our identity again to ${peer.handle} (it came back; an update may have missed it)")
+        true
+    }
+
     /**
      * Tells the creator identity's contacts about a changed creator profile. Signed by the creator
      * key over the same fields as [broadcastIdentityUpdate]; GossipService sends it to creator contacts
@@ -2756,8 +2872,16 @@ class MeshSocialRepository(
             connectedPeers.forEach { validPubKeys.add(it.publicKeyB64) }
 
             // By key only. A stranger posting under a contact's (or our) handle is not kept.
+            // NOSLOP_RELAYED_PUBLIC_KEPT_V1: a stranger's public post that a contact passed on stays for
+            // 30 days (keepsStrangersPost); friends-only and private ones from non-contacts still go.
+            val now = System.currentTimeMillis()
+            val ownNames = listOfNotNull(myKeys, burnableKeys)
+                .map { handleWithoutTag(it.displayName.removeSuffix("." + it.tripcode)) }
+                .filter { it.isNotBlank() }
             val allPosts = postDao.getAllPostsList()
-            val orphanedPosts = allPosts.filter { post -> post.authorPublicKeyB64 !in validPubKeys }
+            val orphanedPosts = allPosts.filter { post ->
+                post.authorPublicKeyB64 !in validPubKeys && !keepsStrangersPost(post, connectedPeers, ownNames, now)
+            }
 
             if (orphanedPosts.isNotEmpty()) {
                 val mediaIdsToDelete = mutableListOf<String>()
@@ -2771,7 +2895,7 @@ class MeshSocialRepository(
                 if (mediaIdsToDelete.isNotEmpty()) {
                     com.noslop.app.mesh.MediaManager.deleteMediaFiles(mediaIdsToDelete)
                 }
-                Logger.info(TAG, "Rubbish dump: Purged ${orphanedPosts.size} orphaned mesh posts from disconnected peers")
+                Logger.info(TAG, "Rubbish dump: Purged ${orphanedPosts.size} mesh posts from non-contacts (not public, older than 30 days, or under a familiar name)")
             }
         } catch (e: Exception) {
             Logger.warn(TAG, "Error in purgeOrphanedPeerContent: ${e.message}")

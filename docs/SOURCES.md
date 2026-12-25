@@ -28,6 +28,17 @@ Code: `feeds/SourceLibrary.kt` (the list), `feeds/PublicApiService.kt` (when eac
 | **Internet Archive** (`InternetArchiveClient`) | Advanced search and item metadata, streams from archive.org. Sends a Chrome on Android User-Agent. | Terms weren't read for this file. | **Unchecked** (sends NoSlop's User-Agent since 2026-11-12) |
 | **Hacker News** (`HackerNewsApiClient`, HN RSS) | Algolia's HN search API, keyless. | No terms read for this file. | **Unchecked** |
 
+## What is filtered from these sources
+
+Every content filter can be changed under Settings > Content > Filtering & Content Mix (owner decision, 2026-12-24). On by default:
+
+* **All sources:** the negative keywords, and the religious keywords (scripture, sermons, worship and recitation, of every religion alike).
+* **Flickr and Openverse:** adult uploads. Flickr's public feed has no SafeSearch, so photos with an adult word in the title or text are dropped; Openverse is asked for none.
+* **Internet Archive, default lists:** its religion collections, and what it marks as played down or sign-in only.
+* **Internet Archive:** machine-uploaded YouTube copies.
+
+Not a content filter, and fixed: YouTube is not asked, and not shown in the feed, while Route Clearnet via Tor is on, because it refuses Tor.
+
 ## RSS and Atom feeds
 
 About 45 publisher feeds in `SourceLibrary`, from Ars Technica to NME, plus Flickr's public photo feed. Publishers offer RSS for feed readers, and the app uses it that way: it shows the feed's own title, summary and image, and links to the article. The article reader can also read the page's description meta tag (`ArticleMetadataResolver`). Publishers' terms often limit feeds to personal, non-commercial use and require a link back; none was read one by one for this file.

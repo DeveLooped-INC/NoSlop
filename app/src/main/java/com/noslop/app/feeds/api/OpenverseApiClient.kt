@@ -87,7 +87,7 @@ object OpenverseApiClient {
 
         return try {
             val q = java.net.URLEncoder.encode(query, "UTF-8")
-            val url = "https://api.openverse.org/v1/images/?q=$q&page_size=$limit&mature=false" + pageParam(page)
+            val url = "https://api.openverse.org/v1/images/?q=$q&page_size=$limit&mature=${!com.noslop.app.feeds.SourceFilters.current.adult}" + pageParam(page)
 
             val request = Request.Builder()
                 .url(url)
@@ -184,7 +184,7 @@ object OpenverseApiClient {
 
         return try {
             val q = java.net.URLEncoder.encode(query.ifBlank { "music" }, "UTF-8")
-            val url = "$BASE_URL?q=$q&page_size=$limit&mature=false" + pageParam(page)
+            val url = "$BASE_URL?q=$q&page_size=$limit&mature=${!com.noslop.app.feeds.SourceFilters.current.adult}" + pageParam(page)
 
             val request = Request.Builder()
                 .url(url)

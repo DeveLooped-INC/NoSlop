@@ -35,29 +35,98 @@ class UpdatePolicyTest {
 
     @Test
     fun aReleaseWithoutAnApkOffersNothing() {
-        assertNull(UpdatePolicy.chooseFiles(listOf(file("notes.txt"), file("NoSlop.sha256"))))
+        assertNull(UpdatePolicy.chooseFiles(listOf(file("notes.txt"), file("NoSlop.sha256")), "release-HUB-Clearnet"))
     }
 
     @Test
-    fun anyChecksumFileNameIsAccepted() {
-        val files = UpdatePolicy.chooseFiles(listOf(file("NoSlop-0.7.6-alpha.apk"), file("checksum.sha256")))
-        assertEquals("https://example.test/NoSlop-0.7.6-alpha.apk", files?.apkUrl)
+    fun theOnlyChecksumIsAcceptedWhateverItsName() {
+        val files = UpdatePolicy.chooseFiles(
+            listOf(file("NoSlop-0.8.9-alpha-release-HUB-Clearnet.apk"), file("checksum.sha256")), "release-HUB-Clearnet"
+        )
+        assertEquals("https://example.test/NoSlop-0.8.9-alpha-release-HUB-Clearnet.apk", files?.apkUrl)
         assertEquals("https://example.test/checksum.sha256", files?.checksumUrl)
+        assertTrue(files!!.onlyApk)
     }
 
     @Test
     fun theChecksumNamedAfterTheApkWins() {
         val files = UpdatePolicy.chooseFiles(
-            listOf(file("other.sha256"), file("NoSlop.apk"), file("NoSlop.apk.sha256"))
+            listOf(file("other.sha256"), file("NoSlop-1-release.apk"), file("NoSlop-1-release.apk.sha256")), "release"
         )
-        assertEquals("https://example.test/NoSlop.apk.sha256", files?.checksumUrl)
+        assertEquals("https://example.test/NoSlop-1-release.apk.sha256", files?.checksumUrl)
     }
 
     @Test
     fun aReleaseWithoutAChecksumStillNamesItsApk() {
-        val files = UpdatePolicy.chooseFiles(listOf(file("NoSlop.apk")))
-        assertEquals("https://example.test/NoSlop.apk", files?.apkUrl)
+        val files = UpdatePolicy.chooseFiles(listOf(file("NoSlop-1-release.apk")), "release")
+        assertEquals("https://example.test/NoSlop-1-release.apk", files?.apkUrl)
         assertNull(files?.checksumUrl)
+    }
+
+    // --- NOSLOP_FLAVOUR_UPDATES_V1 ---
+
+    private val flavours = listOf(
+        "release", "release-HUB", "release-Clearnet", "release-HUB-Clearnet",
+        "debug", "debug-HUB", "debug-Clearnet", "debug-HUB-Clearnet"
+    )
+
+    /** The eight APKs and checksums release.sh puts in a release, in the order it uploads them. */
+    private fun eightBuilds(version: String = "0.8.9-alpha") =
+        (listOf("release-HUB-Clearnet") + flavours.filter { it != "release-HUB-Clearnet" })
+            .flatMap { listOf(file("NoSlop-$version-$it.apk"), file("NoSlop-$version-$it.apk.sha256")) }
+
+    @Test
+    fun eachBuildHasItsOwnFlavour() {
+        val all = listOf(false, true).flatMap { d -> listOf(false, true).flatMap { h -> listOf(false, true).map { c ->
+            UpdatePolicy.flavourOf(debug = d, hub = h, clearnet = c) } } }
+        assertEquals(flavours.toSet(), all.toSet())
+        assertEquals("release", UpdatePolicy.flavourOf(debug = false, hub = false, clearnet = false))
+        assertEquals("debug-HUB-Clearnet", UpdatePolicy.flavourOf(debug = true, hub = true, clearnet = true))
+        assertEquals("NoSlop-0.8.9-alpha-release-HUB.apk", UpdatePolicy.apkName("0.8.9-alpha", "release-HUB"))
+    }
+
+    @Test
+    fun everyBuildTakesItsOwnApkAndChecksumFromTheEight() {
+        for (f in flavours) {
+            val files = UpdatePolicy.chooseFiles(eightBuilds(), f)
+            assertEquals(f, "https://example.test/NoSlop-0.8.9-alpha-$f.apk", files?.apkUrl)
+            assertEquals(f, "https://example.test/NoSlop-0.8.9-alpha-$f.apk.sha256", files?.checksumUrl)
+            assertFalse("eight APKs: a digest in the notes could be any of them", files!!.onlyApk)
+        }
+    }
+
+    @Test
+    fun aReleaseWithoutThisBuildOffersNoUpdate() {
+        val withoutMeshOnly = eightBuilds().filterNot { it.name.contains("-release.apk") }
+        assertNull(UpdatePolicy.chooseFiles(withoutMeshOnly, "release"))
+        assertNull("an old single-APK release has no build's name", UpdatePolicy.chooseFiles(listOf(file("NoSlop-0.8.8-alpha.apk")), "release-HUB-Clearnet"))
+    }
+
+    @Test
+    fun anotherBuildsChecksumIsNeverTaken() {
+        val files = UpdatePolicy.chooseFiles(
+            listOf(file("NoSlop-1-release.apk"), file("NoSlop-1-release-HUB.apk"), file("NoSlop-1-release-HUB.apk.sha256"),
+                file("NoSlop-1-debug.apk.sha256")),
+            "release"
+        )
+        assertEquals("https://example.test/NoSlop-1-release.apk", files?.apkUrl)
+        assertNull("two other builds' checksums: neither is this one's", files?.checksumUrl)
+    }
+
+    @Test
+    fun theUpdaterUsesTheInstalledBuildAndItsName() {
+        val src = listOf(java.io.File("src/main/java/com/noslop/app/util"), java.io.File("app/src/main/java/com/noslop/app/util"))
+            .first { it.isDirectory }
+        val checker = java.io.File(src, "UpdateChecker.kt").readText()
+        val manager = java.io.File(src, "UpdateManager.kt").readText()
+        assertTrue(checker.contains("val flavour = UpdatePolicy.installed"))
+        assertTrue(checker.contains("release.body?.takeIf { files.onlyApk }"))
+        assertTrue(manager.contains("UpdatePolicy.apkName(version, UpdatePolicy.installed)"))
+        assertFalse(manager.contains("\"NoSlop_${'$'}version.apk\""))
+        assertEquals(
+            UpdatePolicy.flavourOf(com.noslop.app.BuildConfig.DEBUG, com.noslop.app.HubFeature.enabled, com.noslop.app.ClearnetFeature.enabled),
+            UpdatePolicy.installed
+        )
     }
 
     @Test

@@ -166,4 +166,25 @@ class MigrationTest {
         assertNull(cursorUntrusted.getString(2))
         cursorUntrusted.close()
     }
+
+    /** NOSLOP_MESH_TOPICS_V1: peers.creatorTopics, null for the peers already there. */
+    @Test
+    fun migrate19To20_addsCreatorTopics() {
+        var db = helper.createDatabase(TEST_DB, 19)
+        db.insert("peers", SQLiteDatabase.CONFLICT_REPLACE, ContentValues().apply {
+            put("publicKeyB64", "creator_pub"); put("handle", "jazz"); put("tripcode", "t"); put("onionAddress", "c.onion")
+            put("encPublicKeyB64", "e"); put("isTrusted", 0); put("isOnline", 0); put("lastSeenAt", 1L)
+            put("isTemporary", 1); put("isDiscoverable", 1); put("isCreator", 1); put("isFollowing", 0)
+            put("relationship", "NONE")
+        })
+        db.close()
+
+        db = helper.runMigrationsAndValidate(TEST_DB, 20, true, NoSlopDatabase.MIGRATION_19_20)
+        val c = db.query("SELECT handle, isCreator, creatorTopics FROM peers WHERE publicKeyB64 = ?", arrayOf("creator_pub"))
+        assertTrue(c.moveToFirst())
+        assertEquals("jazz", c.getString(0))
+        assertEquals(1, c.getInt(1))
+        assertTrue(c.isNull(2))
+        c.close()
+    }
 }

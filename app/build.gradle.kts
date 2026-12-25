@@ -32,8 +32,8 @@ android {
         applicationId = "com.noslop.me.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 88
-        versionName = "0.8.8-alpha"
+        versionCode = 89
+        versionName = "0.8.9-alpha"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -63,6 +63,16 @@ android {
             ?: project.findProperty("NOSLOP_ENABLE_HUB")?.toString() ?: "false")
             .trim().equals("true", ignoreCase = true)
         buildConfigField("boolean", "ENABLE_HUB", enableHub.toString())
+
+        // NOSLOP_CLEARNET_BUILD_SWITCH_V1
+        // The clearnet aggregator (sources, public APIs, background feed sync, its onboarding steps and
+        // settings) is built in unless NOSLOP_ENABLE_CLEARNET=false, as an environment variable or a
+        // Gradle property (-PNOSLOP_ENABLE_CLEARNET=false). On by default. Clearnet links that contacts
+        // share on the mesh are shown either way.
+        val enableClearnet = (System.getenv("NOSLOP_ENABLE_CLEARNET")
+            ?: project.findProperty("NOSLOP_ENABLE_CLEARNET")?.toString() ?: "true")
+            .trim().equals("true", ignoreCase = true)
+        buildConfigField("boolean", "ENABLE_CLEARNET", enableClearnet.toString())
 
         // Optional build-time switch to auto-fill the Word Cloud in Export Profile / backup popups for testing.
         val autofillBackupMnemonic = (System.getenv("NOSLOP_AUTOFILL_BACKUP_MNEMONIC")

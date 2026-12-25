@@ -75,6 +75,25 @@ object InternetArchiveClient {
     }
 
     /**
+     * NOSLOP_ARCHIVE_PLAYED_DOWN_V1: the query of a list nobody searched for. It leaves out what the Archive
+     * itself put in its "deemphasize" and "loggedin" collections. Sorted by downloads, the documentaries
+     * showed a neo-Nazi film and jihadist lectures to every new user; both are in those collections.
+     * Community uploads stay (The Internet's Own Boy is one). While religious content is left out, so are
+     * the Archive's religion collections, of whatever faith. Both are switches in Settings, on by default.
+     */
+    internal fun browseQuery(query: String, filters: com.noslop.app.feeds.SourceFilters): String {
+        val without = buildList {
+            if (filters.archivePlayedDown) addAll(listOf("deemphasize", "loggedin"))
+            if (filters.religion) addAll(listOf("spiritualityandreligion", "opensource_religionvideo", "audio_religion", "audio_sermons"))
+        }
+        return if (without.isEmpty()) query else "$query AND -collection:(${without.joinToString(" OR ")})"
+    }
+
+    /** An audio search without uploads tagged as YouTube copies, unless the user wants them. */
+    internal fun audioQuery(queryPart: String, filters: com.noslop.app.feeds.SourceFilters): String =
+        if (filters.archiveYouTubeCopies) "$queryPart AND -subject:youtube" else queryPart
+
+    /**
      * Search for videos on Internet Archive.
      */
     suspend fun searchVideos(
@@ -99,7 +118,7 @@ object InternetArchiveClient {
         val qTerm = query.trim()
         val queryPart = if (qTerm.isBlank()) "collection:(etree OR netlabels OR 78rpm) AND mediatype:audio" else "($qTerm) AND (collection:etree OR collection:netlabels OR collection:78rpm OR mediatype:audio)"
         val encodedQuery = java.net.URLEncoder.encode(
-            "$queryPart AND -subject:youtube",
+            audioQuery(queryPart, com.noslop.app.feeds.SourceFilters.current),
             "UTF-8"
         )
         return search(encodedQuery, "audio", sourceId, rows)
@@ -119,7 +138,7 @@ object InternetArchiveClient {
         val qTerm = query.trim()
         val queryPart = if (qTerm.isBlank()) "collection:(etree OR netlabels OR 78rpm) AND mediatype:audio" else "($qTerm) AND (collection:etree OR collection:netlabels OR collection:78rpm OR mediatype:audio)"
         val encodedQuery = java.net.URLEncoder.encode(
-            "$queryPart AND -subject:youtube",
+            audioQuery(queryPart, com.noslop.app.feeds.SourceFilters.current),
             "UTF-8"
         )
         val sort = if (newestFirst) "publicdate+desc" else "downloads+desc"
@@ -139,7 +158,7 @@ object InternetArchiveClient {
         rows: Int = 20
     ): List<FeedItem> {
         val encodedQuery = java.net.URLEncoder.encode(
-            "collection:(netlabels OR etree OR 78rpm OR audio_music) AND mediatype:audio AND -subject:quran AND -title:quran", "UTF-8"
+            browseQuery("collection:(netlabels OR etree OR 78rpm OR audio_music) AND mediatype:audio", com.noslop.app.feeds.SourceFilters.current), "UTF-8"
         )
         val url = "https://archive.org/advancedsearch.php?" +
                 "q=$encodedQuery&" +
@@ -157,7 +176,7 @@ object InternetArchiveClient {
         rows: Int = 20
     ): List<FeedItem> {
         val encodedQuery = java.net.URLEncoder.encode(
-            "subject:(documentary OR lecture) AND mediatype:movies", "UTF-8"
+            browseQuery("subject:(documentary OR lecture) AND mediatype:movies", com.noslop.app.feeds.SourceFilters.current), "UTF-8"
         )
         val url = "https://archive.org/advancedsearch.php?" +
                 "q=$encodedQuery&" +
@@ -236,7 +255,7 @@ object InternetArchiveClient {
                                 }
                             } catch (_: Exception) { null }
 
-                            if (isLowValueUpload(identifier, title, subjectText)) {
+                            if (com.noslop.app.feeds.SourceFilters.current.archiveYouTubeCopies && isLowValueUpload(identifier, title, subjectText)) {
                                 Logger.debug(TAG, "Filtered YouTube-mirror upload: $identifier")
                                 return@async dropped("YouTube mirror")
                             }

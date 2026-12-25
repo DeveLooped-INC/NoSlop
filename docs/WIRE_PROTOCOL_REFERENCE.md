@@ -193,7 +193,7 @@ same `(repo, db)` pair, method bodies moved verbatim per ADR-004):
 | `CommentPacketHandler` | `COMMENT` |
 | `ReactionPacketHandler` | `REACTION`, `VOTE`, `COMMENT_VOTE`, `CHAT_REACTION`, `COMMENT_REACTION` |
 | `DmPacketHandler` | `MESSAGE`, `DELETE_MESSAGE` |
-| `HandshakePacketHandler` | `CONNECTION_REQUEST`, `USER_HANDSHAKE`, `CONNECTION_REJECTED`, `ANNOUNCE_PEER`, `IDENTITY_UPDATE`, `USER_EXIT` |
+| `HandshakePacketHandler` | `CONNECTION_REQUEST`, `USER_HANDSHAKE`, `CONNECTION_REJECTED`, `ANNOUNCE_PEER`, `IDENTITY_UPDATE`, `USER_EXIT`, `PEER_REMOVED`, `PEER_REMOVED_ACK` |
 | `MediaPacketHandler` | `MEDIA_REQUEST`, `MEDIA_CHUNK`, `MEDIA_RECOVERY_FOUND` |
 
 | # | `type` | Payload class | Signed string format | Handler (class.method) | Persistence |
@@ -233,6 +233,7 @@ same `(repo, db)` pair, method bodies moved verbatim per ADR-004):
 | 33 | `FOLLOW` / `UNFOLLOW` | *(retired 2026-12-10)* | *(retired)* | *(retired — no Legacy or MVP build sent it; following a creator is a `CONNECTION_REQUEST` from the secondary identity. A receiver now logs it as an unknown type and ignores it)* | none |
 | 34 | `ANNOUNCE_INVIDIOUS_INSTANCE` | *(retired)* | *(retired)* | *(retired — unauthenticated video instance gossip eliminated per C05 to prevent SSRF and resolver hijacking)* | none |
 | 35 | `DM_ACK` | `DmAckPayload` | AEAD directional ChaCha20-Poly1305 AAD authentication over `(msg_id, senderPub, recipientPub, timestamp)` | `DmPacketHandler.handleDmAck` | `messageDao.updateDeliveryStatus(msgId, 'DELIVERED')`; removes message from persistent outbox |
+| 36 | `PEER_REMOVED_ACK` | `PeerRemovedAckPayload` | `encodeForSigning("noslop-peer-removed-ack", userId, removerId, timestamp)` | `HandshakePacketHandler.handlePeerRemovedAck` | ends the repeats of our `PEER_REMOVED` (setting `removal_notices`) |
 
 Notes:
 
@@ -509,7 +510,20 @@ onion address from the `ANNOUNCE_PEER` presence heartbeat (`onion_address`).
 | `author_avatar_b64`? | String | Sender's avatar, if set |
 | `bio`? | String | Sender's bio, if set |
 | `timestamp` | Long | Epoch timestamp |
-| `signature` | String | Signature over `encodeForSigning("noslop-announce-discoverable-v2", authorId, handle, onionAddress, encPublicKey, isCreator, fundMeLink, authorAvatarB64, bio, timestamp)` (`SigningPayloads.announceDiscoverable`) — every field, behind a domain label |
+| `signature` | String | Form v3 (`form` = 3): `encodeForSigning("noslop-announce-discoverable-v3", authorId, handle, onionAddress, encPublicKey, isCreator, fundMeLink, authorAvatarB64, bio, category, encodeForSigning(genres…), flair, encodeForSigning(tags…), timestamp)` (`SigningPayloads.announceDiscoverableV3`). Without `form`: v2, `encodeForSigning("noslop-announce-discoverable-v2", authorId, handle, onionAddress, encPublicKey, isCreator, fundMeLink, authorAvatarB64, bio, timestamp)` (`SigningPayloads.announceDiscoverable`). Every field, behind a domain label; `SigningPayloads.announceDiscoverableFor` picks the form |
+| `form`? | Int | 3 when the signature is form v3. Sent by every Legacy sender since 0.8.9-alpha (`SigningPayloads.signedAnnounceV3`); absent from older senders and from the Home HUB |
+| `category`? | String | v3, creator nodes only: one of `MeshTopics.CATEGORIES` (English) |
+| `genres`? | String[] | v3, creator nodes only: up to 5 of `MeshTopics.GENRES` |
+| `flair`? | String | v3, creator nodes only: a short label of the creator's own, at most 24 characters |
+| `tags`? | String[] | v3, creator nodes only: up to 8 tags, lower case, without `#` (letters, digits, `-`, `_`) |
+
+> **NOSLOP_MESH_TOPICS_V1 (0.8.9-alpha): form v3.** A receiver verifies the form the payload names
+> (`form` = 3: v3, else v2) and accepts both. Topics are read only from a v3 announce, cleaned against
+> the lists and stored as `peers.creatorTopics`; a v2 announce leaves what an earlier v3 one stored.
+> Topics added to a v2 announce in transit leave its signature valid and are ignored; claiming `form`
+> 3 for them breaks it. Versions before 0.8.9-alpha verify v2 only, so they refuse announces from
+> 0.8.9-alpha senders until they update (owner decision, 2026-12-14). The Home HUB still signs v2 for
+> a creator it hosts, so its announces carry no topics.
 
 ### IDENTITY_UPDATE
 **Type:** `IDENTITY_UPDATE` · class `IdentityUpdatePayload`
@@ -898,6 +912,25 @@ so it shouldn't be treated as evidence of anything.
 
 Directly informs a connected peer that they have been removed from contacts, triggering symmetric peer deletion and complete local content/media purging.
 
+Since 0.8.9-alpha (`NOSLOP_REMOVAL_CONFIRMED_V1`) the sender repeats it, with the same payload and a new packet
+id, until `PEER_REMOVED_ACK` arrives, for at most 7 days or 10 deliveries. It is sent straight to the peer
+with `hops` = 1 and never relayed. A receiver that already acted on this `timestamp` from this `user_id` removes
+nothing and only confirms again.
+
+### PEER_REMOVED_ACK
+**Type:** `PEER_REMOVED_ACK` · class `PeerRemovedAckPayload`
+
+| Field | Type | Description |
+|---|---|---|
+| `user_id` | String | Public key of the peer that was removed and confirms it (= `sender_id`) |
+| `remover_id` | String | Public key of the peer that sent the `PEER_REMOVED` (= `target_user_id`) |
+| `timestamp` | Long | The `timestamp` of the `PEER_REMOVED` it answers |
+| `signature` | String | Signature over `encodeForSigning("noslop-peer-removed-ack", userId, removerId, timestamp)` |
+
+Written on the connection the `PEER_REMOVED` arrived on, which its sender keeps open for up to 10 s
+(`MeshTransport.REMOVAL_REPLY_WINDOW_MS`); otherwise sent to the remover's onion. `hops` = 1. Versions before
+0.8.9-alpha neither send it nor know it: they act on each `PEER_REMOVED` as before.
+
 ### DELETE_MESSAGE
 **Type:** `DELETE_MESSAGE` · class `DeleteMessagePayload`
 
@@ -1165,7 +1198,7 @@ and still accurate.
 | `ANNOUNCE_PEER` | `encodeForSigning("noslop-announce-v2", authorId, onionAddress, timestamp)` (v2 only since E2) |
 | `IDENTITY_UPDATE` | `encodeForSigning(userId, handle, timestamp, authorAvatarB64, bio)` |
 | `USER_EXIT` | `encodeForSigning(userId, timestamp)` |
-| `ANNOUNCE_DISCOVERABLE` | `encodeForSigning("noslop-announce-discoverable-v2", authorId, handle, onionAddress, encPublicKey, isCreator, fundMeLink, authorAvatarB64, bio, timestamp)` (`SigningPayloads.announceDiscoverable`, since 2026-12-08). The `:`-joined forms it replaces were ambiguous when a handle or bio held `:`, and two of them left the link, avatar and bio unsigned; they are refused |
+| `ANNOUNCE_DISCOVERABLE` | Form v3 when `form` = 3 (since 0.8.9-alpha, `SigningPayloads.announceDiscoverableV3`): the v2 fields, then `category`, `encodeForSigning(genres…)`, `flair`, `encodeForSigning(tags…)`, behind `"noslop-announce-discoverable-v3"`. Otherwise v2: `encodeForSigning("noslop-announce-discoverable-v2", authorId, handle, onionAddress, encPublicKey, isCreator, fundMeLink, authorAvatarB64, bio, timestamp)` (`SigningPayloads.announceDiscoverable`, since 2026-12-08). The `:`-joined forms it replaces were ambiguous when a handle or bio held `:`, and two of them left the link, avatar and bio unsigned; they are refused |
 | `EDIT_POST` | **v2** (when `media_metadata.sha256` is set): `encodeForSigning(postId, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl, sha256)`. Otherwise the 8-field `encodeForSigning(postId, authorId, content, timestamp, authorAvatarB64, privacy, mediaId, clearnetUrl)`. The complete signed state is persisted atomically. A caption-only edit of a media post carries the recorded digest, so it is v2-signed (D08). |
 | `DELETE_POST` | `encodeForSigning(postId, authorId, timestamp)` |
 | `CONNECTION_REJECTED` | `encodeForSigning(fromUserId, timestamp)` |
@@ -1175,6 +1208,7 @@ and still accurate.
 | `GROUP_SYNC` | `canonicalGroupSyncPayload(groupId, groupChatJson, timestamp, sortedMemberDetails)`. The 3-field and `\|`-joined forms that skipped the member directory are refused since 2026-12-08 |
 | `GROUP_DELETE` | `encodeForSigning(groupId, "delete", adminPublicKeyB64, timestamp)` |
 | `PEER_REMOVED` | `encodeForSigning(userId, timestamp)` |
+| `PEER_REMOVED_ACK` | `encodeForSigning("noslop-peer-removed-ack", userId, removerId, timestamp)` |
 | `DM_ACK` | AEAD authenticated with directional key `HKDF-SHA256(sharedSecret, recipientEdPub -> senderEdPub)` and AAD `encodeForSigning("noslop-dm-ack-v3", recipientEdPub, senderEdPub, msgId, "", timestamp)` in `ack_ciphertext`; legacy form with label `"noslop-dm-v2"` in `ciphertext` (accepted only until the peer sends the new form; plaintext must be `"ACK"`) |
 | `DELETE_MESSAGE` | `encodeForSigning(messageId, authorId, timestamp)` — DM: only message author; Group (if `group_id` set): author or admin |
 | `GROUP_MESSAGE` | *(retired, C22; no handler — group messages are pairwise `MESSAGE` legs)* |

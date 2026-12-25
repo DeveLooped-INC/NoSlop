@@ -35,6 +35,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
     val torState by viewModel.torReadyState.collectAsState()
+    // NOSLOP_TOR_STATUS_HONEST_V1: while Tor starts (its port open, the network not reached yet) the status
+    // says so in amber, rather than Active or Disconnected.
+    val torDaemonState by com.noslop.app.tor.TorService.torState.collectAsState()
+    val torConnecting = !torState.first &&
+        (torDaemonState == com.noslop.app.tor.TorState.STARTING || torDaemonState == com.noslop.app.tor.TorState.PROXY_READY)
     val isTorChecking by viewModel.isTorChecking.collectAsState()
     val mediaSettings by viewModel.mediaSettings.collectAsState()
     val isEncryptionActive by viewModel.isEncryptionActive.collectAsState()
@@ -71,18 +76,19 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
 
     if (selectedSettingsScreen == 1) {
         LogsViewerScreen(viewModel, onBack = { selectedSettingsScreen = 0 })
-    } else if (selectedSettingsScreen == 3) {
+    } else if (com.noslop.app.ClearnetFeature.enabled && selectedSettingsScreen == 3) {
         ApiKeysScreen(viewModel = viewModel, onBack = { selectedSettingsScreen = 0 })
-    } else if (selectedSettingsScreen == 5) {
+    } else if (com.noslop.app.ClearnetFeature.enabled && selectedSettingsScreen == 5) {
         ContentPreferencesScreen(
             viewModel = viewModel,
-            onBack = { selectedSettingsScreen = 0 },
-            onNavigateToMeshFilters = { selectedSettingsScreen = 7 }
+            onBack = { selectedSettingsScreen = 0 }
         )
     } else if (selectedSettingsScreen == 6) {
         ReportIssueScreen(onBack = { selectedSettingsScreen = 0 })
     } else if (selectedSettingsScreen == 7) {
-        MeshFiltersScreen(viewModel = viewModel, onBack = { selectedSettingsScreen = 5 })
+        MeshFiltersScreen(viewModel = viewModel, onBack = { selectedSettingsScreen = 0 })
+    } else if (selectedSettingsScreen == 9) {
+        MeshPreferencesScreen(viewModel = viewModel, onBack = { selectedSettingsScreen = 0 })
     } else if (selectedSettingsScreen == 8) {
         ProfileScreen(viewModel = viewModel, onBack = { selectedSettingsScreen = 0 })
     } else {
@@ -252,11 +258,21 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                                             modifier = Modifier
                                                 .size(10.dp)
                                                 .clip(RoundedCornerShape(50))
-                                                .background(if (torState.first) AccentGreen else DestructiveRed)
+                                                .background(
+                                                    when {
+                                                        torState.first -> AccentGreen
+                                                        torConnecting -> TemporaryAmber
+                                                        else -> DestructiveRed
+                                                    }
+                                                )
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = if (torState.first) "Active Tor Proxy".tr else "Tor Disconnected".tr,
+                                            text = when {
+                                                torState.first -> "Active Tor Proxy".tr
+                                                torConnecting -> "Connecting to Tor".tr
+                                                else -> "Tor Disconnected".tr
+                                            },
                                             fontWeight = FontWeight.Bold,
                                             color = TextLight
                                         )
@@ -320,6 +336,15 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextMuted
                                     )
+                                    // NOSLOP_YT_TOR_OFF_ONLY_V1 — only in builds with the clearnet aggregator.
+                                    if (com.noslop.app.ClearnetFeature.enabled) {
+                                        Text(
+                                            "YouTube works only with this off: it refuses Tor connections.".tr,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextMuted,
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        )
+                                    }
                                 }
                                 Switch(
                                     checked = useTorForClearnet,
@@ -1187,8 +1212,72 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
 
                 if (currentTab == "content") {
                 item {
+                    // NOSLOP_CLEARNET_BUILD_SWITCH_V1: the Content tab has two groups. The mesh group is in
+                    // every build; the clearnet aggregator group only where the aggregator is built in.
                     Text(
-                        text = "CONTENT AGGREGATOR".tr,
+                        text = "MESH CONTENT".tr,
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
+                        color = TextMuted,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                        border = BorderStroke(1.dp, BorderSubtle)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            // NOSLOP_MESH_TOPICS_V1: what the mesh brings (categories, genres, tags).
+                            val meshPrefs = viewModel.meshFilterSettings.collectAsState().value.preferences
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { selectedSettingsScreen = 9 }.padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.Tune, contentDescription = null, tint = AccentGreen)
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text("Mesh Preferences".tr, fontWeight = FontWeight.Bold, color = TextLight)
+                                        Text(
+                                            if (meshPrefs.isEmpty) "Everything: no categories, genres or tags chosen.".tr
+                                            else (meshPrefs.categories + meshPrefs.genres).map { it.tr }
+                                                .plus(meshPrefs.tags.map { "#$it" }).joinToString(", "),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextMuted,
+                                            maxLines = 2,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = TextMuted)
+                            }
+                            HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { selectedSettingsScreen = 7 }.padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.FilterAlt, contentDescription = null, tint = AccentGreen)
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text("Mesh Filters".tr, fontWeight = FontWeight.Bold, color = TextLight)
+                                        Text(
+                                            "Which broadcasts you accept, and banned mesh nodes.".tr,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextMuted
+                                        )
+                                    }
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = TextMuted)
+                            }
+                        }
+                    }
+
+                    if (com.noslop.app.ClearnetFeature.enabled) {
+                    Text(
+                        text = "CLEARNET AGGREGATOR".tr,
                         style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
                         color = TextMuted,
                         fontWeight = FontWeight.Bold,
@@ -1258,6 +1347,7 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                             }
                         }
                     }
+                    } // ClearnetFeature.enabled
 
                     // --- Break / Exit Reminders Section ---
                     Text(
@@ -2081,7 +2171,9 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                         modifier = Modifier.clickable { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/DeveLooped-INC/NoSlop/blob/main/docs/PRIVACY_POLICY.md"))) }.padding(vertical = 4.dp)
                     )
 
-                    // NOSLOP_SOURCE_CREDIT_V1 — the credits the sources' terms ask for.
+                    // NOSLOP_SOURCE_CREDIT_V1 — the credits the sources' terms ask for (only in builds that
+                    // fetch from those sources: NOSLOP_CLEARNET_BUILD_SWITCH_V1).
+                    if (com.noslop.app.ClearnetFeature.enabled) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text("Content sources".tr, color = TextLight, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
@@ -2111,6 +2203,7 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                         color = AccentGreen,
                         modifier = Modifier.clickable { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/DeveLooped-INC/NoSlop/blob/main/docs/SOURCES.md"))) }.padding(vertical = 4.dp)
                     )
+                    } // ClearnetFeature.enabled
 
                     Spacer(modifier = Modifier.height(24.dp))
                     HorizontalDivider(color = BorderSubtle)

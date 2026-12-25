@@ -26,6 +26,9 @@ class UiChecksFlowsTest {
     // left out: they name what must NOT be there (the removed Mentions switch, say).
     private val labelLine = Regex("""^\s*-?\s*(tapOn|visible|assertVisible|element|text|below|rightOf|longPressOn):\s*"(.*)"\s*$""")
 
+    // Android's own "isn't responding" dialog, answered by common/ready_screen.yaml (NOSLOP_UI_ANR_V1).
+    private val androidLabels = setOf("common/ready_screen.yaml: isn.t responding", "common/ready_screen.yaml: Wait")
+
     /** The plain texts a label stands for: alternatives split, regex escapes undone, wildcards cut. */
     private fun textsOf(yamlValue: String): List<String> {
         val value = yamlValue.replace("\\\\", "\\")              // YAML's escaped backslash
@@ -45,6 +48,7 @@ class UiChecksFlowsTest {
             for (line in flow.readLines()) {
                 val m = labelLine.find(line) ?: continue
                 for (text in textsOf(m.groupValues[2])) {
+                    if ("${flow.relativeTo(flowsDir).invariantSeparatorsPath}: $text" in androidLabels) continue
                     val wildcard = m.groupValues[2].contains(".*")
                     val found = if (wildcard) mainSources.contains(text) else mainSources.contains("\"$text\"")
                     if (!found) missing += "${flow.relativeTo(flowsDir)}: \"$text\""

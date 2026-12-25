@@ -181,21 +181,25 @@ class UpdateChecker(private val appSettingDao: AppSettingDao) {
                 return@withContext null
             }
             val latestVersion = release.tagName?.removePrefix("v")
+            // NOSLOP_FLAVOUR_UPDATES_V1 — only the APK of this app's own build.
+            val flavour = UpdatePolicy.installed
             val files = UpdatePolicy.chooseFiles(
                 release.assets.orEmpty().mapNotNull { asset ->
                     val name = asset.name ?: return@mapNotNull null
                     val url = asset.browserDownloadUrl ?: return@mapNotNull null
                     ReleaseFile(name, url)
-                }
+                },
+                flavour
             )
             if (latestVersion.isNullOrBlank() || files == null) {
-                Logger.warn(TAG, "The latest release has no version tag or no APK.")
+                Logger.warn(TAG, "The latest release has no version tag or no APK of this build ($flavour).")
                 return@withContext null
             }
 
-            // NOSLOP_RELEASE_CHECKSUM_V1 — prefer a .sha256 asset, then a digest in the release notes.
+            // NOSLOP_RELEASE_CHECKSUM_V1 — prefer a .sha256 asset, then a digest in the release notes (only
+            // when the release has one APK: with several, a digest in the notes could be another build's).
             val expectedSha = files.checksumUrl?.let { fetchChecksumFile(it) }
-                ?: release.body?.let { UpdatePolicy.digestIn(it) }
+                ?: release.body?.takeIf { files.onlyApk }?.let { UpdatePolicy.digestIn(it) }
             if (expectedSha == null) {
                 Logger.warn(
                     TAG,
@@ -224,7 +228,7 @@ class UpdateChecker(private val appSettingDao: AppSettingDao) {
             )
             Logger.info(
                 TAG,
-                "Update check complete. current=$currentVersion latest=$latestVersion newer=${info != null}",
+                "Update check complete. current=$currentVersion latest=$latestVersion newer=${info != null} build=$flavour",
                 "checksum=${if (expectedSha != null) "published" else "MISSING"}"
             )
             info

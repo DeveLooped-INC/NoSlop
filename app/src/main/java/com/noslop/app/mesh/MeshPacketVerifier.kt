@@ -260,13 +260,9 @@ object MeshPacketVerifier {
             Signed(com.noslop.app.crypto.CryptoService.canonicalAnnouncePeerV2(p.authorId, p.onionAddress, p.timestamp), p.signature, p.authorId)
         }
 
+        // Form v2 or v3 (NOSLOP_MESH_TOPICS_V1), as the payload says.
         "ANNOUNCE_DISCOVERABLE" -> packet.getAnnounceDiscoverablePayload()?.let { p ->
-            Signed(
-                SigningPayloads.announceDiscoverable(
-                    p.authorId, p.handle, p.onionAddress, p.encPublicKey, p.isCreator, p.fundMeLink, p.authorAvatarB64, p.bio, p.timestamp
-                ),
-                p.signature, p.authorId
-            )
+            Signed(SigningPayloads.announceDiscoverableFor(p), p.signature, p.authorId)
         }
 
         // Senders (MeshSocialRepository.broadcastIdentityUpdate / broadcastCreatorIdentityUpdate) sign the
@@ -284,6 +280,10 @@ object MeshPacketVerifier {
 
         "PEER_REMOVED" -> packet.getPeerRemovedPayload()?.let { p ->
             Signed(com.noslop.app.crypto.CryptoService.encodeForSigning(p.userId, p.timestamp.toString()), p.signature, p.userId)
+        }
+
+        "PEER_REMOVED_ACK" -> packet.getPeerRemovedAckPayload()?.let { p ->
+            Signed(PeerRemovedAckPayload.signed(p.userId, p.removerId, p.timestamp), p.signature, p.userId)
         }
 
         "GROUP_INVITE" -> packet.getGroupInvitePayload()?.let { p ->

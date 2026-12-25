@@ -133,6 +133,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         com.noslop.app.mesh.GossipService.onionDescriptorRefresher = { onion ->
             com.noslop.app.tor.TorService.refreshOnionDescriptor(onion)
         }
+        com.noslop.app.mesh.GossipService.onHeardFrom = { pub -> meshSocialRepository.removalNotices.heardFrom(pub) }
     }
 
     @Volatile
@@ -2566,6 +2567,14 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     suspend fun getUserNegativeKeywords(): List<String> =
         preferencesRepository.getUserNegativeKeywords()
 
+    suspend fun getReligiousKeywords(): List<String> = preferencesRepository.getReligiousKeywords()
+
+    suspend fun saveReligiousKeywords(keywords: String) = preferencesRepository.saveReligiousKeywords(keywords)
+
+    suspend fun getSourceFilters(): com.noslop.app.feeds.SourceFilters = preferencesRepository.getSourceFilters()
+
+    suspend fun saveSourceFilters(filters: com.noslop.app.feeds.SourceFilters) = preferencesRepository.saveSourceFilters(filters)
+
     suspend fun saveLanguagePreference(language: String) =
         preferencesRepository.saveLanguagePreference(language)
 
@@ -2974,6 +2983,13 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
     }
 
     suspend fun deletePeer(publicKeyB64: String, notifyRemote: Boolean = true) = meshSocialRepository.deletePeer(publicKeyB64, notifyRemote)
+
+    /** NOSLOP_REMOVAL_CONFIRMED_V1 (see [RemovalNotices]). */
+    suspend fun confirmRemovedBy(
+        removerPub: String, removedAt: Long, ourPub: String?, onion: String, reply: com.noslop.app.mesh.ReplyChannel?
+    ) = meshSocialRepository.confirmRemovedBy(removerPub, removedAt, ourPub, onion, reply)
+    suspend fun removalConfirmedBy(peerPub: String, removedAt: Long): Boolean =
+        meshSocialRepository.removalNotices.confirmed(peerPub, removedAt)
     suspend fun deleteNotificationsBySender(senderPub: String) = db.notificationDao().deleteNotificationsBySender(senderPub)
     suspend fun purgeOrphanedPeerContent() = meshSocialRepository.purgeOrphanedPeerContent()
 
@@ -3163,6 +3179,10 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
 
     suspend fun broadcastIdentityUpdate(newHandle: String): Boolean =
         meshSocialRepository.broadcastIdentityUpdate(newHandle)
+
+    /** NOSLOP_IDENTITY_RESEND_V1: our identity again to one contact that came back. */
+    suspend fun sendIdentityUpdateTo(peer: Peer, missed: Boolean = false): Boolean =
+        meshSocialRepository.sendIdentityUpdateTo(peer, missed)
 
     suspend fun broadcastUserExit(): Boolean = meshSocialRepository.broadcastUserExit()
 

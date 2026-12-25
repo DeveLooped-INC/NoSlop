@@ -152,8 +152,8 @@ class MeshTransport(
             // on large 1MB media chunks while strictly enforcing MAX_PACKET_CHARS.
             val frames = FrameReader(socket.getInputStream(), MAX_PACKET_CHARS)
 
-            // Handlers may answer on this connection (only the CONNECTION_REQUEST
-            // handler does, after authenticating the request). Writes are serialised.
+            // Handlers may answer on this connection (only the CONNECTION_REQUEST and PEER_REMOVED
+            // handlers do, after authenticating the packet). Writes are serialised.
             val out = socket.getOutputStream()
             val replyChannel: ReplyChannel = { reply ->
                 try {
@@ -337,7 +337,12 @@ class MeshTransport(
                     socket.connect(InetSocketAddress.createUnresolved(onionAddress, port), connectTimeout) 
                     // A CONNECTION_REQUEST keeps the connection open briefly so the
                     // accepter can answer on it; everything else is written and closed as before.
-                    val replyWindow = if (packet.type == "CONNECTION_REQUEST") HANDSHAKE_REPLY_WINDOW_MS else 0L
+                    // A PEER_REMOVED waits for its confirmation the same way (NOSLOP_REMOVAL_CONFIRMED_V1).
+                    val replyWindow = when (packet.type) {
+                        "CONNECTION_REQUEST" -> HANDSHAKE_REPLY_WINDOW_MS
+                        "PEER_REMOVED" -> REMOVAL_REPLY_WINDOW_MS
+                        else -> 0L
+                    }
                     exchangeOverSocket(socket, packet, replyWindow)
                     Logger.info(TAG, "Packet sent to $onionAddress (attempt $attempt/$maxAttempts)")
                     GossipService.recordSendSuccess(onionAddress)
@@ -389,6 +394,7 @@ class MeshTransport(
      * arrives here when its own outbound connection to us cannot be built yet. Only those two types,
      * and only when sent by the identity we addressed, are accepted; each still goes through the
      * normal verification path ([NoSlopRepository.handleIncomingPacket]). Stops at the first one.
+     * For a PEER_REMOVED it reads the PEER_REMOVED_ACK in the same way, and only that ([replyTypes]).
      *
      * A failure while reading never fails the send: the request was already written.
      * Returns the number of replies handed to the repository (0 or 1).
@@ -399,7 +405,8 @@ class MeshTransport(
         val out = socket.getOutputStream()
         out.write((wire.toJson() + "\n").toByteArray(Charsets.UTF_8))
         out.flush()
-        if (packet.type != "CONNECTION_REQUEST" || replyWindowMs <= 0L) {
+        val expectedTypes = replyTypes(packet.type)
+        if (expectedTypes.isEmpty() || replyWindowMs <= 0L) {
             delay(300) // Allow OS and Tor SOCKS proxy to transmit packet frame
             return 0
         }
@@ -413,8 +420,8 @@ class MeshTransport(
                 socket.soTimeout = remaining.toInt().coerceAtLeast(1)
                 val frame = frames.next() ?: break
                 val reply = try { NetworkPacket.fromJson(frame) } catch (_: Exception) { null } ?: continue
-                if (reply.type != "USER_HANDSHAKE" && reply.type != "CONNECTION_REJECTED") {
-                    Logger.warn(TAG, "Ignoring ${reply.type} sent back on a CONNECTION_REQUEST connection")
+                if (reply.type !in expectedTypes) {
+                    Logger.warn(TAG, "Ignoring ${reply.type} sent back on a ${packet.type} connection")
                     continue
                 }
                 if (expectedSender.isNullOrBlank() || reply.senderId != expectedSender) {
@@ -422,7 +429,7 @@ class MeshTransport(
                     continue
                 }
                 // The answer must carry a valid envelope signature by that identity.
-                if (!acceptEnvelope(reply, "handshake reply")) continue
+                if (!acceptEnvelope(reply, "reply")) continue
                 Logger.info(TAG, "Received ${reply.type} reply on our own connection")
                 try {
                     if (repository.handleIncomingPacket(reply)) EnvelopeAuth.recordProcessed(reply)
@@ -534,9 +541,16 @@ class MeshTransport(
         /** Handshakes share the DM pool (blocking acquire) instead of the 4-permit bulk pool. */
         internal fun usesPrioritySlot(type: String) = isDmHighPriorityType(type) || isHandshakeType(type)
 
-        /** Typing indicators and DM receipts never count toward a peer's cooldown. */
+        /** Typing indicators and receipts never count toward a peer's cooldown. */
         internal fun countsAsPeerFailure(type: String) =
-            type != "TYPING" && type != "DM_ACK"
+            type != "TYPING" && type != "DM_ACK" && type != "PEER_REMOVED_ACK"
+
+        /** What may be answered on the connection a packet of this type was sent on. */
+        internal fun replyTypes(type: String): Set<String> = when (type) {
+            "CONNECTION_REQUEST" -> setOf("USER_HANDSHAKE", "CONNECTION_REJECTED")
+            "PEER_REMOVED" -> setOf("PEER_REMOVED_ACK")
+            else -> emptySet()
+        }
 
         /** Sync packets wait for a bulk slot instead of being dropped after [BULK_WAIT_MS]. */
         internal fun waitsForBulkSlot(type: String) =
@@ -549,6 +563,8 @@ class MeshTransport(
 
         /** How long a CONNECTION_REQUEST connection stays open for the accepter's answer. */
         const val HANDSHAKE_REPLY_WINDOW_MS = 6_000L
+        /** The same for a PEER_REMOVED: the other phone deletes our content before it confirms. */
+        const val REMOVAL_REPLY_WINDOW_MS = 10_000L
         private const val PROBE_CONNECT_TIMEOUT_MS = 30_000
     }
 }

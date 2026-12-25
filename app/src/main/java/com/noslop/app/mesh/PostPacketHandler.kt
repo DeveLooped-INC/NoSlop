@@ -62,6 +62,19 @@ class PostPacketHandler(
         } else if (postPay.clearnetUrl == null) {
             if (!filterSettings.allowIncomingTextPosts) return false
         }
+        // NOSLOP_MESH_TOPICS_V1: the mesh preferences, as at the firewall (GossipService).
+        if (!filterSettings.preferences.isEmpty) {
+            val author = peerDao.getPeerByPublicKey(postPay.authorId)
+            val isSelf = postPay.authorId == repo.getLocalIdentity()?.publicKeyB64 ||
+                postPay.authorId == repo.getBurnableIdentity()?.publicKeyB64
+            if (!MeshTopics.keepsPost(
+                    filterSettings.preferences, postPay.privacy, isSelf || MeshTopics.isContact(author),
+                    MeshTopics.fromJson(author?.creatorTopics), postPay.content
+                )) {
+                Logger.info(TAG, "PostHandler: Mesh Preferences dropped incoming post ${postPay.id}")
+                return false
+            }
+        }
 
         val mediaHash = postPay.mediaMetadata?.sha256
         val payloadCanonicalV2 = if (mediaHash != null) {

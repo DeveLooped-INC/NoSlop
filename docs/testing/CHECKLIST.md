@@ -25,8 +25,9 @@ check at a time. The owner's `release.sh` runs it (NoSlop menu, 8, and step 9 of
 | 8 | Onboarding | Welcome screen: swipe through the three cards. | Fresh install | UI |  |
 | 9 | Onboarding | Language step: pick a language; the next screens are in it. | Fresh install | UI; part: picks English only |  |
 | 10 | Onboarding | Identity: choose a handle, Generate Word Cloud, copy the 12 words. You can't continue without them. | Fresh install | UI; part: generates and copies the words; continuing without them isn't tried |  |
-| 11 | Onboarding | Interests, Creators, Music/Video Genres, Feeds and Feed Mix steps: choices save and the feed opens at the end. | Fresh install | UI; part: goes through every step; the saved choices aren't checked |  |
-| 12 | Onboarding | Feed tutorial slides show once; the text matches the build (no Hub wording in a build without the HUB). | Fresh install | UI; part: swipes through the slides; their wording isn't checked |  |
+| 11 | Onboarding | Build with the clearnet aggregator: Interests, Creators, Music/Video Genres, Feeds and Feed Mix steps: choices save and the feed opens at the end. | Fresh install | UI; part: goes through every step; the saved choices aren't checked |  |
+| 12 | Onboarding | Feed tutorial slides show once; the text matches the build (no Hub wording in a build without the HUB); with nothing below the last slide (no posts yet) it ends with Start Exploring. | Fresh install | UI; part: swipes through the slides; their wording isn't checked |  |
+| 116 | Onboarding | Mesh preferences page (after the identity, in every build): pick categories, genres and tags; they show in Settings > Content > Mesh Preferences. Choosing nothing continues and the mesh brings everything. | Fresh install | UI; part: continues with nothing chosen; saved choices aren't checked | 0.8.9-alpha |
 | 13 | Onboarding | The backup prompt appears (Back Up First / Later). In a release build the Word Cloud field is NOT pre-filled. | Release build |  | Batch 1 |
 | 14 | Tor & network | Tor connects at start. Settings > Tor Routing Status shows the active proxy. | One phone | Device + UI |  |
 | 15 | Tor & network | Test Tor reports routing over Tor. Reconnect Tor recovers within a minute. | One phone | UI; part: Test Tor only; Reconnect Tor isn't tried |  |
@@ -39,11 +40,13 @@ check at a time. The owner's `release.sh` runs it (NoSlop menu, 8, and step 9 of
 | 22 | Feed | Type filters: Videos, Audio, Images and Articles each show items of that kind only, and load more when you reach the end. | One phone | UI; part: applies each filter; the items' kind and loading more aren't checked | Batch 5 |
 | 23 | Feed | Search & Filter: a search returns live results; scrolling loads more pages. | One phone | UI; part: a search returns items; further pages aren't checked |  |
 | 24 | Feed | Refresh Feed and Reset Feed both work. | One phone | UI; part: Refresh Feed only; Reset Feed isn't tried |  |
-| 25 | Feed | Clearnet Aggregator OFF: the empty feed says so and offers Find people and Turn on Clearnet Aggregator. | One phone |  |  |
+| 25 | Feed | Build with the clearnet aggregator, Aggregator switched OFF: the empty feed says so and offers Find people and Turn on Clearnet Aggregator. | One phone |  |  |
+| 123 | Feed | Settings > Content > Filtering & Content Mix lists every negative keyword. Remove one and Save: items with it appear again. Add one: stored items with it disappear from the feed and searches, not from Saved or History. Turn Leave out religious content off and Save: a search for "sermon" finds items; on again, it finds none. Each of the other three switches keeps its state after a restart. Restore default filters brings everything back. | One phone | UI; part: the default list, the religion switch and the restore button are shown | 0.8.9-alpha |
 | 26 | Feed | Leave the app while a video plays and come back: it keeps playing, no "Finding stream". Test with Background Playback on and off. | One phone |  |  |
 | 27 | Feed | Foreground Service on: the mesh stays reachable with the app in the background. | One phone |  |  |
 | 28 | Feed | Break & Exit Reminders (Wellbeing & Limits): by time and by slides viewed; the reminder appears. | One phone |  |  |
-| 29 | Sources | YouTube videos play with Tor ON. | One phone |  |  |
+| 121 | Feed | Search & Filter: typing a creator's category, genre or tag finds its posts in the Mesh feed (and a post by its #tag). | 2 phones |  | 0.8.9-alpha |
+| 29 | Sources | With Tor ON, YouTube is not a source: no YouTube videos in the feed or in searches; Settings › Route Clearnet via Tor says YouTube works only with it off; a YouTube link a contact shares says "YouTube refuses Tor connections…". Turn Tor OFF: YouTube videos come back. | One phone |  | 0.8.9-alpha |
 | 30 | Sources | YouTube videos play with Tor OFF, and a video that can't play fails quickly instead of hanging (the Invidious fallback is gone). The log has no "Invidious" or "Piped" lines. | One phone | Device; part: no Invidious or Piped in the log; playback with Tor off isn't tried | Batch 5 |
 | 31 | Sources | Vimeo (with your key): a video plays. | API key |  |  |
 | 32 | Sources | Internet Archive: video, music and podcasts play. | One phone |  |  |
@@ -68,7 +71,7 @@ check at a time. The owner's `release.sh` runs it (NoSlop menu, 8, and step 9 of
 | 51 | Contacts | Decline a request: the sender is told and the contact isn't added. | 2 phones |  | Batch 2 |
 | 52 | Contacts | Sent Requests list shows a pending request; Cancel Request works. | 2 phones |  |  |
 | 53 | Contacts | Connect to Unknown Node with an ID/onion address works. | 2 phones | UI |  |
-| 54 | Contacts | Remove a contact: they disappear on both phones and stay removed after a restart. | 2 phones |  | Batch 2 |
+| 54 | Contacts | Remove a contact: they disappear on both phones and stay removed after a restart. | 2 phones | UI; part: removed on one phone and gone on both, in the mixed rounds; the restart isn't tried | Batch 2 |
 | 55 | Contacts | Edit your profile (name, avatar, bio): the contact sees the change. | 2 phones | UI; part: the display name only | Batch 2 |
 | 56 | Contacts | A phone still on 0.8.7-alpha: its request is refused with "Older NoSlop Version", and its comments/reactions aren't accepted until it updates. | Old phone |  | Batch 2 |
 | 57 | Direct messages | Send text both ways; ticks go to Delivered. | 2 phones | UI |  |
@@ -96,6 +99,8 @@ check at a time. The owner's `release.sh` runs it (NoSlop menu, 8, and step 9 of
 | 79 | Mesh posts | Write a post or comment while the contact is offline; it arrives once they're back (no need to post again). | 2 phones |  | Batch 2 |
 | 80 | Mesh posts | Open comments on a post several times in a row: no slowdown, and the contact's phone isn't flooded with syncs (log: "Inventory sync: asking …"). | 2 phones |  | Batch 2 |
 | 81 | Mesh posts | Mesh Filters: ban a key, filter, unban. | One phone |  |  |
+| 117 | Mesh posts | Settings > Content > Mesh Preferences: choose categories, genres and tags, Save; they're kept after reopening and a restart. Clear Choices and Save brings everything again. | One phone | UI; part: saving, reopening and clearing; a restart isn't tried | 0.8.9-alpha |
+| 118 | Mesh posts | With a mesh preference set (A - B - C chain, C prefers a category A doesn't announce): A's public post doesn't reach C and B doesn't pass on posts it drops itself; a post with a preferred #tag gets through; a contact's posts always arrive. | 3 phones |  | 0.8.9-alpha |
 | 82 | Creators | Settings > Creator Node: enable Creator Mode; Discoverable Mode on. | One phone |  |  |
 | 83 | Creators | A second phone sees the creator under Discoverable Nodes with handle, avatar, bio and donation link. | 2 phones |  | Batch 2 |
 | 84 | Creators | Follow the discovered creator (Search & Add Creators): it connects from your secondary identity and the creator's posts arrive. | 2 phones |  | Batch 5 |
@@ -103,6 +108,9 @@ check at a time. The owner's `release.sh` runs it (NoSlop menu, 8, and step 9 of
 | 86 | Creators | Studio: Back Up Creator Identity to a file; Restore / Import Creator Identity from it. | One phone |  |  |
 | 87 | Creators | Burn Creator Identity (last, on a test identity): a new one is generated. | Test identity |  |  |
 | 88 | Creators | Disable Creator Mode works. | One phone |  |  |
+| 119 | Creators | Studio > Edit Creator Profile: set a category, genres (at most 5), a flair and tags (at most 8). A second phone's Discoverable Nodes card shows the flair (or the category) and the contact card the whole line; after a Backup/Restore of the creator identity they're still set. | 2 phones |  | 0.8.9-alpha |
+| 120 | Creators | DMs > Discoverable Nodes with mesh preferences set: only nodes whose topics match (and the official NoSlop node) are listed; Show all lists the rest, Matching only filters again. | 2 phones |  | 0.8.9-alpha |
+| 122 | Creators | A phone on 0.8.8-alpha no longer lists a 0.8.9-alpha creator under Discoverable Nodes (its announce is signed form v3), while 0.8.9-alpha still lists creators on 0.8.8-alpha (form v2, without topics). | 2 phones |  | 0.8.9-alpha |
 | 89 | Alerts | Alerts screen lists requests and messages; Mark all read and Clear all work. | 2 phones |  |  |
 | 90 | Alerts | Phone notifications arrive for a DM and a contact request. | 2 phones |  |  |
 | 91 | Backup & new phone | Export Profile (Zip) > Full Backup: the file saves. | One phone |  |  |
@@ -124,6 +132,8 @@ check at a time. The owner's `release.sh` runs it (NoSlop menu, 8, and step 9 of
 | 107 | Home HUB | HUB build: with the phone off, the Hub keeps the creator online; on return the inbox clears quickly. | HUB build |  |  |
 | 108 | Home HUB | HUB build: Disconnect HAI-Net Hub and Clear Pinned SSH Host Key work. | HUB build |  |  |
 | 109 | Home HUB | Build without the HUB: no HUBs tab, Alerts in the bottom bar, no Hub section in Settings; scanning a Hub QR says HUB support isn't part of this build. | No-HUB build | Device; part: no HUBs tab; Settings and a Hub QR aren't checked | Batch 5 |
+| 114 | Clearnet build | Build without the clearnet aggregator (NOSLOP_ENABLE_CLEARNET=false): onboarding ends at the mesh preferences page, Settings > Content has MESH CONTENT only (no Clearnet Aggregator group, no API Keys), the empty feed says "No mesh posts yet" without a Turn on button, Search & Filter has no channel suggestions, and the log shows no feed sync. Clearnet links contacts share still show. | No-clearnet build | UI; part: the last onboarding page and Settings > Content; the feed, Search and the log aren't checked | 0.8.9-alpha |
+| 115 | Clearnet build | Build with the clearnet aggregator: Settings > Content has MESH CONTENT (Mesh Preferences, Mesh Filters with the banned mesh nodes) and CLEARNET AGGREGATOR (the switch, Filtering & Content Mix, API Keys). | One phone | UI |  |
 | 110 | Release build | Release build installs and runs through the main flows (R8 didn't strip anything needed): feed, DMs, posts, backup. | Release build | Device + UI; part: the UI checks on the release build (no backup), and random taps with --monkey | Batch 4 |
 | 111 | Release build | Release build log has no JANK lines and no A/V diagnostic lines (AV_SYNC "<player> +<n>ms …"; the AV_SYNC resync lines stay in every build), and URLs in the log are redacted. | Release build | Device | Batch 5 |
 | 112 | Release build | Release build without the HUB is about 224 KB smaller than with it. | Release build |  | Batch 5 |

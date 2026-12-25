@@ -7,7 +7,9 @@ data class MeshFilterSettings(
     val allowIncomingClearnetShares: Boolean = false,
     val allowOutgoingClearnetShares: Boolean = true,
     val allowIncomingImagePosts: Boolean = true,
-    val allowIncomingVideoPosts: Boolean = true
+    val allowIncomingVideoPosts: Boolean = true,
+    /** NOSLOP_MESH_TOPICS_V1: what the mesh should bring (empty: everything). See [MeshTopics.keepsPost]. */
+    val preferences: MeshPreferences = MeshPreferences()
 ) {
     fun toJson(): String {
         return com.noslop.app.util.Json.gson.toJson(this)

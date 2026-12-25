@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.noslop.app.data.ChatMessage
 import com.noslop.app.data.Peer
+import com.noslop.app.data.MeshTopics
 import com.noslop.app.ui.NoSlopViewModel
 import com.noslop.app.ui.theme.*
 
@@ -541,6 +542,18 @@ fun ContactCardDialog(
                     text = peer.bio,
                     color = TextMuted,
                     fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            // NOSLOP_MESH_TOPICS_V1: what the creator says it makes (its signed announce).
+            com.noslop.app.ui.tabs.creatorTopicsLine(MeshTopics.fromJson(peer.creatorTopics))?.let { line ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = line,
+                    color = AccentGreen,
+                    fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )

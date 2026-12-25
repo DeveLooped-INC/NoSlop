@@ -627,6 +627,8 @@ class HandshakePacketHandler(
                 if (wasOffline) {
                     repo.requestInventorySync(peer)
                     resendGroupInvitesForPeer(peer.publicKeyB64, newOnion)
+                    // NOSLOP_IDENTITY_RESEND_V1: a name change sent while it was away may have missed it.
+                    repo.sendIdentityUpdateTo(peer.copy(onionAddress = newOnion))
                 }
             }
         }
@@ -649,11 +651,10 @@ class HandshakePacketHandler(
         }
         
         // NOSLOP_CANONICAL_SIGNATURES_ONLY_V1: every field signed; the `:`/`|`-joined forms are refused.
+        // NOSLOP_MESH_TOPICS_V1: form v3 also signs the creator's topics; v2 (older senders, the Home HUB)
+        // is still accepted, without them.
         val isValid = SigningPayloads.verifies(
-            SigningPayloads.announceDiscoverable(
-                announcePay.authorId, announcePay.handle, announcePay.onionAddress, announcePay.encPublicKey,
-                announcePay.isCreator, announcePay.fundMeLink, announcePay.authorAvatarB64, announcePay.bio, announcePay.timestamp
-            ),
+            SigningPayloads.announceDiscoverableFor(announcePay),
             announcePay.signature, announcePay.authorId
         )
         if (!isValid) {
@@ -671,6 +672,12 @@ class HandshakePacketHandler(
         
         val isOldPacket = Math.abs(System.currentTimeMillis() - announcePay.timestamp) > 30 * 60 * 1000L
         if (isOldPacket) return true
+
+        // The topics count only when signed (form 3). A v2 announce says nothing about them, so the ones
+        // stored from an earlier v3 announce stay.
+        val announcedTopics: String? = if (announcePay.form == 3) {
+            MeshTopics.toJson(MeshTopics.fromParts(announcePay.category, announcePay.genres, announcePay.flair, announcePay.tags))
+        } else null
 
         val pubBytes = Base64.decode(announcePay.authorId, Base64.DEFAULT)
         val tripcode = CryptoService.deriveTripcode(pubBytes)
@@ -695,7 +702,8 @@ class HandshakePacketHandler(
                 authorAvatarB64 = announcePay.authorAvatarB64,
                 bio = announcePay.bio,
                 isOnline = true,
-                lastSeenAt = System.currentTimeMillis()
+                lastSeenAt = System.currentTimeMillis(),
+                creatorTopics = announcedTopics
             )
             peerDao.insertPeer(newPeer)
             db.appSettingDao().insertSetting(AppSetting("disc_packet_${announcePay.authorId}", packet.toJson()))
@@ -712,7 +720,8 @@ class HandshakePacketHandler(
                 authorAvatarB64 = announcePay.authorAvatarB64 ?: peer.authorAvatarB64,
                 bio = announcePay.bio ?: peer.bio,
                 isOnline = true,
-                lastSeenAt = System.currentTimeMillis()
+                lastSeenAt = System.currentTimeMillis(),
+                creatorTopics = if (announcePay.form == 3) announcedTopics else peer.creatorTopics
             ))
             if (cameBackOnline && peer.isTrusted) {
                 refreshDeletionBudgetFor(peer.handle)
@@ -867,7 +876,11 @@ class HandshakePacketHandler(
         return true
     }
 
-    suspend fun handlePeerRemoved(packet: NetworkPacket): Boolean {
+    /**
+     * NOSLOP_REMOVAL_CONFIRMED_V1: the sender repeats the notice until it is confirmed. So one we already
+     * acted on (the same signed time) is only confirmed again, and removes nothing: we may be contacts anew.
+     */
+    suspend fun handlePeerRemoved(packet: NetworkPacket, reply: ReplyChannel? = null): Boolean {
         val removePay = packet.getPeerRemovedPayload() ?: return false
         val senderId = packet.senderId
         if (removePay.userId != senderId) return false
@@ -879,12 +892,31 @@ class HandshakePacketHandler(
             return false
         }
 
-        Logger.info(TAG, "Peer ${removePay.userId.take(12)} removed us — deleting peer and all their content locally")
-        if (repo.isNodeBanned(removePay.userId)) {
-            repo.unbanNode(removePay.userId)
+        val onion = peerDao.getPeerByPublicKey(removePay.userId)?.onionAddress.orEmpty()
+        val doneKey = "removed_by_${removePay.userId}"
+        if (repo.getAppSetting(doneKey) == removePay.timestamp.toString()) {
+            Logger.info(TAG, "Peer ${removePay.userId.take(12)} told us again that it removed us; confirming again")
+        } else {
+            Logger.info(TAG, "Peer ${removePay.userId.take(12)} removed us — deleting peer and all their content locally")
+            if (repo.isNodeBanned(removePay.userId)) {
+                repo.unbanNode(removePay.userId)
+            }
+            repo.deletePeer(removePay.userId, notifyRemote = false)
+            repo.putAppSetting(doneKey, removePay.timestamp.toString())
         }
-        repo.deletePeer(removePay.userId, notifyRemote = false)
+        repo.confirmRemovedBy(removePay.userId, removePay.timestamp, packet.targetUserId, onion, reply)
         return true
+    }
+
+    /** NOSLOP_REMOVAL_CONFIRMED_V1: someone we removed has removed us too, so the notice isn't sent again. */
+    suspend fun handlePeerRemovedAck(packet: NetworkPacket): Boolean {
+        val ack = packet.getPeerRemovedAckPayload() ?: return false
+        if (ack.userId != packet.senderId || ack.removerId != packet.targetUserId) return false
+        if (!SigningPayloads.verifies(PeerRemovedAckPayload.signed(ack.userId, ack.removerId, ack.timestamp), ack.signature, ack.userId)) {
+            Logger.warn(TAG, "PEER_REMOVED_ACK signature verification failed for ${ack.userId}")
+            return false
+        }
+        return repo.removalConfirmedBy(ack.userId, ack.timestamp)
     }
 
     private fun parseMembers(membersJson: String): MutableList<String> = try {

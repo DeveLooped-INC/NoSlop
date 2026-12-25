@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
@@ -34,19 +33,38 @@ import com.noslop.app.feeds.SourceLibrary
 import com.noslop.app.ui.theme.*
 import androidx.compose.ui.graphics.asImageBitmap
 
+/**
+ * Settings → Content → Filtering & Content Mix: the clearnet aggregator's preferences. Exists only in
+ * builds with the aggregator (NOSLOP_CLEARNET_BUILD_SWITCH_V1); the mesh settings that used to be here
+ * (Mesh Filters, Banned Mesh Nodes) are in MeshFiltersScreen.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ContentPreferencesScreen(
     viewModel: NoSlopViewModel,
-    onBack: () -> Unit,
-    onNavigateToMeshFilters: () -> Unit
+    onBack: () -> Unit
 ) {
     val currentNegativeKeywords by viewModel.negativeKeywords.collectAsState()
     val currentLanguage by viewModel.languagePreference.collectAsState()
     val currentCreatorKeywords by viewModel.creatorKeywords.collectAsState()
     val isUsingInsecureStorage by viewModel.isUsingInsecureStorage.collectAsState()
 
-    var negativeKeywords by remember { mutableStateOf(currentNegativeKeywords) }
+    val currentReligiousKeywords by viewModel.religiousKeywords.collectAsState()
+    val currentSourceFilters by viewModel.sourceFilters.collectAsState()
+
+    val negativeKeywords = remember {
+        mutableStateListOf<String>().apply { addAll(com.noslop.app.data.PreferencesRepository.parseKeywords(currentNegativeKeywords)) }
+    }
+    var newKeywords by remember { mutableStateOf("") }
+    val religiousKeywords = remember { mutableStateListOf<String>().apply { addAll(currentReligiousKeywords) } }
+    var sourceFilters by remember { mutableStateOf(currentSourceFilters) }
+    var showReligiousWords by remember { mutableStateOf(false) }
+    fun addNewKeywords() {
+        com.noslop.app.data.PreferencesRepository.parseKeywords(newKeywords).forEach { word ->
+            if (negativeKeywords.none { it.equals(word, ignoreCase = true) }) negativeKeywords.add(word)
+        }
+        newKeywords = ""
+    }
     var language by remember { mutableStateOf(currentLanguage) }
     var creatorKeywords by remember { mutableStateOf(currentCreatorKeywords) }
 
@@ -81,7 +99,7 @@ fun ContentPreferencesScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back".tr, tint = AccentGreen)
             }
             Text(
-                text = "Settings".tr,
+                text = "Filtering & Content Mix".tr,
                 style = MaterialTheme.typography.titleLarge,
                 color = TextLight,
                 fontWeight = FontWeight.Bold
@@ -115,18 +133,6 @@ fun ContentPreferencesScreen(
             // ────────────────── CONTENT MIX RATIO ──────────────────
             item {
                 com.noslop.app.ui.tabs.FeedMixSettingsSection(viewModel = viewModel)
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Button(
-                    onClick = onNavigateToMeshFilters,
-                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark, contentColor = AccentGreen),
-                    border = BorderStroke(1.dp, BorderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.FilterAlt, contentDescription = null, tint = AccentGreen, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Mesh Filters".tr, fontWeight = FontWeight.Bold)
-                }
                 Spacer(modifier = Modifier.height(24.dp))
             }
 
@@ -163,16 +169,76 @@ fun ContentPreferencesScreen(
                 Text("FILTERING".tr, style = MaterialTheme.typography.labelMedium, color = AccentGreen, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
 
-                OutlinedTextField(
-                    value = negativeKeywords,
-                    onValueChange = { negativeKeywords = it },
-                    label = { Text("Negative Keywords (comma separated)".tr) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentGreen, unfocusedBorderColor = BorderSubtle,
-                        focusedTextColor = TextLight, unfocusedTextColor = TextLight
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                // NOSLOP_VISIBLE_FILTERS_V1: every keyword that hides something is here and can be removed.
+                Text(
+                    text = "Clearnet items with one of these in the title or description are left out of your feed and searches. Tap one to remove it.".tr,
+                    color = TextMuted, style = MaterialTheme.typography.bodySmall
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                if (negativeKeywords.isEmpty() && !sourceFilters.religion) {
+                    Text("No keyword filters: nothing is left out.".tr, color = TextLight, style = MaterialTheme.typography.bodySmall)
+                }
+                RemovableKeywords(negativeKeywords) { negativeKeywords.remove(it) }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newKeywords,
+                        onValueChange = { newKeywords = it },
+                        label = { Text("Negative Keywords (comma separated)".tr) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AccentGreen, unfocusedBorderColor = BorderSubtle,
+                            focusedTextColor = TextLight, unfocusedTextColor = TextLight
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { addNewKeywords() }, enabled = newKeywords.isNotBlank()) {
+                        Text("Add".tr, color = AccentGreen)
+                    }
+                }
+                // NOSLOP_ALL_FILTERS_ADJUSTABLE_V1: every other filter is a switch here (see SourceFilters).
+                Spacer(modifier = Modifier.height(12.dp))
+                FilterSwitch(
+                    title = "Leave out religious content".tr,
+                    text = "Scripture, sermons, worship and recitation, of every religion alike. News and history about religion stay. Turn this off to get it all.".tr,
+                    checked = sourceFilters.religion
+                ) { sourceFilters = sourceFilters.copy(religion = it) }
+                if (sourceFilters.religion) {
+                    TextButton(onClick = { showReligiousWords = !showReligiousWords }) {
+                        Text(
+                            if (showReligiousWords) "Hide the words used".tr
+                            else "Show the {count} words used".tr.replace("{count}", religiousKeywords.size.toString()),
+                            color = AccentGreen
+                        )
+                    }
+                    if (showReligiousWords) {
+                        RemovableKeywords(religiousKeywords) { religiousKeywords.remove(it) }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                }
+                FilterSwitch(
+                    title = "Leave out adult images and audio".tr,
+                    text = "For Flickr's public photos and Openverse. The keywords above apply as well.".tr,
+                    checked = sourceFilters.adult
+                ) { sourceFilters = sourceFilters.copy(adult = it) }
+                FilterSwitch(
+                    title = "Skip what the Internet Archive plays down".tr,
+                    text = "Leaves uploads the Archive itself marks as played down or sign-in only out of its default videos and audio. Searches still find them.".tr,
+                    checked = sourceFilters.archivePlayedDown
+                ) { sourceFilters = sourceFilters.copy(archivePlayedDown = it) }
+                FilterSwitch(
+                    title = "Skip YouTube copies on the Internet Archive".tr,
+                    text = "Leaves out uploads copied from YouTube by machine, in the default lists and in searches.".tr,
+                    checked = sourceFilters.archiveYouTubeCopies
+                ) { sourceFilters = sourceFilters.copy(archiveYouTubeCopies = it) }
+                TextButton(onClick = {
+                    negativeKeywords.clear()
+                    negativeKeywords.addAll(com.noslop.app.data.PreferencesRepository.DEFAULT_NEGATIVE_KEYWORDS)
+                    religiousKeywords.clear()
+                    religiousKeywords.addAll(com.noslop.app.data.PreferencesRepository.DEFAULT_RELIGIOUS_KEYWORDS)
+                    sourceFilters = com.noslop.app.feeds.SourceFilters()
+                }) {
+                    Text("Restore default filters".tr, color = AccentGreen)
+                }
                 Spacer(modifier = Modifier.height(24.dp))
             }
 
@@ -801,126 +867,6 @@ fun ContentPreferencesScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            // ────────────────── BANNED MESH NODES (COLLAPSIBLE) ──────────────────
-            item {
-                val bannedNodes by viewModel.bannedNodes.collectAsState()
-                var isBannedNodesExpanded by remember { mutableStateOf(false) }
-                var manualNodeBanInput by remember { mutableStateOf("") }
-
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                    border = BorderStroke(1.dp, if (isBannedNodesExpanded) DestructiveRed else BorderSubtle)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable { isBannedNodesExpanded = !isBannedNodesExpanded },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Banned Mesh Nodes 🚫".tr, style = MaterialTheme.typography.titleMedium, color = DestructiveRed, fontWeight = FontWeight.Bold)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    color = DestructiveRed.copy(alpha = 0.15f),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text(
-                                        text = "{count} banned".tr.replace("{count}", bannedNodes.size.toString()),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = DestructiveRed,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Icon(
-                                imageVector = if (isBannedNodesExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Toggle Banned Nodes",
-                                tint = DestructiveRed
-                            )
-                        }
-
-                        if (isBannedNodesExpanded) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "Banned mesh nodes are dropped at the firewall and hidden from discoverable lists until they permanently exit or are unbanned.".tr,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextMuted
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            if (bannedNodes.isNotEmpty()) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    bannedNodes.forEach { node ->
-                                        FilterChip(
-                                            selected = true,
-                                            onClick = { viewModel.unbanNode(node.publicKeyB64) },
-                                            label = { Text("${node.handle} (${node.publicKeyB64.take(6)}...)", style = MaterialTheme.typography.labelSmall) },
-                                            trailingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Default.Close,
-                                                    contentDescription = "Unban",
-                                                    tint = DestructiveRed,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = DestructiveRed.copy(alpha = 0.15f),
-                                                selectedLabelColor = DestructiveRed
-                                            ),
-                                            border = FilterChipDefaults.filterChipBorder(
-                                                enabled = true,
-                                                selected = true,
-                                                borderColor = DestructiveRed,
-                                                selectedBorderColor = DestructiveRed
-                                            )
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(12.dp))
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedTextField(
-                                    value = manualNodeBanInput,
-                                    onValueChange = { manualNodeBanInput = it },
-                                    label = { Text("Ban by public key".tr) },
-                                    placeholder = { Text("MCowBQ...".tr) },
-                                    singleLine = true,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = DestructiveRed, unfocusedBorderColor = BorderSubtle,
-                                        focusedTextColor = TextLight, unfocusedTextColor = TextLight
-                                    ),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Button(
-                                    onClick = {
-                                        if (manualNodeBanInput.isNotBlank()) {
-                                            viewModel.banNode(manualNodeBanInput.trim(), "Custom")
-                                            manualNodeBanInput = ""
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = DestructiveRed, contentColor = TextLight),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.height(54.dp)
-                                ) {
-                                    Text("Ban".tr, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-
             // ────────────────── CHANNEL CREATION CUT-OFF DATE ──────────────────
             item {
                 val cutoffSettings by viewModel.channelCutoffSettings.collectAsState()
@@ -1102,11 +1048,14 @@ fun ContentPreferencesScreen(
         // Save button
         Button(
             onClick = {
+                addNewKeywords() // what was typed but not added yet
                 viewModel.updateContentPreferences(
                     selectedCategories = localInterests.toList(),
                     selectedMusicGenres = localMusicGenres.toList(),
                     selectedVideoGenres = localVideoGenres.toList(),
-                    negativeKeywords = negativeKeywords,
+                    negativeKeywords = negativeKeywords.joinToString(", "),
+                    religiousKeywords = religiousKeywords.toList(),
+                    sourceFilters = sourceFilters,
                     languagePreference = language,
                     creatorKeywords = creatorKeywords
                 )
@@ -1117,6 +1066,50 @@ fun ContentPreferencesScreen(
         ) {
             Text("Save Settings".tr, fontWeight = FontWeight.Bold)
         }
+    }
+}
+
+/** The keywords of one filter as chips; a tap removes one. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun RemovableKeywords(words: List<String>, onRemove: (String) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        words.toList().forEach { word ->
+            FilterChip(
+                selected = true,
+                onClick = { onRemove(word) },
+                label = { Text(word, style = MaterialTheme.typography.labelSmall) },
+                trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Remove".tr, modifier = Modifier.size(14.dp)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = AccentGreen.copy(alpha = 0.15f), selectedLabelColor = AccentGreen,
+                    selectedTrailingIconColor = AccentGreen
+                ),
+                border = FilterChipDefaults.filterChipBorder(enabled = true, selected = true, borderColor = BorderSubtle, selectedBorderColor = AccentGreen)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterSwitch(title: String, text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = TextLight, style = MaterialTheme.typography.bodyMedium)
+            Text(text, color = TextMuted, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = PrimaryBlack, checkedTrackColor = AccentGreen,
+                uncheckedThumbColor = TextMuted, uncheckedTrackColor = SurfaceDark
+            )
+        )
     }
 }
 

@@ -448,6 +448,8 @@ private fun CreatorProfileCard(
                 Text("Creator Profile".tr, fontSize = 12.sp, color = TextMuted)
                 Text(shown.handle, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextLight)
                 shown.bio?.let { Text(it, fontSize = 11.sp, color = TextMuted, maxLines = 2) }
+                // NOSLOP_MESH_TOPICS_V1
+                creatorTopicsLine(studio.topics)?.let { Text(it, fontSize = 11.sp, color = AccentGreen, maxLines = 2) }
             }
             OutlinedButton(
                 onClick = onEdit,
@@ -473,6 +475,23 @@ private fun CreatorProfileCard(
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
         )
     }
+}
+
+/**
+ * NOSLOP_MESH_TOPICS_V1 — a creator's topics on one line ("🎷 Jazz Club · Music · Jazz, Blues · #live"),
+ * translated; null when it has none. Also used by the contact card. Composable, as `.tr` is (it follows
+ * a change of the app language); the genres are translated through `map` (inline), since
+ * `joinToString`'s transform can't call a composable.
+ */
+@Composable
+internal fun creatorTopicsLine(topics: com.noslop.app.data.CreatorTopics?): String? {
+    val t = topics?.takeIf { !it.isEmpty } ?: return null
+    return listOfNotNull(
+        t.flair.takeIf { it.isNotBlank() },
+        t.category.takeIf { it.isNotBlank() }?.tr,
+        t.genres.takeIf { it.isNotEmpty() }?.map { it.tr }?.joinToString(", "),
+        t.tags.takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" }
+    ).joinToString(" · ")
 }
 
 @Composable
@@ -517,6 +536,11 @@ private fun CreatorProfileEditor(
     var displayName by remember { mutableStateOf(current.displayName) }
     var bio by remember { mutableStateOf(current.bio) }
     var avatarB64 by remember { mutableStateOf(current.avatarB64) }
+    // NOSLOP_MESH_TOPICS_V1: what the creator node is about, sent in its discoverable announce.
+    var category by remember { mutableStateOf(current.topics.category) }
+    var genres by remember { mutableStateOf(current.topics.genres) }
+    var flair by remember { mutableStateOf(current.topics.flair) }
+    var tagsText by remember { mutableStateOf(current.topics.tags.joinToString(", ")) }
     var cropUri by remember { mutableStateOf<android.net.Uri?>(null) }
 
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -603,11 +627,68 @@ private fun CreatorProfileEditor(
                 fontSize = 12.sp,
                 color = TextMuted
             )
+
+            // NOSLOP_MESH_TOPICS_V1
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("What You Make".tr, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextLight)
+            Text(
+                "Discoverable nodes announce these, so people who look for them find you, and their mesh preferences let your public posts through.".tr,
+                fontSize = 12.sp,
+                color = TextMuted
+            )
+            com.noslop.app.ui.TopicLabel("Category".tr)
+            com.noslop.app.ui.TopicChips(
+                options = com.noslop.app.data.MeshTopics.CATEGORIES,
+                selected = listOf(category).filter { it.isNotBlank() },
+                onToggle = { category = if (category == it) "" else it }
+            )
+            com.noslop.app.ui.TopicLabel(
+                "Genres (up to {count})".tr.replace("{count}", com.noslop.app.data.MeshTopics.MAX_GENRES.toString())
+            )
+            com.noslop.app.ui.TopicChips(
+                options = com.noslop.app.data.MeshTopics.GENRES,
+                selected = genres,
+                onToggle = { g -> genres = if (g in genres) genres - g else genres + g },
+                maxSelected = com.noslop.app.data.MeshTopics.MAX_GENRES
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = flair,
+                onValueChange = { v ->
+                    val line = v.replace("\n", " ")
+                    if (line.codePointCount(0, line.length) <= com.noslop.app.data.MeshTopics.MAX_FLAIR_LENGTH) flair = line
+                },
+                label = { Text("Flair (a short label or emoji)".tr) },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AccentGreen, unfocusedBorderColor = BorderSubtle,
+                    focusedTextColor = TextLight, unfocusedTextColor = TextLight
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            com.noslop.app.ui.TagsField(
+                tagsText, { tagsText = it },
+                "Tags (up to {count})".tr.replace("{count}", com.noslop.app.data.MeshTopics.MAX_TAGS.toString()),
+                com.noslop.app.data.MeshTopics.MAX_TAGS
+            )
         }
 
         Button(
             onClick = {
-                onSave(current.copy(displayName = displayName, bio = bio, avatarB64 = avatarB64))
+                onSave(
+                    current.copy(
+                        displayName = displayName,
+                        bio = bio,
+                        avatarB64 = avatarB64,
+                        topics = com.noslop.app.data.CreatorTopics(
+                            category = category,
+                            genres = genres,
+                            flair = flair,
+                            tags = com.noslop.app.data.MeshTopics.parseTags(tagsText)
+                        )
+                    )
+                )
             },
             colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = PrimaryBlack),
             modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp)

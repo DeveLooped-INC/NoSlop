@@ -208,6 +208,9 @@ class SyncPacketHandler(
         } finally {
             if (!finished) inventoryReplies.abandon(peerPub)
         }
+        // NOSLOP_IDENTITY_RESEND_V1: a contact asks for an inventory sync when we reappear after it had
+        // marked us offline, so a name change we sent meanwhile may have missed it.
+        db.peerDao().getPeerByPublicKey(peerPub)?.let { if (it.isTrusted) repo.sendIdentityUpdateTo(it) }
         return true
     }
 
@@ -335,6 +338,9 @@ class SyncPacketHandler(
         var filtered = 0
         var rejected = 0
         var notInserted = 0
+        // Our own keys, for the mesh preferences below (our own posts always come back in).
+        val ownAuthorKeys: Set<String> = if (filterSettings.preferences.isEmpty) emptySet() else
+            setOfNotNull(repo.getLocalIdentity()?.publicKeyB64, repo.getBurnableIdentity()?.publicKeyB64)
         for (postPay in syncPay.posts) {
             val isAuthor = postPay.authorId == packet.senderId
             if (postPay.privacy == "friends" && !isSenderTrustedDirect && !isAuthor) {
@@ -361,6 +367,18 @@ class SyncPacketHandler(
             } else if (postPay.clearnetUrl == null) {
                 if (!filterSettings.allowIncomingTextPosts) {
                     Logger.info(TAG, "Sync: Mesh Filter dropped incoming text post ${postPay.id}")
+                    filtered++
+                    continue
+                }
+            }
+            // NOSLOP_MESH_TOPICS_V1: the mesh preferences, as at the firewall (GossipService).
+            if (!filterSettings.preferences.isEmpty) {
+                val author = peerDao.getPeerByPublicKey(postPay.authorId)
+                if (!MeshTopics.keepsPost(
+                        filterSettings.preferences, postPay.privacy, postPay.authorId in ownAuthorKeys || MeshTopics.isContact(author),
+                        MeshTopics.fromJson(author?.creatorTopics), postPay.content
+                    )) {
+                    Logger.info(TAG, "Sync: Mesh Preferences dropped incoming post ${postPay.id}")
                     filtered++
                     continue
                 }

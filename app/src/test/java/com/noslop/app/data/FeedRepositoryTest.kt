@@ -47,9 +47,13 @@ class FeedRepositoryTest {
 
     // --- Aggregator toggle ---
 
+    // NOSLOP_CLEARNET_BUILD_SWITCH_V1: these run with the build's value; a build without the aggregator
+    // (NOSLOP_ENABLE_CLEARNET=false) always reads it as off.
+    private val built = com.noslop.app.ClearnetFeature.enabled
+
     @Test
     fun aggregator_defaultsEnabled_whenUnset() = runBlocking {
-        assertTrue("aggregator is ON by default", repo().isAggregatorEnabled())
+        assertEquals("aggregator is ON by default where it is built in", built, repo().isAggregatorEnabled())
     }
 
     @Test
@@ -58,7 +62,7 @@ class FeedRepositoryTest {
         r.setAggregatorEnabled(false)
         assertFalse(r.isAggregatorEnabled())
         r.setAggregatorEnabled(true)
-        assertTrue(r.isAggregatorEnabled())
+        assertEquals(built, r.isAggregatorEnabled())
     }
 
     // --- Content transparency toggle ---
@@ -106,7 +110,7 @@ class FeedRepositoryTest {
         // ...and the settings that survived in ESP are restored to Room.
         assertEquals("true", settings.getSetting("onboarding_complete"))
         // The aggregator reads as enabled after recovery (the real key, enable_aggregator, defaults to on).
-        assertTrue(repo().isAggregatorEnabled())
+        assertEquals(built, repo().isAggregatorEnabled())
         assertEquals(
             com.google.gson.Gson().toJson(SourceLibrary.categories),
             settings.getSetting("selected_categories")

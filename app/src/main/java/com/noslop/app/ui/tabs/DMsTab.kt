@@ -82,6 +82,18 @@ fun DMsTab(viewModel: NoSlopViewModel) {
             it.publicKeyB64 !in bannedKeys
         }
     }
+    // NOSLOP_MESH_TOPICS_V1: with mesh preferences set, the list shows the discovered nodes whose
+    // announced topics match them (and the official NoSlop node), until "Show all" is tapped.
+    val meshPrefs = viewModel.meshFilterSettings.collectAsState().value.preferences
+    var showAllDiscoverable by remember { mutableStateOf(false) }
+    val shownDiscoverablePeers = remember(visibleDiscoverablePeers, meshPrefs, showAllDiscoverable) {
+        if (showAllDiscoverable || meshPrefs.isEmpty) visibleDiscoverablePeers
+        else visibleDiscoverablePeers.filter {
+            com.noslop.app.data.MeshTopics.listsNode(
+                meshPrefs, it, isOfficial = it.publicKeyB64 == com.noslop.app.data.NoSlopRepository.OFFICIAL_CREATOR_PUBKEY
+            )
+        }
+    }
     var selectedDiscoverableNode by remember { mutableStateOf<Peer?>(null) }
 
     val rawContacts = remember(peers) { peers.filter { it.isTrusted && !it.isTemporary } }
@@ -568,24 +580,48 @@ fun DMsTab(viewModel: NoSlopViewModel) {
                 
                 if (visibleDiscoverablePeers.isNotEmpty()) {
                     item {
-                        Text(
-                            text = "DISCOVERABLE NODES".tr,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AccentGreen,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "DISCOVERABLE NODES".tr,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AccentGreen,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (!meshPrefs.isEmpty) {
+                                Text(
+                                    text = if (showAllDiscoverable) "Matching only".tr
+                                        else "Show all ({count})".tr.replace("{count}", visibleDiscoverablePeers.size.toString()),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted,
+                                    modifier = Modifier.clickable { showAllDiscoverable = !showAllDiscoverable }.padding(4.dp)
+                                )
+                            }
+                        }
+                        if (shownDiscoverablePeers.isEmpty()) {
+                            Text(
+                                text = "No discovered node matches your mesh preferences.".tr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted,
+                                modifier = Modifier.padding(bottom = 16.dp)
+                            )
+                        }
+                        }
                     }
-                    item {
+                    if (shownDiscoverablePeers.isNotEmpty()) item {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
                         ) {
-                            items(visibleDiscoverablePeers, key = { it.publicKeyB64 }) { peer ->
+                            items(shownDiscoverablePeers, key = { it.publicKeyB64 }) { peer ->
                                 Card(
                                     modifier = Modifier.width(140.dp)
                                         .then(
-                                            if (peer.publicKeyB64 == visibleDiscoverablePeers.firstOrNull()?.publicKeyB64) {
+                                            if (peer.publicKeyB64 == shownDiscoverablePeers.firstOrNull()?.publicKeyB64) {
                                                 Modifier.onGloballyPositioned { cardCoords ->
                                                     tabCoordinates?.let { discoverableNodeRect = it.localBoundingBoxOf(cardCoords, clipBounds = false) }
                                                 }
@@ -622,6 +658,13 @@ fun DMsTab(viewModel: NoSlopViewModel) {
                                         Text(cleanHandleRow, fontWeight = FontWeight.Bold, color = TextLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (peer.isCreator) {
                                             Text("Creator".tr, color = AccentGreen, fontSize = 10.sp)
+                                        }
+                                        // NOSLOP_MESH_TOPICS_V1: its flair, else its category.
+                                        com.noslop.app.data.MeshTopics.fromJson(peer.creatorTopics)?.let { t ->
+                                            val label = t.flair.ifBlank { t.category.takeIf { it.isNotBlank() }?.tr ?: "" }
+                                            if (label.isNotBlank()) {
+                                                Text(label, color = TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
                                         }
                                     }
                                 }
@@ -720,12 +763,12 @@ fun DMsTab(viewModel: NoSlopViewModel) {
         } else if (dmStep == 2) {
             TutorialSpotlight(targetRect = addPeerRect, text = "3. Add a new Peer (Scan with camera or select from gallery)".tr, onClickTarget = { showScanScreen = true; viewModel.advanceDmTutorial() })
         } else if (dmStep == 4) {
-            if (visibleDiscoverablePeers.isNotEmpty()) {
+            if (shownDiscoverablePeers.isNotEmpty()) {
                 TutorialSpotlight(
                     targetRect = discoverableNodeRect,
                     text = "5. Discoverable Nodes: This is the official NoSlop node. As your mesh expands, other discoverable nodes will also appear here. Tap to connect!".tr,
                     onClickTarget = {
-                        selectedDiscoverableNode = visibleDiscoverablePeers.first()
+                        selectedDiscoverableNode = shownDiscoverablePeers.first()
                         viewModel.completeDmTutorial()
                     }
                 )

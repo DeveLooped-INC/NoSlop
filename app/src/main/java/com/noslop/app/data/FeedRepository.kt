@@ -41,17 +41,14 @@ sealed class FeedSyncResult {
     data class FatalError(val exception: Throwable) : FeedSyncResult()
 }
 
+@Volatile private var lastKeywordFilter: Pair<List<String>, KeywordFilter>? = null
+
 internal fun matchesNegativeKeywords(text: String, negativeKeywords: List<String>): Boolean {
-    val lowerText = text.lowercase()
-    for (kw in negativeKeywords) {
-        val clean = kw.trim().lowercase()
-        if (clean.isBlank()) continue
-        val regex = Regex("\\b${Regex.escape(clean)}\\b", RegexOption.IGNORE_CASE)
-        if (regex.containsMatchIn(lowerText)) {
-            return true
-        }
-    }
-    return false
+    // The same list is asked about every item of a sync: prepared once (see KeywordFilter).
+    val last = lastKeywordFilter
+    val filter = if (last != null && last.first == negativeKeywords) last.second
+    else KeywordFilter(negativeKeywords).also { lastKeywordFilter = negativeKeywords.toList() to it }
+    return filter.matches(text)
 }
 
 /**
@@ -74,10 +71,6 @@ class FeedRepository(
     private val isOnboardingComplete: suspend () -> Boolean,
 ) {
     private val TAG = "FEED"
-
-    // WHY: the platform's non-negotiable content floor, always merged with the user's own block list.
-    private val OFFICIAL_NEGATIVE_KEYWORDS =
-        listOf("nude", "porn", "murder", "rape", "gore", "nsfw", "sex", "kill")
 
     private val syncMutex = kotlinx.coroutines.sync.Mutex()
     @Volatile private var activeSyncDeferred: kotlinx.coroutines.Deferred<FeedSyncResult>? = null
@@ -298,6 +291,8 @@ class FeedRepository(
      * Then runs the public API pipeline for content enrichment.
      */
     suspend fun refreshFeeds(awaitCompletion: Boolean = false): FeedSyncResult = withContext(Dispatchers.IO) {
+        // NOSLOP_CLEARNET_BUILD_SWITCH_V1: a compile-time constant, so R8 drops the pipeline behind it.
+        if (!com.noslop.app.ClearnetFeature.enabled) return@withContext FeedSyncResult.Disabled
         if (!isAggregatorEnabled()) {
             Logger.info(TAG, "Aggregator is disabled via settings. Skipping feed fetch.")
             return@withContext FeedSyncResult.Disabled
@@ -365,8 +360,9 @@ class FeedRepository(
             }
 
             // Load preferences
-            val userNegative = preferencesRepository.getUserNegativeKeywords().map { it.lowercase() }
-            val allNegative = (OFFICIAL_NEGATIVE_KEYWORDS + userNegative).distinct()
+            // NOSLOP_VISIBLE_FILTERS_V1: only what the user sees in Settings; nothing is added here.
+            val allNegative = preferencesRepository.getActiveKeywords()
+            com.noslop.app.feeds.SourceFilters.current = preferencesRepository.getSourceFilters()
             val langPrefList = preferencesRepository.getLanguagePreference().split(",").map { it.trim() }.filter { it.isNotEmpty() }
             val langPref = if (langPrefList.isNotEmpty()) langPrefList.random() else "en"
             val creatorKeywordList = preferencesRepository.getCreatorKeywords()
@@ -508,14 +504,15 @@ class FeedRepository(
             }
             Logger.info(TAG, "Refreshing source ${source.title} (${source.url})")
             // NOSLOP_FLICKR_INTERESTS_V1 — Flickr's public photo feed is asked for the user's interests, and
-            // photos carrying an adult word are dropped (the public feed has no SafeSearch switch).
+            // photos carrying an adult word are dropped (the public feed has no SafeSearch switch), unless the
+            // user turned that off.
             val fetchUrl = if (com.noslop.app.feeds.FlickrTagFeed.appliesTo(source.url)) {
                 com.noslop.app.feeds.FlickrTagFeed.urlFor(source.url, flickrTags())
             } else {
                 source.url
             }
             val items = FeedParser.fetchAndParse(fetchUrl, source.id).let { parsed ->
-                if (com.noslop.app.feeds.isPhotoStreamFeed(source.id, source.url)) {
+                if (com.noslop.app.feeds.SourceFilters.current.adult && com.noslop.app.feeds.isPhotoStreamFeed(source.id, source.url)) {
                     parsed.filterNot { com.noslop.app.feeds.FlickrTagFeed.isMature("${it.title} ${it.excerpt}") }
                 } else {
                     parsed
@@ -545,6 +542,8 @@ class FeedRepository(
     }
 
     private suspend fun fetchCreatorVideos(creator: String): Boolean {
+        // NOSLOP_YT_TOR_OFF_ONLY_V1: creator videos come from YouTube, which refuses Tor exits.
+        if (!com.noslop.app.feeds.api.YouTubeRoute.available()) return true
         try {
             Logger.info(TAG, "Fetching latest videos for creator: $creator")
             var items = com.noslop.app.feeds.api.YouTubeInternalClient.searchVideos(creator, maxResults = 15, recentOnly = true)
@@ -554,8 +553,7 @@ class FeedRepository(
             if (items.isNotEmpty()) {
                 val sixtyDaysAgo = System.currentTimeMillis() - (60L * 24 * 60 * 60 * 1000L)
                 val bannedChannels = preferencesRepository.getBannedChannels().map { it.trim().lowercase().removePrefix("@") }
-                val userNegative = preferencesRepository.getUserNegativeKeywords()
-                val allNegative = (OFFICIAL_NEGATIVE_KEYWORDS + userNegative).distinct()
+                val allNegative = preferencesRepository.getActiveKeywords()
                 val filteredItems = items.filter { item ->
                     val text = "${item.title} ${item.excerpt}".lowercase()
                     val authorClean = item.author?.trim()?.lowercase()?.removePrefix("@") ?: ""
@@ -640,6 +638,7 @@ class FeedRepository(
 
     /** Custom Feed Search Pipeline — used by manual search and the per-sync creator sampling. */
     suspend fun searchCustomFeed(query: String, filterMode: String?): List<String> = withContext(Dispatchers.IO) {
+        if (!com.noslop.app.ClearnetFeature.enabled) return@withContext emptyList()
         if (!isAggregatorEnabled()) return@withContext emptyList()
 
         // --- NOSLOP_TOR_GATE_UI_V1 --- see refreshFeeds
@@ -647,6 +646,7 @@ class FeedRepository(
             Logger.warn(TAG, "Tor not ready — skipping search rather than fetching outside Tor")
             return@withContext emptyList()
         }
+        com.noslop.app.feeds.SourceFilters.current = preferencesRepository.getSourceFilters()
         Logger.info(TAG, "Starting custom search for query: ${Logger.redact(query)} and filter: $filterMode")
 
         try {
@@ -685,13 +685,12 @@ class FeedRepository(
     }
 
     /**
-     * Stores the search results that pass the negative keywords (the content floor and the user's own
-     * block list) and returns their ids, in the order the sources gave them. Shared by both searches.
+     * Stores the search results that pass the negative keywords and returns their ids, in the order the
+     * sources gave them. Shared by both searches.
      */
     private suspend fun storeSearchResults(query: String, apiItems: List<FeedItem>): List<String> {
         if (apiItems.isEmpty()) return emptyList()
-        val userNegative = preferencesRepository.getUserNegativeKeywords().map { it.lowercase() }
-        val allNegative = (OFFICIAL_NEGATIVE_KEYWORDS + userNegative).distinct()
+        val allNegative = preferencesRepository.getActiveKeywords()
 
         val filteredApiItems = apiItems.filter { item ->
             val text = "${item.title} ${item.excerpt}".lowercase()
@@ -717,12 +716,14 @@ class FeedRepository(
         cursor: com.noslop.app.feeds.PublicApiService.SearchCursor,
         firstPage: Boolean
     ): List<String> = withContext(Dispatchers.IO) {
+        if (!com.noslop.app.ClearnetFeature.enabled) return@withContext emptyList()
         if (!isAggregatorEnabled()) return@withContext emptyList()
         // --- NOSLOP_TOR_GATE_UI_V1 --- see refreshFeeds
         if (!com.noslop.app.net.HttpClientProvider.awaitNetworkReady(60_000L)) {
             Logger.warn(TAG, "Tor not ready — skipping search rather than fetching outside Tor")
             return@withContext emptyList()
         }
+        com.noslop.app.feeds.SourceFilters.current = preferencesRepository.getSourceFilters()
         val category = userSearchCategory(filterMode)
         if (!firstPage && !cursor.hasMore(category)) return@withContext emptyList()
         Logger.info(TAG, "Search ${if (firstPage) "first page" else "next page"} for query: ${Logger.redact(query)} and filter: $filterMode")
@@ -759,14 +760,20 @@ class FeedRepository(
     fun searchHasMorePages(filterMode: String?, cursor: com.noslop.app.feeds.PublicApiService.SearchCursor): Boolean =
         cursor.hasMore(userSearchCategory(filterMode))
 
-    /** Check if the clearnet aggregator is enabled (true by default). */
-    suspend fun isAggregatorEnabled(): Boolean = withContext(Dispatchers.IO) {
-        val setting = appSettingDao.getSetting("enable_aggregator")
-        return@withContext setting == null || setting == "true"
+    /**
+     * Check if the clearnet aggregator is enabled (true by default). Always false in a build without it
+     * (NOSLOP_CLEARNET_BUILD_SWITCH_V1); the stored switch is kept for a later build that has it.
+     */
+    suspend fun isAggregatorEnabled(): Boolean {
+        if (!com.noslop.app.ClearnetFeature.enabled) return false
+        return withContext(Dispatchers.IO) {
+            com.noslop.app.ClearnetFeature.aggregatorOn(appSettingDao.getSetting("enable_aggregator"))
+        }
     }
 
-    /** Enable or disable the clearnet aggregator. */
+    /** Enable or disable the clearnet aggregator. Does nothing in a build without it. */
     suspend fun setAggregatorEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
+        if (!com.noslop.app.ClearnetFeature.enabled) return@withContext
         appSettingDao.insertSetting(AppSetting("enable_aggregator", enabled.toString()))
         if (!enabled) {
             cancelSync()

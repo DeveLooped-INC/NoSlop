@@ -57,13 +57,21 @@ fun OnboardingScreen(
     onComplete: () -> Unit
 ) {
     var currentStep by remember { mutableStateOf(1) }
+    // NOSLOP_CLEARNET_BUILD_SWITCH_V1: the pages this build shows, in order (see [onboardingSteps]).
+    val steps = remember { onboardingSteps(com.noslop.app.ClearnetFeature.enabled) }
+    val stepKey = steps[(currentStep - 1).coerceIn(0, steps.size - 1)]
+    val lastStep = steps.size
     var handleText by remember { mutableStateOf("") }
     val selectedInterests = remember { mutableStateListOf<String>() }
     val selectedMusicGenres = remember { mutableStateListOf<String>() }
     val selectedVideoGenres = remember { mutableStateListOf<String>() }
     val selectedSources = remember { mutableStateListOf<BuiltInSource>() }
     var creatorKeywordsText by remember { mutableStateOf("") }
-    
+    // NOSLOP_MESH_TOPICS_V1: the "mesh" page's choices, saved when it is left forwards.
+    var meshCategories by remember { mutableStateOf(emptyList<String>()) }
+    var meshGenres by remember { mutableStateOf(emptyList<String>()) }
+    var meshTagsText by remember { mutableStateOf("") }
+
     val mnemonic by viewModel.mnemonic.collectAsState()
     val localKeys by viewModel.localKeys.collectAsState()
     val isUsingInsecureStorage by viewModel.isUsingInsecureStorage.collectAsState()
@@ -125,13 +133,13 @@ fun OnboardingScreen(
                     modifier = Modifier.padding(top = 4.dp, bottom = 24.dp)
                 )
 
-                // 9-dot step indicators
+                // One dot per page this build shows
                 Row(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    repeat(8) { index ->
+                    repeat(steps.size) { index ->
                         Box(
                             modifier = Modifier
                                 .padding(horizontal = 4.dp)
@@ -151,13 +159,13 @@ fun OnboardingScreen(
                     .padding(vertical = 24.dp),
                 contentAlignment = Alignment.Center
             ) {
-                when (currentStep) {
-                    1 -> Step1Welcome(viewModel = viewModel, onComplete = onComplete)
-                    2 -> Step2Language(
+                when (stepKey) {
+                    "welcome" -> Step1Welcome(viewModel = viewModel, onComplete = onComplete)
+                    "language" -> Step2Language(
                         currentLanguage = appLanguage,
                         onLanguageSelect = { code -> viewModel.updateAppLanguage(code) }
                     )
-                    3 -> Step3Identity(
+                    "identity" -> Step3Identity(
                         handle = handleText,
                         onHandleChange = { handleText = it },
                         mnemonic = mnemonic,
@@ -169,19 +177,27 @@ fun OnboardingScreen(
                             Toast.makeText(context, com.noslop.app.util.LanguageManager.translate("Mnemonic copied to clipboard"), Toast.LENGTH_SHORT).show()
                         }
                     )
-                    4 -> Step4Interests(
+                    "mesh" -> StepMeshPreferences(
+                        categories = meshCategories,
+                        genres = meshGenres,
+                        tagsText = meshTagsText,
+                        onCategoriesChange = { meshCategories = it },
+                        onGenresChange = { meshGenres = it },
+                        onTagsTextChange = { meshTagsText = it }
+                    )
+                    "interests" -> Step4Interests(
                         selectedInterests = selectedInterests,
                         onToggleInterest = { interest ->
                             if (selectedInterests.contains(interest)) selectedInterests.remove(interest)
                             else selectedInterests.add(interest)
                         }
                     )
-                    5 -> Step5Creators(
+                    "creators" -> Step5Creators(
                         selectedInterests = selectedInterests,
                         creatorKeywords = creatorKeywordsText,
                         onCreatorKeywordsChange = { creatorKeywordsText = it }
                     )
-                    6 -> Step6Genres(
+                    "genres" -> Step6Genres(
                         interests = selectedInterests,
                         selectedMusicGenres = selectedMusicGenres,
                         selectedVideoGenres = selectedVideoGenres,
@@ -194,7 +210,7 @@ fun OnboardingScreen(
                             else selectedVideoGenres.add(genre)
                         }
                     )
-                    7 -> Step7Feeds(
+                    "feeds" -> Step7Feeds(
                         interests = selectedInterests,
                         selectedSources = selectedSources,
                         onToggleSource = { src ->
@@ -202,7 +218,7 @@ fun OnboardingScreen(
                             else selectedSources.add(src)
                         }
                     )
-                    8 -> Step8FeedMix(
+                    "mix" -> Step8FeedMix(
                         viewModel = viewModel
                     )
                 }
@@ -214,7 +230,7 @@ fun OnboardingScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (currentStep > 1 && currentStep <= 8) {
+                if (currentStep > 1) {
                     Button(
                         onClick = { currentStep-- },
                         colors = ButtonDefaults.buttonColors(
@@ -235,25 +251,28 @@ fun OnboardingScreen(
                     Spacer(modifier = Modifier.width(1.dp))
                 }
 
-                val canProceed = when (currentStep) {
-                    1 -> true
-                    2 -> true
-                    3 -> handleText.isNotBlank() && mnemonic != null
-                    4 -> selectedInterests.isNotEmpty()
-                    5 -> true
-                    6 -> true
-                    7 -> selectedSources.isNotEmpty()
-                    8 -> true
-                    else -> false
+                val canProceed = when (stepKey) {
+                    "identity" -> handleText.isNotBlank() && mnemonic != null
+                    "interests" -> selectedInterests.isNotEmpty()
+                    "feeds" -> selectedSources.isNotEmpty()
+                    else -> true
                 }
 
-                if (currentStep <= 8) {
+                if (currentStep <= lastStep) {
                     Button(
                         onClick = {
-                            if (currentStep == 5 && creatorKeywordsText.isNotBlank()) {
+                            if (stepKey == "mesh") {
+                                viewModel.setMeshPreferences(
+                                    com.noslop.app.data.MeshPreferences(
+                                        meshCategories, meshGenres,
+                                        com.noslop.app.data.MeshTopics.parseTags(meshTagsText, com.noslop.app.data.MeshTopics.MAX_PREFERENCES)
+                                    )
+                                )
+                            }
+                            if (stepKey == "creators" && creatorKeywordsText.isNotBlank()) {
                                 viewModel.triggerBackgroundCreatorPreFetch(creatorKeywordsText)
                             }
-                            if (currentStep == 8) {
+                            if (currentStep == lastStep) {
                                 viewModel.completeOnboarding(
                                     handleText, 
                                     selectedSources, 
@@ -280,18 +299,27 @@ fun OnboardingScreen(
                             .height(50.dp)
                             .testTag("onboarding_next_button")
                     ) {
-                        Text(if (currentStep == 8) "Finish".tr else "Continue".tr,
+                        Text(if (currentStep == lastStep) "Finish".tr else "Continue".tr,
                             fontWeight = FontWeight.Bold,
                             color = if (canProceed) PrimaryBlack else TextMuted
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Icon(if (currentStep == 8) Icons.Default.Check else Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next".tr)
+                        Icon(if (currentStep == lastStep) Icons.Default.Check else Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next".tr)
                     }
                 }
             }
         }
     }
 }
+
+/**
+ * NOSLOP_CLEARNET_BUILD_SWITCH_V1 — the onboarding pages, by key, in order. The clearnet pages (interests,
+ * creators, genres, feeds, content mix) only set up the aggregator, so a build without it skips them.
+ * NOSLOP_MESH_TOPICS_V1: the mesh preferences page ("mesh") comes in every build, after the identity.
+ */
+internal fun onboardingSteps(clearnetBuilt: Boolean): List<String> =
+    listOf("welcome", "language", "identity", "mesh") +
+        if (clearnetBuilt) listOf("interests", "creators", "genres", "feeds", "mix") else emptyList()
 
 @Composable
 fun Step1Welcome(viewModel: NoSlopViewModel, onComplete: () -> Unit) {
@@ -357,7 +385,11 @@ fun Step1Welcome(viewModel: NoSlopViewModel, onComplete: () -> Unit) {
             Triple(
                 Icons.Default.Tune,
                 "Your Feed, Zero Algorithms",
-                "Follow creators on the mesh and read the open web through a tracker-free aggregator you control."
+                if (com.noslop.app.ClearnetFeature.enabled) {
+                    "Follow creators on the mesh and read the open web through a tracker-free aggregator you control."
+                } else {
+                    "Follow creators on the mesh and choose what reaches you. No ads, no trackers, no algorithms."
+                }
             )
         )
     }

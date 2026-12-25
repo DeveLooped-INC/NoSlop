@@ -532,7 +532,7 @@ object YouTubeInternalClient {
         val userAgent: String
     )
     
-    private fun buildPlayerPayload(videoId: String, config: InnerTubeClientConfig): JsonObject {
+    internal fun buildPlayerPayload(videoId: String, config: InnerTubeClientConfig, visitorData: String? = null): JsonObject {
         val payload = JsonObject()
         val context = JsonObject()
         val clientNode = JsonObject()
@@ -541,20 +541,18 @@ object YouTubeInternalClient {
         clientNode.addProperty("hl", "en")
         clientNode.addProperty("gl", "US")
         clientNode.addProperty("utcOffsetMinutes", 0)
+        // NOSLOP_YT_VISITOR_DATA_V1 — without it VISIONOS is refused ("Sign in to confirm you're not a bot").
+        if (visitorData != null) clientNode.addProperty("visitorData", visitorData)
 
         when (config.clientName) {
-            "TVHTML5_SIMPLY_EMBEDDED_PLAYER" -> {
-                clientNode.addProperty("clientScreen", "WATCH")
-                val thirdParty = JsonObject()
-                thirdParty.addProperty("embedUrl", "https://www.youtube.com/")
-                context.add("thirdParty", thirdParty)
-            }
-            "ANDROID" -> {
-                clientNode.addProperty("androidSdkVersion", 30)
-                clientNode.addProperty("osName", "Android")
-                clientNode.addProperty("osVersion", "11")
-                clientNode.addProperty("deviceMake", "Google")
-                clientNode.addProperty("deviceModel", "Pixel 7")
+            // --- NOSLOP_YT_VISIONOS_V1 ---
+            // The Apple Vision Pro app, as yt-dlp sends it (_base.py 'visionos'). The device fields are
+            // part of the identity.
+            "VISIONOS" -> {
+                clientNode.addProperty("deviceMake", "Apple")
+                clientNode.addProperty("deviceModel", "RealityDevice17,1")
+                clientNode.addProperty("osName", "visionOS")
+                clientNode.addProperty("osVersion", "26.5.23O471")
             }
             // --- NOSLOP_INNERTUBE_CLIENTS_V1 ---
             // The living-room client. Deliberately no thirdParty/embedUrl node:
@@ -562,24 +560,6 @@ object YouTubeInternalClient {
             // endpoint treat it as the embedded variant.
             "TVHTML5" -> {
                 clientNode.addProperty("clientScreen", "WATCH")
-            }
-            // Quest YouTube app. The device fields are not cosmetic — the
-            // player endpoint rejects the client if they do not describe a real
-            // VR device.
-            "ANDROID_VR" -> {
-                clientNode.addProperty("androidSdkVersion", 32)
-                clientNode.addProperty("osName", "Android")
-                clientNode.addProperty("osVersion", "12")
-                clientNode.addProperty("deviceMake", "Oculus")
-                clientNode.addProperty("deviceModel", "Quest 3")
-            }
-            "IOS" -> {
-                clientNode.addProperty("deviceMake", "Apple")
-                clientNode.addProperty("deviceModel", "iPhone16,2")
-                // "iPhone", not "iOS" — the real client sends the device family
-                // here and the endpoint checks it.
-                clientNode.addProperty("osName", "iPhone")
-                clientNode.addProperty("osVersion", "18.3.2.22D82")
             }
             "WEB" -> {
                 clientNode.addProperty("clientScreen", "WATCH")
@@ -590,7 +570,7 @@ object YouTubeInternalClient {
         payload.add("context", context)
         payload.addProperty("videoId", videoId)
 
-        if (config.clientName.contains("TV") || config.clientName.contains("WEB")) {
+        if (config.clientName.contains("TV") || config.clientName.contains("WEB") || config.clientName == "VISIONOS") {
             val playbackContext = JsonObject()
             val contentPlaybackContext = JsonObject()
             contentPlaybackContext.addProperty("html5Preference", "HTML5_PREF_WANTS")
@@ -612,7 +592,8 @@ object YouTubeInternalClient {
         return payload
     }
 
-    // Evaluate up to 4 configs before advancing circuit nonce (ensures ANDROID_VR format 18 is evaluated)
+    // On the last attempts, every client is asked before the circuit nonce advances (the roster is
+    // shorter than this since NOSLOP_YT_VISIONOS_V1, so a refusal by all of them moves on).
     private const val EXIT_BLOCKED_THRESHOLD = 4
 
     private fun extractFormatStreamUrl(obj: JsonObject): Pair<String, Int>? {
@@ -674,9 +655,12 @@ object YouTubeInternalClient {
 
 
 
-    private fun extractUrlFromPlayerResponse(root: JsonObject, quality: String): String? {
+    internal fun extractUrlFromPlayerResponse(
+        root: JsonObject,
+        quality: String,
+        isTor: Boolean = com.noslop.app.net.HttpClientProvider.useTorForClearnet
+    ): String? {
         val streamingData = root.getAsJsonObject("streamingData") ?: return null
-        val isTor = com.noslop.app.net.HttpClientProvider.useTorForClearnet
 
         // 1. Progressive formats (single muxed stream, e.g. itag 18 / 22).
         val formats = streamingData.getAsJsonArray("formats")
@@ -790,6 +774,55 @@ object YouTubeInternalClient {
     // ceiling.
     private const val RESOLVE_BUDGET_MS = 60_000L
 
+    // --- NOSLOP_YT_VISIONOS_V1 ---
+    // The client asked first: no PO token and no player JavaScript needed, HLS (H.264 + AAC) offered.
+    internal val VISIONOS_CLIENT = InnerTubeClientConfig("VISIONOS", "101", "1.02", "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15")
+
+    /** A player request for [config], with the circuit's visitor id when there is one. */
+    private fun playerRequest(videoId: String, config: InnerTubeClientConfig, visitorData: String?): Request {
+        val requestBody = buildPlayerPayload(videoId, config, visitorData).toString().toRequestBody(jsonMediaType)
+        val requestBuilder = Request.Builder()
+            .url(playerEndpoint())
+            .header("Content-Type", "application/json")
+            .header("X-YouTube-Client-Name", config.clientId)
+            .header("X-YouTube-Client-Version", config.clientVersion)
+            .header("X-Goog-Api-Format-Version", "2")
+            .header("User-Agent", config.userAgent)
+            .post(requestBody)
+        if (visitorData != null) requestBuilder.header("X-Goog-Visitor-Id", visitorData)
+        if (config.clientName.contains("TV") || config.clientName.contains("WEB") || config.clientName.contains("EMBED")) {
+            requestBuilder.header("Origin", "https://www.youtube.com")
+            requestBuilder.header("Referer", "https://www.youtube.com/")
+        }
+        return requestBuilder.build()
+    }
+
+    /**
+     * NOSLOP_YT_VISITOR_DATA_V1 — the visitor id for one circuit (Tor) or one video (direct), fetched over
+     * that same [client]. First from sw.js_data; if that fails, from the answer to a request without one
+     * (YouTube puts a fresh id in every answer's responseContext). Null when neither works. A network
+     * failure is thrown: the circuit is dead, and asking it for the player too would spend the budget twice.
+     */
+    @Throws(java.io.IOException::class)
+    private fun visitorDataFor(videoId: String, circuit: String, client: okhttp3.OkHttpClient): String? {
+        YouTubeVisitorData.cached(circuit)?.let { return it }
+        YouTubeVisitorData.fetch(client)?.let {
+            YouTubeVisitorData.remember(circuit, it)
+            return it
+        }
+        return try {
+            client.newCall(playerRequest(videoId, VISIONOS_CLIENT, null)).execute().use { response ->
+                val body = if (response.isSuccessful) response.body?.string() else null
+                val learned = body?.let { YouTubeVisitorData.fromAnswer(gson.fromJson(it, JsonObject::class.java)) }
+                if (learned != null) YouTubeVisitorData.remember(circuit, learned)
+                learned
+            }
+        } catch (e: com.google.gson.JsonParseException) {
+            Logger.warn(TAG, "No visitor data on circuit ${Logger.redact(circuit)}: ${e.message}")
+            null
+        }
+    }
+
     suspend fun resolveStreamUrl(videoId: String, quality: String = "high", canRotateCircuit: Boolean = true): String? {
         if (canRotateCircuit) return resolveWithPermit(videoId, quality, canRotateCircuit)
         if (isKnownUnplayable(videoId)) return null
@@ -883,21 +916,24 @@ object YouTubeInternalClient {
         // and the network is demonstrably fine, compare this list against
         // theirs before doing anything else. Re-check the ordering against a
         // fresh capture at the same time: which client answers changes.
+        //
+        // --- NOSLOP_YT_VISIONOS_V1 (2026-12-18) ---
+        // From about 2026-12-08 no video started. Measured from the owner's PC
+        // (TECHNICAL_REFERENCE §16.85): ANDROID and IOS answer OK but only with
+        // adaptiveFormats that carry no address (SABR only), ANDROID_VR 1.65.10's
+        // itag 18 answers 403 (PO token), TVHTML5_SIMPLY_EMBEDDED_PLAYER gets
+        // HTTP 403, and VISIONOS and ANDROID_VR are refused unless the request
+        // has visitor data. VISIONOS with visitor data plays: HLS, manifest,
+        // variants and segments all 200. The clients that can only say OK with
+        // nothing playable are removed: over Tor such an answer counts toward
+        // calling a playable video dead (MAX_PASSES_WITHOUT_STREAM). TVHTML5
+        // stays as the one fallback that has produced streams before.
         val configs = YouTubePlayability.winnerFirst(listOf(
-            InnerTubeClientConfig("ANDROID", "3", "21.26.364", "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip"),
+            VISIONOS_CLIENT,
             InnerTubeClientConfig(
                 "TVHTML5", "7", "7.20250312.16.00",
                 "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.master.0 (unlike Gecko) Starboard/17"
-            ),
-            InnerTubeClientConfig(
-                "ANDROID_VR", "28", "1.62.27",
-                "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12; GB) gzip"
-            ),
-            InnerTubeClientConfig(
-                "IOS", "5", "20.10.4",
-                "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
-            ),
-            InnerTubeClientConfig("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "85", "2.0", "Mozilla/5.0 (PlayStation; PlayStation 4/12.02) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15")
+            )
         )) { it.clientName == lastWinningClient }
         
         var streamNonce = videoStreamNonces.getOrPut(videoId) { 0 }
@@ -913,6 +949,19 @@ object YouTubeInternalClient {
             attempt++
             val currentStreamId = if (isTor) "yt_${videoId}_$streamNonce" else videoId
             val activePlayerClient = playerClient(currentStreamId)
+            // NOSLOP_YT_VISITOR_DATA_V1 — a fresh visitor id for each circuit, fetched over it; never reused
+            // on another circuit, which would link circuits stream isolation keeps apart.
+            val visitorData = try {
+                visitorDataFor(videoId, currentStreamId, activePlayerClient)
+            } catch (e: java.io.IOException) {
+                Logger.warn(TAG, "Circuit ${Logger.redact(currentStreamId)} failed before the player request (${e.message})")
+                if (isTor) {
+                    streamNonce = videoStreamNonces.compute(videoId) { _, n -> (n ?: 0) + 1 }
+                    continue
+                }
+                null
+            }
+            if (visitorData == null) Logger.warn(TAG, "No visitor data on circuit ${Logger.redact(currentStreamId)}; VISIONOS is likely to be refused")
             var refusedThisAttempt = 0
             var answeredWithoutStream = 0
             for (config in configs) {
@@ -921,25 +970,7 @@ object YouTubeInternalClient {
                     return@withContext null
                 }
                 try {
-                    val payload = buildPlayerPayload(videoId, config)
-                    val payloadStr = payload.toString()
-                    val requestBody = payloadStr.toRequestBody(jsonMediaType)
-
-                    val requestBuilder = Request.Builder()
-                        .url(playerEndpoint())
-                        .header("Content-Type", "application/json")
-                        .header("X-YouTube-Client-Name", config.clientId)
-                        .header("X-YouTube-Client-Version", config.clientVersion)
-                        .header("X-Goog-Api-Format-Version", "2")
-                        .header("User-Agent", config.userAgent)
-                        .post(requestBody)
-
-                    if (config.clientName.contains("TV") || config.clientName.contains("WEB") || config.clientName.contains("EMBED")) {
-                        requestBuilder.header("Origin", "https://www.youtube.com")
-                        requestBuilder.header("Referer", "https://www.youtube.com/")
-                    }
-
-                    var response = activePlayerClient.newCall(requestBuilder.build()).execute()
+                    var response = activePlayerClient.newCall(playerRequest(videoId, config, visitorData)).execute()
                     
                     if (response.isSuccessful) {
                         val bodyStr = response.body?.string()

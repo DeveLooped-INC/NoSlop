@@ -1,6 +1,9 @@
 # NoSlop proxy Worker
 
-YouTube and Jamendo sometimes refuse Tor exits. The official builds don't use a
+YouTube and Jamendo sometimes refuse Tor exits. (Since December 2026 YouTube refuses them
+all, and the app asks YouTube for nothing while Route Clearnet via Tor is on; YouTube search
+then goes through the Worker only with Tor off, where it hides your IP address from YouTube's
+search.) The official builds don't use a
 proxy; they go to those sites directly. If direct requests fail often for you, run this
 Cloudflare Worker and enter its address and secret in the app's Settings (Custom API Proxy
 URL and Custom API Proxy Secret). The app then sends two kinds of request through it,
@@ -58,8 +61,8 @@ and the old one as `PROXY_SECRET_PREVIOUS`, ship a build with the new key, and r
 
 On the Workers Free plan an account has 100,000 requests a day. Each install refreshes
 its feed many times a day, so a few hundred active installs can use that up. The app
-keeps working when the Worker refuses (it goes direct), but YouTube over Tor
-work less often then.
+keeps working when the Worker refuses (it goes direct), but Jamendo over Tor
+works less often then.
 
 The Cache API only works when the Worker has a custom domain. On `*.workers.dev`
 every response has `X-Proxy-Cache: MISS`.

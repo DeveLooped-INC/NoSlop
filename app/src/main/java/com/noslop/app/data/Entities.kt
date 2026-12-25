@@ -70,7 +70,13 @@ data class Peer(
     val pendingNonce: String? = null,
     val pendingEncKey: String? = null,
     /** Safety fingerprint the user confirmed out-of-band; stale as soon as either key changes. */
-    val verifiedFingerprint: String? = null
+    val verifiedFingerprint: String? = null,
+    /**
+     * NOSLOP_MESH_TOPICS_V1: the category, genres, flair and tags from the peer's last signed
+     * ANNOUNCE_DISCOVERABLE (form v3), as JSON ([MeshTopics.toJson]); null when it announced none. Read
+     * with [topics]. Schema version 20.
+     */
+    val creatorTopics: String? = null
 ) {
     /**
      * A direct, consented, non-temporary contact. This is the single rule for

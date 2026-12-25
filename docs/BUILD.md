@@ -149,7 +149,26 @@ NOSLOP_ENABLE_HUB=true ./gradlew :app:assembleGithubDebug
 
 Without it there is no HUBs tab, the Alerts icon sits in the bottom menu on every page, and the app ignores any Hub it was linked to before (the link is kept for a later build with the HUB). The value is read at configuration time, so change it with a clean build or `--rerun-tasks` if Gradle reuses an old `BuildConfig`. It is a compile-time constant: a release build without the HUB has no Hub code at all (R8 removes it, with the SSH installer). See `docs/TECHNICAL_REFERENCE.md` §16.40 and §16.79.
 
-The GitHub release APK is built with the HUB (owner decision, 2026-12-04). The Hub itself is [HAI-Net](https://github.com/DeveLooped-INC/hai), which Deploy HUB clones and builds on your server.
+**Clearnet aggregator (on by default).** The clearnet aggregator (the feed sources and public APIs, the
+background feed sync, the clearnet search, and the onboarding pages and settings that only set it up)
+is left out when you ask for it:
+
+```bash
+NOSLOP_ENABLE_CLEARNET=false ./gradlew :app:assembleGithubRelease
+./gradlew -PNOSLOP_ENABLE_CLEARNET=false :app:assembleGithubRelease
+```
+
+Such a build is the mesh alone: onboarding ends at the mesh preferences page, Settings → Content has
+only the mesh group (Mesh Preferences, Mesh Filters), and the feed shows mesh posts. Clearnet links
+that contacts share on the mesh still show and play. Like the HUB switch it is a compile-time constant
+read at configuration time (use `--rerun-tasks` after changing it), so R8 drops what the gates cut off.
+See `docs/TECHNICAL_REFERENCE.md` §16.83. The owner's `release.sh` has both switches (NoSlop menu `h`
+and `c`; `NOSLOP_ENABLE_HUB=… NOSLOP_ENABLE_CLEARNET=… ./release.sh …` for one run) and names every
+build for what it has: `NoSlop-<version>-<release|debug>[-HUB][-Clearnet].apk` in a folder
+`NoSlop-<version>[-HUB][-Clearnet]` (mesh only has no suffix; §8.3). Run the unit tests with each value you
+release (`NOSLOP_ENABLE_CLEARNET=false ./gradlew testGithubDebugUnitTest --rerun-tasks`).
+
+The GitHub release APK is built with the HUB (owner decision, 2026-12-04). Since 0.8.9-alpha the GitHub Release carries all four builds (mesh only, HUB, Clearnet, HUB + Clearnet), each as a release and a debug APK; the HUB + Clearnet release APK is the one earlier releases had. The Hub itself is [HAI-Net](https://github.com/DeveLooped-INC/hai), which Deploy HUB clones and builds on your server.
 
 ### Option B: Build the New KMP App
 This is the new Kotlin Multiplatform application currently under development in the `mvp/` directory. Note that this requires the `NOSLOP_STORE_FILE` property to be configured in your `~/.gradle/gradle.properties` for release builds.
@@ -225,15 +244,23 @@ Here are the top 5 common build/runtime issues and how to resolve them:
 drives the app itself and asks nothing while it runs. It needs `adb` and one phone or emulator with
 USB debugging on (or `-s SERIAL`).
 
+**An emulator can lose its network** when the computer sleeps or hibernates: its apps still start, but
+Tor stays at 0% ("Network is unreachable" in the log) and every check that needs Tor fails. Both check
+scripts say so in the failed Tor check (check 14). Cold-boot that emulator (`emulator -avd <name>
+-no-snapshot-load`, or Device Manager › Cold Boot Now) before running the checks again. Both scripts
+also stop the other NoSlop build on the device first (the debug app beside the release app), so only
+one Tor runs.
+
 ```bash
 scripts/device_checks.sh                                   # the NoSlop app installed now
-scripts/device_checks.sh --apk NoSlop-0.8.8-alpha.apk --hub yes   # install (data kept), then check
+scripts/device_checks.sh --apk NoSlop-0.8.9-alpha-release-HUB-Clearnet.apk --hub yes   # install (data kept), then check
 scripts/device_checks.sh --help                            # every option
 ```
 
 It force-stops the app, records a whole start and `--soak` seconds of the feed scrolling (it swipes
 on to a new item every ten seconds or so), opens Settings and the DMs tab itself, then prints PASS / FAIL / SKIP / INFO per check with the check list numbers in brackets, and leaves
-`report.txt`, `logcat.txt` and `crash.txt` in `./device-checks/<package>-<time>/`. It never
+`report.txt`, `logcat.txt` and `crash.txt` in `docs/testing/reports/<version>/device-checks/<time>-<kind>/`
+(git keeps only `report.txt`; `docs/testing/README.md` has the layout). It never
 uninstalls anything or clears data. `--monkey N` adds N random taps, which can press anything
 (Factory Reset included): a test phone only.
 
@@ -244,15 +271,31 @@ The owner's `release.sh` (kept outside the repository) calls it:
   no argument it checks the app installed now.
 * `./release.sh noslop ui [single|pair|trio|all] [release|debug]` (NoSlop menu → 7): the UI checks
   below, with this version's release APK (the default: what ships, and it answers check 110, that
-  R8 kept what the screens need) or its debug APK; reports in the release folder's `ui-checks/`.
+  R8 kept what the screens need) or its debug APK; reports in
+  `docs/testing/reports/<version>[-HUB][-Clearnet]/ui-checks/`, the build's flavour. APKs stay in the release folder.
 * `./release.sh noslop checklist [auto|ask|summary|commit]` (NoSlop menu → 8): this version's check
   list run, below.
-* `./release.sh noslop guided` (NoSlop menu → `s`): the step-through release. Status; version and
-  release notes (offers a bump); unit tests; the debug and the release APK; the device checks on
-  each; the UI checks on emulators with the release APK; the check list run (filled in from the
-  reports, then by you, then committed); then publishing (dev repo, public repo, tags) and the GitHub Release. Each step
-  asks first (Enter runs, `s` skips, `q` stops); a failed step offers retry, go on or stop. If any
-  step before publishing was skipped or failed, nothing is released until you type `RELEASE`.
+* `./release.sh noslop guided` (NoSlop menu → `s`): the step-through release (`NOSLOP_UNATTENDED_STEP_V1`).
+  The questions come first: the version (offers a bump; checks release-notes.md), whether to run the
+  device checks, whether to run the UI checks (each build starts fresh, which wipes NoSlop on all three
+  emulators: asked once, here), and whether to go through the manual checks at the end. The dev repo
+  must be clean and on its branch, or it stops now rather than at the end. Then it runs on its own:
+  the unit tests of the four builds (mesh only, HUB, Clearnet, HUB + Clearnet), their eight APKs, the
+  device checks on both APKs of each build, the UI checks on each build's release APK (all suites on
+  three emulators, fresh), and the check list run filled in from every build's reports and committed.
+  A failed step is noted and the run goes on; what needs its result (the checks of an APK that didn't
+  build) is skipped. Then a summary (a table per build, the check list, the eight APKs) and one
+  question: release the complete suite. With everything passed it is a yes; otherwise you type
+  `RELEASE`. That answer covers pushing the dev repo, the tag and the GitHub Release with all eight
+  APKs. Nothing is pushed, tagged or uploaded before it.
+* `./release.sh noslop guided mixed` (NoSlop menu → `m`): the same step-through with shorter UI checks
+  (`NOSLOP_MIXED_ROUNDS_V1`). In place of one full run per build it does two rounds with a different build
+  on each of three emulators. Round 1: A mesh only, B HUB, C Clearnet. Round 2: A HUB + Clearnet, B
+  Clearnet, C HUB + Clearnet. Together they run every build's one-device checks and use every build as
+  the phone in the middle that passes a public post on; they also show that the builds talk to each other. At
+  the end it gives the command that repeats each failed part with the same build on every emulator.
+  `./release.sh noslop mixed [1|2|both] [relay]` (menu → `u`) runs only the rounds, or with `relay` only their
+  last part, A in the middle.
   With several devices connected the device checks take the first emulator (after a y/n), never a
   phone unasked; `NOSLOP_DEVICE_SERIAL` (or `-s`) picks another.
 
@@ -263,7 +306,7 @@ and UI check reports proved, then asks you for the rest one check at a time; ans
 you go, so you can stop and carry on later.
 
 ```bash
-python3 scripts/checklist.py auto 0.8.8-alpha ~/releases/NoSlop/0.8.8-alpha device-checks ui-checks
+python3 scripts/checklist.py auto 0.8.8-alpha          # reads docs/testing/reports/ (or give folders)
 python3 scripts/checklist.py ask 0.8.8-alpha --needs "One phone"   # p pass, f fail, s skip, Enter later
 python3 scripts/checklist.py set 0.8.8-alpha 57 fail "ticks stay grey"
 python3 scripts/checklist.py summary 0.8.8-alpha                    # exit 0: nothing failed or open
@@ -282,12 +325,46 @@ curl -fsSL "https://get.maestro.mobile.dev" | bash           # once
 scripts/ui_checks.sh --suite single --apk <debug APK>       # one emulator, about 20 minutes
 scripts/ui_checks.sh --suite pair                            # two emulators, one to two hours
 scripts/ui_checks.sh --suite trio                            # three emulators, about an hour and a half
+scripts/ui_checks.sh --suite single --clearnet no --apk <APK built with NOSLOP_ENABLE_CLEARNET=false>
 scripts/ui_checks.sh --help                                  # every option
 ```
 
+`--clearnet no` tells the UI checks the build has no clearnet aggregator: onboarding must end at the
+mesh preferences page, Settings → Content must have no clearnet group (check 114), and the feed and
+Saved steps, which wait for clearnet items, are skipped. `release.sh` passes it from
+`NOSLOP_ENABLE_CLEARNET`. The one-device suite also saves and clears Mesh Preferences (117);
+onboarding leaves the mesh preferences empty, so the two- and three-device suites' posts are never
+filtered.
+
+Steps on different emulators run at the same time where they don't wait for each other: the emulators
+are set up side by side, and two emulators waiting for the same post, group message or new title wait
+together. With all the suites on three emulators (`--suite all`, what `release.sh` runs) the one-device
+suite runs on C while A and B do the two-device suite, and the three-device suite follows once both are
+done (C keeps the identity it onboarded with): one run on three emulators covers every check, in about
+the time of the longer of the first two suites plus the third. During development, `--reuse` starts from
+the identities and contacts the last run of that app left on the emulators (checked first; whatever is
+gone is set up fresh, asking first), which saves the onboarding, the wait for Tor and connecting:
+
+```bash
+scripts/ui_checks.sh --suite trio --reuse          # keeps A, B, C and their contacts from the last run
+scripts/ui_checks.sh --package com.noslop.app.debug --saved   # what --reuse would start from
+scripts/ui_checks.sh --suite all --no-animations   # animations off on the emulators for the run
+```
+
+With a different build on each emulator (`--build-a`, `--build-b`, `--build-c`, each with its `--apk-a`,
+`--apk-b`, `--apk-c`), a last part puts A in the middle: C removes B (gone on both phones), C and A
+connect, and B's public post must reach C through A. The app's package and signature are the same in the
+four builds, so installing one over another keeps working.
+
+A release run starts fresh (`release.sh`'s step-through never passes `--reuse`, and passes `--yes`
+after asking once at its start); `release.sh` asks whether to reuse when you start the UI checks from
+its menu and something is saved for that app.
+`--no-animations` (release.sh: `NOSLOP_UI_NO_ANIMATIONS=true`) makes the steps faster and steadier, but
+the app is then not seen as its users see it.
+
 ### 8.1 Bump the version
 
-In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` (the current form is `0.8.8-alpha`; both flavours share these two values, and Play refuses a `versionCode` it has already seen, so never reuse one). Update the badge in `README.md` and the version in `docs/TECHNICAL_REFERENCE.md` (the header and §12).
+In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` (the current form is `0.8.9-alpha`; both flavours share these two values, and Play refuses a `versionCode` it has already seen, so never reuse one). Update the badge in `README.md` and the version in `docs/TECHNICAL_REFERENCE.md` (the header and §12).
 
 Then run the unit tests:
 
@@ -426,20 +503,26 @@ Releases are published on the public repository, [DeveLooped-INC/NoSlop](https:/
 
 Sign with the same keystore as every earlier release. Android refuses an update signed with another key, and so does the app's own certificate check.
 
+A release carries eight APKs, one per build: `NoSlop-<version>-<release|debug>[-HUB][-Clearnet].apk`
+(mesh only has no suffix), each with its `.sha256`. The owner's `release.sh` builds and uploads them
+(NoSlop menu `s`, `f` or 11). By hand, for one build (here HUB + Clearnet):
+
 ```bash
-VERSION=0.8.8-alpha   # the versionName from app/build.gradle.kts
-NOSLOP_ENABLE_HUB=true ./gradlew clean :app:assembleGithubRelease
-cp app/build/outputs/apk/github/release/NoSlop-github-release.apk NoSlop-$VERSION.apk
-sha256sum NoSlop-$VERSION.apk > NoSlop-$VERSION.apk.sha256
-gh release create v$VERSION NoSlop-$VERSION.apk NoSlop-$VERSION.apk.sha256 --repo DeveLooped-INC/NoSlop --title "NoSlop $VERSION" --notes-file release-notes.md
+VERSION=0.8.9-alpha   # the versionName from app/build.gradle.kts
+NOSLOP_ENABLE_HUB=true NOSLOP_ENABLE_CLEARNET=true ./gradlew clean :app:assembleGithubRelease
+cp app/build/outputs/apk/github/release/NoSlop-github-release.apk NoSlop-$VERSION-release-HUB-Clearnet.apk
+sha256sum NoSlop-$VERSION-release-HUB-Clearnet.apk > NoSlop-$VERSION-release-HUB-Clearnet.apk.sha256
+gh release create v$VERSION NoSlop-$VERSION-release-HUB-Clearnet.apk NoSlop-$VERSION-release-HUB-Clearnet.apk.sha256 --repo DeveLooped-INC/NoSlop --title "NoSlop $VERSION" --notes-file release-notes.md
+# then the other seven builds the same way, with: gh release upload v$VERSION <apk> <apk>.sha256 --repo DeveLooped-INC/NoSlop
 ```
 
 * **Keep the version in the tag.** The app reads it from the tag (for example `v0.8.3-alpha`); the tag must match `versionName`.
 * **Don't mark it as a pre-release or a draft.** The app asks GitHub for `/releases/latest`, which skips both.
-* **Upload one `.apk`.** The app takes the first one it finds.
-* **Upload the `.sha256`.** Any name ending in `.sha256` works, and a file named after the APK wins. The app can also read a digest from the release notes. Without a checksum, it refuses the download.
+* **Name each APK for its build** (`NOSLOP_FLAVOUR_UPDATES_V1`, `docs/TECHNICAL_REFERENCE.md` §15.2). From 0.8.9-alpha the app downloads only the APK whose name ends in its own build, `-release-HUB-Clearnet.apk` say; a release without its build offers it no update.
+* **The HUB + Clearnet release APK goes up first, with the release.** Apps before 0.8.9-alpha take the first APK the release lists, and they are all that build.
+* **Upload each `.sha256`, named after its APK** (`<apk>.sha256`). A release's only checksum is accepted whatever its name; with several, only the one named after the APK. The app reads a digest from the release notes only when the release has one APK. Without a checksum, it refuses the download.
 * **No bare 64-hex-digit string in `release-notes.md`.** When the `.sha256` asset can't be fetched, the app takes the first such string in the notes as the checksum, so the signing fingerprint is written there with colons only. `ReleaseNotesDigestTest` checks this.
-* **Check the signature before publishing:** `apksigner verify --print-certs NoSlop-$VERSION.apk` must show `SHA-256 digest: 1219fe23d8b7393f48284931cd44aab7103e2ff98853b90b5b4c985bfabe2bc1`, the fingerprint in `README.md` and `SECURITY.md`.
+* **Check the signature before publishing:** `apksigner verify --print-certs NoSlop-$VERSION-release-HUB-Clearnet.apk` (each release APK) must show `SHA-256 digest: 1219fe23d8b7393f48284931cd44aab7103e2ff98853b90b5b4c985bfabe2bc1`, the fingerprint in `README.md` and `SECURITY.md`.
 * Keep `app/build/outputs/mapping/githubRelease/mapping.txt` for this version.
 
 ### 8.4 noslop.me

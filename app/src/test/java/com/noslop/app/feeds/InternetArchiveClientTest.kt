@@ -19,6 +19,20 @@ class InternetArchiveClientTest {
         assertNull(InternetArchiveClient.firstText(null))
     }
 
+    // NOSLOP_ARCHIVE_PLAYED_DOWN_V1
+    @Test
+    fun theDefaultListsSkipWhatTheArchivePlaysDown_unlessSwitchedOff() {
+        val noReligion = SourceFilters(religion = false)
+        assertEquals("mediatype:movies AND -collection:(deemphasize OR loggedin)", InternetArchiveClient.browseQuery("mediatype:movies", noReligion))
+        assertEquals("mediatype:movies", InternetArchiveClient.browseQuery("mediatype:movies", noReligion.copy(archivePlayedDown = false)))
+        assertEquals(
+            "mediatype:movies AND -collection:(spiritualityandreligion OR opensource_religionvideo OR audio_religion OR audio_sermons)",
+            InternetArchiveClient.browseQuery("mediatype:movies", SourceFilters(archivePlayedDown = false))
+        )
+        assertEquals("jazz AND -subject:youtube", InternetArchiveClient.audioQuery("jazz", SourceFilters()))
+        assertEquals("jazz", InternetArchiveClient.audioQuery("jazz", SourceFilters(archiveYouTubeCopies = false)))
+    }
+
     @Test
     fun theSummarySaysWhatWasKeptAndWhyTheRestWent() {
         assertEquals(

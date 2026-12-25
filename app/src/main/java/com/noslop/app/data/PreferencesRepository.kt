@@ -27,6 +27,62 @@ class PreferencesRepository(
 ) {
     private val TAG = "PREFERENCES"
 
+    companion object {
+        private const val FILTERS_VISIBLE_KEY = "negative_keywords_all_visible"
+        private const val ARCHIVE_SKIP_KEY = "archive_skip_played_down"
+        private const val ARCHIVE_YT_KEY = "archive_skip_youtube_copies"
+        private const val RELIGION_KEY = "filter_religious_content"
+        private const val ADULT_KEY = "filter_adult_at_sources"
+        private const val RELIGIOUS_KEYWORDS_KEY = "religious_keywords"
+
+        private val AD_KEYWORDS = listOf("advertisement", "ad", "advert", "commercial", "best deal", "coupon", "promo code")
+        /** Applied without being shown until 0.8.9-alpha. */
+        private val FORMERLY_HIDDEN_KEYWORDS = listOf("nude", "porn", "murder", "rape", "gore", "nsfw", "sex", "kill")
+        /** Exact titles and one slur, not topics: documentaries about the same history must stay. */
+        private val CONTENT_KEYWORDS = listOf("traces of death", "banned from television", "europa the last battle", "holohoax")
+
+        /** The negative keywords of a new install; Settings shows them and can bring them back. */
+        val DEFAULT_NEGATIVE_KEYWORDS: List<String> = AD_KEYWORDS + FORMERLY_HIDDEN_KEYWORDS + CONTENT_KEYWORDS
+
+        /**
+         * Religious content of every faith: scripture, sermons, worship and recitation. Words that mostly
+         * appear in news, history, names and everyday speech are left out on purpose (church, islam,
+         * christian, prayer, god, rabbi, ramadan): articles about religion are not religious content.
+         */
+        val DEFAULT_RELIGIOUS_KEYWORDS: List<String> = listOf(
+            // any faith
+            "sermon", "sermons", "scripture", "scriptures", "worship", "devotional", "devotionals", "daily prayer", "night prayer",
+            // Christianity
+            "bible", "gospel", "jesus", "holy spirit", "psalm", "psalms", "rosary", "catechism", "book of mormon",
+            "christian music", "christian rock", "christian worship",
+            // Islam
+            "quran", "qur'an", "qur\u2019an", "koran", "quranic", "hadith", "allah", "surah", "tafsir", "tafseer", "nasheed", "nasheeds",
+            "khutbah", "adhan", "prophet muhammad",
+            // Judaism
+            "torah", "talmud", "kabbalah", "shiur",
+            // Hinduism
+            "bhagavad gita", "bhajan", "bhajans", "kirtan", "satsang", "hare krishna", "vedas",
+            // Buddhism
+            "dharma talk", "sutra", "sutras", "buddhist chant", "buddhist chants",
+            // Sikhism
+            "gurbani", "guru granth sahib", "waheguru",
+            // the Bible, the Quran and sermons in the app's other languages
+            "biblia", "b\u00edblia", "bibel", "bijbel", "bibbia", "bibeln", "biblie", "\u0431\u0438\u0431\u043b\u0438\u044f", "\u0431\u0456\u0431\u043b\u0456\u044f",
+            "kinh th\u00e1nh", "\u8056\u66f8", "\u5723\u7ecf", "\uc131\uacbd", "\u092c\u093e\u0907\u092c\u0932", "\u0627\u0644\u0625\u0646\u062c\u064a\u0644",
+            "coran", "cor\u00e1n", "corano", "alcor\u00e3o", "kuran", "kur'an", "kor\u00e1n", "\u043a\u043e\u0440\u0430\u043d", "\u0627\u0644\u0642\u0631\u0622\u0646", "\u0642\u0631\u0622\u0646",
+            "\u0915\u0941\u0930\u093e\u0928", "\u53e4\u5170\u7ecf", "\u30b3\u30fc\u30e9\u30f3", "\ucf54\ub780",
+            "predigt", "serm\u00f3n", "serm\u00e3o", "preek", "predikan", "kazanie", "\u043f\u0440\u043e\u043f\u043e\u0432\u0435\u0434\u044c", "\u062e\u0637\u0628\u0629"
+        )
+
+        /** See [getActiveKeywords]. */
+        fun activeKeywords(negative: List<String>, religious: List<String>, religionOff: Boolean): List<String> =
+            (if (religionOff) negative + religious else negative).distinctBy { it.lowercase() }
+
+        /** A comma-separated list as typed: trimmed, without blanks and repeats. */
+        fun parseKeywords(text: String): List<String> =
+            text.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    }
+
     // --- Categories ---
 
     /** Save the user's selected categories (chosen during onboarding or in settings). */
@@ -79,16 +135,70 @@ class PreferencesRepository(
 
     // --- Negative keywords ---
 
+    private val negativeKeywordsLock = kotlinx.coroutines.sync.Mutex()
+
     /** Save the user's negative (block) keywords as a raw comma-separated string. */
     suspend fun saveUserNegativeKeywords(keywords: String) = withContext(Dispatchers.IO) {
-        appSettingDao.insertSetting(AppSetting("negative_keywords", keywords))
+        negativeKeywordsLock.lock()
+        try {
+            appSettingDao.insertSetting(AppSetting("negative_keywords", keywords))
+            appSettingDao.insertSetting(AppSetting(FILTERS_VISIBLE_KEY, "true"))
+        } finally {
+            negativeKeywordsLock.unlock()
+        }
     }
 
-    /** Get the user's negative keywords, parsed and trimmed into a list. */
+    /**
+     * Get the user's negative keywords, parsed and trimmed into a list: everything that is filtered by
+     * keyword, all of it shown in Settings and removable (NOSLOP_VISIBLE_FILTERS_V1). Eight words used to
+     * be applied on top without being shown; a list saved before that gets them added, once.
+     */
     suspend fun getUserNegativeKeywords(): List<String> = withContext(Dispatchers.IO) {
-        val str = appSettingDao.getSetting("negative_keywords") ?: "advertisement, ad, advert, commercial, best deal, coupon, promo code"
-        str.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        negativeKeywordsLock.lock()
+        try {
+            val stored = appSettingDao.getSetting("negative_keywords")
+                ?: return@withContext DEFAULT_NEGATIVE_KEYWORDS
+            val own = parseKeywords(stored)
+            if (appSettingDao.getSetting(FILTERS_VISIBLE_KEY) == "true") return@withContext own
+            val merged = parseKeywords((own + FORMERLY_HIDDEN_KEYWORDS + CONTENT_KEYWORDS).joinToString(","))
+            appSettingDao.insertSetting(AppSetting("negative_keywords", merged.joinToString(", ")))
+            appSettingDao.insertSetting(AppSetting(FILTERS_VISIBLE_KEY, "true"))
+            merged
+        } finally {
+            negativeKeywordsLock.unlock()
+        }
     }
+
+    // --- Religious content and the filters at the sources (NOSLOP_ALL_FILTERS_ADJUSTABLE_V1) ---
+
+    /** The words that mark religious content; used while [com.noslop.app.feeds.SourceFilters.religion] is on. */
+    suspend fun getReligiousKeywords(): List<String> = withContext(Dispatchers.IO) {
+        appSettingDao.getSetting(RELIGIOUS_KEYWORDS_KEY)?.let { parseKeywords(it) } ?: DEFAULT_RELIGIOUS_KEYWORDS
+    }
+
+    suspend fun saveReligiousKeywords(keywords: String) = withContext(Dispatchers.IO) {
+        appSettingDao.insertSetting(AppSetting(RELIGIOUS_KEYWORDS_KEY, keywords))
+    }
+
+    /** Every filter switch; each is on until the user turns it off. */
+    suspend fun getSourceFilters(): com.noslop.app.feeds.SourceFilters = withContext(Dispatchers.IO) {
+        suspend fun on(key: String) = appSettingDao.getSetting(key) != "false"
+        com.noslop.app.feeds.SourceFilters(
+            religion = on(RELIGION_KEY), adult = on(ADULT_KEY),
+            archivePlayedDown = on(ARCHIVE_SKIP_KEY), archiveYouTubeCopies = on(ARCHIVE_YT_KEY)
+        )
+    }
+
+    suspend fun saveSourceFilters(filters: com.noslop.app.feeds.SourceFilters) = withContext(Dispatchers.IO) {
+        appSettingDao.insertSetting(AppSetting(RELIGION_KEY, filters.religion.toString()))
+        appSettingDao.insertSetting(AppSetting(ADULT_KEY, filters.adult.toString()))
+        appSettingDao.insertSetting(AppSetting(ARCHIVE_SKIP_KEY, filters.archivePlayedDown.toString()))
+        appSettingDao.insertSetting(AppSetting(ARCHIVE_YT_KEY, filters.archiveYouTubeCopies.toString()))
+    }
+
+    /** All the keywords in use now: the negative keywords, and the religious ones while their switch is on. */
+    suspend fun getActiveKeywords(): List<String> =
+        activeKeywords(getUserNegativeKeywords(), getReligiousKeywords(), getSourceFilters().religion)
 
     // --- Language ---
 

@@ -8,8 +8,9 @@ import java.io.InputStreamReader
 /**
  * A way for a packet handler to answer on the connection the packet arrived on.
  *
- * Only [MeshTransport.handleIncomingConnection] creates one, and only the CONNECTION_REQUEST
- * handler uses it, after the request passed signature, target and freshness checks. Returns
+ * Only [MeshTransport.handleIncomingConnection] creates one. The CONNECTION_REQUEST handler uses it, after
+ * the request passed signature, target and freshness checks, and the PEER_REMOVED handler, after the
+ * signature check, to confirm the removal. Returns
  * true when the reply frame was written to the socket.
  */
 typealias ReplyChannel = suspend (NetworkPacket) -> Boolean

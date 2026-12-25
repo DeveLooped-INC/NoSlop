@@ -2,7 +2,7 @@
 
 **Scope**: This document is a purely technical reference for the NoSlop
 Android application as it exists in the codebase (`com.noslop.app`,
-versionName `0.8.8-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
+versionName `0.8.9-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
 targetSdk 36, minSdk 24). It is intended to complement — not replace — `README.md` and
 `docs/PROJECT_STATUS.md`. Where this document and those files overlap, this
 document goes deeper into implementation detail (file paths, function names,
@@ -1058,6 +1058,9 @@ next sync switched them back on.
 **Hacker News search** is skipped when `useTorForClearnet` is set, because
 Algolia answers 403 to Tor exits. The Hacker News RSS feed is not affected.
 
+**YouTube** is skipped entirely when `useTorForClearnet` is set (search, creator videos, channel dates and
+streams), because YouTube refuses Tor exits; its items stay out of the feed then (§16.86).
+
 **Channel dates.** `ChannelMetadataResolver` gets a YouTube channel's id from
 search results (`rememberChannelId`) or a channel search (`findChannelId`), and
 the date from the feed-level `<published>` of the channel's Atom feed
@@ -1067,10 +1070,10 @@ the date from the feed-level `<published>` of the channel's Atom feed
 
 1. Abort early if `isAggregatorEnabled() == false` (`app_settings["enable_aggregator"]`,
    default `true`).
-2. Build the merged negative-keyword blocklist:
-   `OFFICIAL_NEGATIVE_KEYWORDS` (hardcoded: `nude, porn, murder, rape, gore,
-   nsfw, sex, kill`) `+ getUserNegativeKeywords()` (comma-separated string in
-   `app_settings["negative_keywords"]`), `.distinct()`.
+2. Read the keywords in use: `getActiveKeywords()` = the negative keywords (comma-separated string in
+   `app_settings["negative_keywords"]`, `DEFAULT_NEGATIVE_KEYWORDS` when unset) and, while religious
+   content is left out, the religious ones; and the switches (`SourceFilters.current`). Nothing is added to
+   what Settings shows (§16.95, §16.96).
 3. Pick a random language from `getLanguagePreference()` (comma-separated
    codes, default `"en"`) — milestone 79 notes this is randomized per sync
    when multiple languages are selected.
@@ -1364,7 +1367,7 @@ Database migrations (`MIGRATION_1_2` through `MIGRATION_18_19`) safely preserve 
 | `applicationId` | `com.noslop.app` (`github` flavor) / `com.noslop.me.app` (`play` flavor) |
 | `compileSdk` / `targetSdk` | 37.1 (`release(37) { minorApiLevel = 1 }`, required by `tor-android` 0.4.9.13+) / 36 |
 | `minSdk` | 24 (`app/build.gradle.kts`) — matches [BUILD.md](BUILD.md), which previously stated 26; that doc has been corrected to 24. |
-| `versionCode` / `versionName` | 88 / `0.8.8-alpha` |
+| `versionCode` / `versionName` | 89 / `0.8.9-alpha` |
 | ABIs | `armeabi-v7a, arm64-v8a, x86, x86_64` (`useLegacyPackaging = true` for jniLibs — required by `tor-android`) |
 | Java/Kotlin target | 11 |
 | Compose | enabled, via Compose BOM |
@@ -1519,6 +1522,7 @@ An architectural audit of the legacy Android app codebase (`app/`) evaluated the
 
 ### 15.2 OTA Update Check & Release Integrity Validation
 - **Source (`NOSLOP_GITHUB_UPDATES_V1`)**: `UpdateChecker` reads `/repos/DeveLooped-INC/NoSlop/releases/latest` on the GitHub API and nothing else (the public repository since 0.8.3-alpha; 0.8.2-alpha and older read `gaborkukucska/NoSlop`). Only the `github` flavour runs it. The website is not consulted: it runs on a laptop behind a 5G link, and while it listed the APK, the release's file list was never read. Pure rules are in `UpdatePolicy`. Tests: `UpdatePolicyTest`.
+- **One APK per build (`NOSLOP_FLAVOUR_UPDATES_V1`, 0.8.9-alpha)**: a release carries eight APKs, `NoSlop-<version>-<release|debug>[-HUB][-Clearnet].apk`, each with its `.sha256` (the owner's `release.sh`, `NOSLOP_FLAVOUR_NAMES_V1`). `UpdatePolicy.installed` is the app's own flavour (`flavourOf(BuildConfig.DEBUG, HubFeature.enabled, ClearnetFeature.enabled)`), and `chooseFiles` takes only the APK whose name ends in `-<flavour>.apk`, with the checksum named after it (or the release's only checksum); a release without that build offers no update, rather than another build's APK (a mesh-only app must not become a HUB + Clearnet one by updating; a debug app is another package with another key). A digest in the release notes is used only when the release has one APK. The update is saved as `NoSlop-<version>-<flavour>.apk`. Apps before 0.8.9-alpha take the first APK a release lists, and they are all the HUB + Clearnet release build, so `release.sh` creates the release with that APK alone and uploads the other seven after it; the certificate check refuses a debug APK in any case.
 - **Rate limits**: unauthenticated API calls are limited per IP, which an exit shares with everyone on it. Each call therefore gets up to three tries (`GITHUB_ATTEMPTS`), each on its own isolated circuit, and a check runs at most once an hour (`MIN_CHECK_INTERVAL_MS`) unless a known update still has no checksum.
 - **Fresh release and checksum on every download (`NOSLOP_FRESH_CHECKSUM_V1`)**: `UpdateManager.startDownload(context, info, destination)` ignores the `UpdateInfo` it is handed. It forces a new check (`checkForUpdate(force = true)`) and uses only the APK link and checksum that check returns. If the release or its checksum can't be read, the download is cancelled and the empty destination file is removed. A release replaced after the app read it, or a stale cached checksum, can't pair a good APK with the wrong digest. The release call, the checksum call and the APK download all send `CacheControl.FORCE_NETWORK`.
 - **Save-as picker (`NOSLOP_SAVE_AS_PICKER_V1`, `ui/components/UpdateStarter.kt`)**: on Android 10+ the Start Update, Download Update and Download Again buttons call `rememberUpdateStarter()`, which opens the system `CreateDocument` picker and starts the download once a place is chosen. NoSlop writes bytes into the file the system created (`saveToDownloads(..., destination)`). Cancelling the picker cancels the update. **Why:** a file NoSlop creates itself through MediaStore is recorded as NoSlop's. NoSlop has no `REQUEST_INSTALL_PACKAGES` on purpose, so the system installer refused to open that APK from the Files app, silently. Moving or renaming it in Files made it open. Android 9 and older keep the app-folder path and start straight away.
@@ -1838,6 +1842,9 @@ Ordered by attestation exposure, least-gated first:
 | `ANDROID` | **required** | Behind the gate now; succeeded repeatedly hours earlier. Demoted, not removed. |
 | `TVHTML5_SIMPLY_EMBEDDED_PLAYER` | not required | Previous fallback, kept last. |
 
+**Superseded on 2026-12-18 (§16.85):** the roster is now `VISIONOS` (with visitor data) and `TVHTML5`.
+The table above is the 2026-08-31 roster, kept for its history.
+
 Three things that are easy to get wrong here:
 
 - **`LOGIN_REQUIRED` does not mean the Tor exit is blocked**, despite what the
@@ -1884,7 +1891,10 @@ progressive formats; the round-5 roster change made it reachable, and it
 immediately produced `itag=299` at **1806MB** with no sound. Every affected
 slide sat at `bufPos=0` indefinitely.
 
-Muxing two streams requires a demuxer NoSlop does not have. A client that
+Muxing two streams requires a demuxer NoSlop does not have (ExoPlayer's
+`MergingMediaSource` could play a video-only and an audio-only address together,
+but since December 2026 the clients that still list such addresses refuse them
+without a PO token, §16.85). A client that
 offers neither progressive formats nor HLS has not given us anything
 playable, and the correct response is to report an unresolved stream so the
 caller falls through to the next client (and, until 2026-12-09, to the
@@ -3712,8 +3722,8 @@ check is left to the check list, after every automated check. The script is plai
    old signatures were re-issued; the most frequent error tags.
 
 Each result is PASS, FAIL, SKIP or INFO with the check list numbers it covers. `report.txt`,
-`logcat.txt` and `crash.txt` go to `--out` (default `./device-checks/<package>-<time>/`, ignored by
-git). Exit code 1 when anything failed, 2 when it could not run. BUILD.md §8.0 has the usage and the
+`logcat.txt` and `crash.txt` go to `--out` (default
+`docs/testing/reports/<version>/device-checks/<time>-<kind>/`; git keeps only `report.txt`). Exit code 1 when anything failed, 2 when it could not run. BUILD.md §8.0 has the usage and the
 owner's step-through release that calls it.
 
 `DeviceChecksScriptTest` holds the texts the script depends on (log lines, packages, the activity,
@@ -3727,8 +3737,8 @@ The UI flows (Maestro) and the two-phone flows followed: §16.81.
 The second and third parts of the Manual Test Check List to be automated. `scripts/ui_checks.sh`
 drives the debug build on emulators with [Maestro](https://maestro.dev) flows and prints PASS / FAIL /
 SKIP per step with the check list numbers; each step leaves `<step>.log`, a JUnit `<step>.xml` and
-Maestro's screenshots and screen data in `<step>/`, under `--out` (default `./ui-checks/<time>/`,
-ignored by git). It needs `adb`, `maestro` and `python3`.
+Maestro's screenshots and screen data in `<step>/`, under `--out` (default
+`docs/testing/reports/<version>[-mesh-only]/ui-checks/<time>-<suite>/`; git keeps only `report.txt`). It needs `adb`, `maestro` and `python3`.
 
 **One device** (`--suite single`): onboarding from a fresh install (8–12); Settings: Tor active and
 Test Tor, the Direct Messages switch, no Mentions switch, Send Chat on Enter, About (14, 15, 63, 64,
@@ -3843,6 +3853,74 @@ message, Resend Invites), attachments, offline delivery, creator mode and Studio
 new phone, the Home HUB, sources that need API keys, picture and sound quality, release-only
 behaviour beyond the device checks, and the destructive Factory Reset and Burn Creator Identity.
 
+**Stopping a run (2026-12-14).** Maestro is Java and ends normally on Ctrl-C, so the script used to
+go on with the next step; the step that was cut off left no result ("Maestro ended without a result"
+now) and its screen open, and the next steps failed. `ui_checks.sh` traps Ctrl-C: it stops after the
+step on screen, reports the rest as SKIP ("stopped with Ctrl-C"), and still puts the app back in
+English and turns "Hide messages from screenshots" on again (`FLOW_AFTER_STOP=1`). A second Ctrl-C
+quits at once. `ready.yaml` also closes a "Create Group Chat" dialog a failed step left open.
+Notifications are opened by `common/open_notifications.yaml`: the Alerts tab, or the bell on the Feed
+page only where HUBs takes the Alerts tab's place (a HUB build); a build without the HUB has no bell, so
+the comment (76) and group-invite (67) steps failed there.
+
+**Side by side, and keeping identities (2026-12-15).** The waits dominated a run: Tor took 105–136 s on
+each emulator and a contact request about two minutes, one emulator after another. Maestro runs on
+several emulators at once (one process each; checked with three). `bg` starts a step, `get_ready` (an
+emulator's onboarding, Tor and screenshots allowed) or `reuse_check` in the background with its results
+captured; `bg_wait` waits for all of them and reports in the order they were started, so the report
+reads the same every time. Two at once on one emulator are refused (`die`: a mistake in the script).
+The emulators are set up side by side, and A and C (or B and C) wait together for the same post,
+invite, message or new title. With the whole run on three emulators (`NOSLOP_UI_OVERLAP_V1`) the
+one-device suite (`one_device`) runs on C in the background while A and B do the pair suite:
+`bg_detach` keeps the next `bg_wait` from waiting for it, and `bg_attach` hands it back before the
+trio suite, whose results it precedes. C then only waits for Tor (it onboards again only if the
+one-device onboarding failed); A onboards in the pair suite. With fewer devices, or one suite, the
+one-device suite runs on A as before (B and C getting ready meanwhile). A background job ignores Ctrl-C, as does Maestro under it: the first Ctrl-C lets the
+steps running finish and stops after them, the second ends them too (`kill_tree`).
+`UiChecksSideBySideTest` runs the script's own bg / bg_wait lines in bash with stub steps.
+Settings > Content opens on MEDIA & PRIVACY; `content_groups.yaml` and `mesh_prefs.yaml` scroll to
+MESH CONTENT (their first run, in a build without the clearnet, found it below the screen).
+Kept identities (`--reuse`) start where the last run left them, which onboarding never did: a display
+name in Edit Profile (`rename.yaml` and `group_rename.yaml` erase in up to 12 rounds, since a tap on
+the label of a filled field erases only ~4 characters a round), Mesh Preferences chosen by a stopped run
+(`mesh_prefs.yaml` clears them first) and older notifications above which a new one goes in
+(`group_accept.yaml` and `wait_comment.yaml` scroll up while they wait). `ready.yaml` also leaves Mesh
+Preferences and Edit Profile when a failed step left them open.
+
+**Notifications follow the newest** (`NOSLOP_NOTIFICATIONS_NEWEST_V1`). A notification that arrived
+while Notifications was open went in above the first card shown, and the list kept that card in
+place, so the new one stayed out of sight until the user scrolled up. When the list is at (or next to)
+the top it now scrolls to the newest; further down it stays where the user is. Found by the UI checks
+(a group invite waited for out of sight). Tested (unit: `NotificationsListArchitectureTest`).
+
+**A name change reaches a contact that missed it** (`NOSLOP_IDENTITY_RESEND_V1`). An `IDENTITY_UPDATE`
+(name, picture, bio) went out once and was not retried, and announcements carry no name, so a contact
+that couldn't be reached right then kept the old name for good. In a UI run Tor on the renaming phone
+failed for two minutes and both sends timed out; B still showed the old name 5 minutes later, though
+A's announcements reached it again. `MeshSocialRepository.sendIdentityUpdateTo` sends it again, signed
+now, to one contact when that contact comes back: when it asks us for an inventory sync (it does when
+we reappear after it had marked us offline) and when it announces itself after we had marked it
+offline; with the identity that contact knows (personal or creator), at most every 10 minutes per
+contact. Tested (unit: `IdentityResendTest`).
+A failed rename on B no longer makes the trio suite connect kept identities again (`--reuse`: they are
+never set up fresh, and stay contacts). `--reuse` checks on the phones whether A - B and B - C are
+contacts (A and C look for B under MY CONTACTS), whatever the saved state says: a state saved by a run
+that stopped part-way said "not contacts" while they were, and connecting contacts again fails. Flows that scroll down a Settings tab to an item scroll up to
+it first (optional), as an earlier step can leave the tab scrolled past it.
+What a run leaves on the emulators (each letter's name, emulator serial and AVD, and whether A - B and
+B - C are contacts) is written to `~/.local/state/noslop/ui-checks-<package>.state`. An identity
+belongs to the AVD, not the port. `--reuse` checks each saved identity on its emulator (its name on
+its contact card, DMs > My ID, as `name.tripcode`: `common/own_name.yaml`; Edit Profile's Display
+Name stays empty until a rename; its contact in the DMs tab, `common/has_contact.yaml`), keeps
+what is there, and sets up the rest fresh after asking `WIPE` for those emulators only. The pair suite
+renames A back and forth (`…_renamed` and back), so a kept identity can be renamed run after run.
+An onboarding that began (the job tells the main run) has cleared that emulator's identity even if
+it then failed; one that Ctrl-C stopped before it began has not. `--no-animations` sets the three
+animation scales to 0 and puts them back as they were on exit (an EXIT trap: also after Ctrl-C).
+Each device's NoSlop log for the whole run goes to `<out>/logcat-<device>.txt` (the app's lines,
+crashes, ANRs): Maestro's `device-logcat.txt` holds only its own step, and a trio run lost the
+seconds in which B should have passed A's public post on to C, between two steps.
+
 ### 16.82 Check list runs (`scripts/checklist.py`, `docs/testing/`, 2026-12-13)
 
 The Manual Test Check List moved into the repository as `docs/testing/CHECKLIST.md` (it was a Sheet
@@ -3877,8 +3955,13 @@ far) and takes `p`, `f` (with what failed), `s`, Enter to leave it, `b` to go ba
 is `$NOSLOP_TESTER` (or the login name) and the date.
 
 The owner's `release.sh` runs it from the NoSlop menu (8) and as step 9 of the step-through: the
-reports from the release folder and the repository's own `device-checks/` and `ui-checks/`, then
-`ask`, then the summary, then a commit of the run file. A failed or open check fails the step, which
+reports in `docs/testing/reports/<version>[-mesh-only]/` (the build being released), then `ask`,
+then the summary, then a commit of the run file with the new `report.txt` files.
+**Where test output lives (2026-12-16).** Everything the checks write is under `docs/testing/`
+(`docs/testing/README.md`): the run files point only inside the repository. Git keeps each run's
+`report.txt` and ignores the rest; `release.sh` never publishes `docs/testing/reports/`. A report.txt
+line that names a folder names it relative to the repository (`ui_checks.sh`'s `in_repo`), and
+`checklist.py auto` warns when a run file would point outside it. A failed or open check fails the step, which
 then needs `RELEASE` typed before publishing.
 
 `ChecklistTest` keeps the list and the scripts in step: the table parses, numbers are unique, every
@@ -3901,6 +3984,403 @@ the project holds to"):
   failing or skipped. `ChecklistTest` holds the list and the scripts to each other.
 * Each run's lessons (what a flow had to get past, why a run failed) go into §16.80 – §16.82, so the
   next person doesn't rediscover them.
+
+### 16.83 The clearnet aggregator as a build switch (`NOSLOP_CLEARNET_BUILD_SWITCH_V1`, 2026-12-14)
+
+The owner wanted releases without the clearnet aggregator. `NOSLOP_ENABLE_CLEARNET` (environment
+variable or Gradle property, default `true`) becomes `BuildConfig.ENABLE_CLEARNET`, read through
+`ClearnetFeature.enabled`, a compile-time constant like `HubFeature.enabled` (§16.40). Every way into
+the aggregator stops first with `if (!com.noslop.app.ClearnetFeature.enabled)`, so R8 drops what lies
+behind it in a build without it:
+
+* `FeedRepository.refreshFeeds`, `searchCustomFeed`, `searchCustomFeedPage` (the network);
+  `isAggregatorEnabled` reads false and `setAggregatorEnabled` does nothing. The user's stored switch
+  (`enable_aggregator`) stays, for a later build that has the aggregator (`ClearnetFeature.aggregatorOn`).
+* `FeedSyncWorker.doWork`; `NoSlopApp` cancels the `feed_background_sync` job an earlier build queued.
+* `NoSlopViewModel`: the aggregator flow starts false, `toggleAggregator`, `triggerBackgroundCreatorPreFetch`
+  and `preloadFeedsDuringOnboarding` return at once.
+* Search & Filter's channel suggestions (the source list and a YouTube search) are empty.
+* Settings: the Clearnet Preferences (`ContentPreferencesScreen`, screen 5) and API Keys (screen 3)
+  open only where `ClearnetFeature.enabled`; the About box's source credits too.
+* Onboarding pages are chosen by key (`onboardingSteps`): welcome, language, identity, mesh, then
+  interests, creators, genres, feeds and mix only with the aggregator.
+* The empty feed says "No mesh posts yet" and offers no Turn on button.
+
+**What stays in every build:** the mesh, and the clearnet links contacts share on it, with their
+preview and playback (owner decision, 2026-12-14), so the players, `YouTubeInternalClient`'s stream
+resolution and `ArticleMetadataResolver` stay. So do the settings that serve them (Media Quality, Route
+Clearnet via Tor, Fallback Web Embeds) and the Mesh Filters' incoming clearnet shares; the outgoing
+switch shows only with the aggregator, as only its feed shares.
+
+**Settings → Content, regrouped.** MESH CONTENT, in every build: Mesh Preferences (screen 9, §16.84)
+and Mesh Filters (screen 7: the broadcast types, now with the banned mesh nodes that sat among the
+clearnet preferences; its titles are translated now). CLEARNET AGGREGATOR, only with the aggregator:
+the switch, Filtering & Content Mix (the clearnet preferences: feed mix, sources, keywords, categories
+and genres, creators, languages, banned channels, cut-off) and API Keys. Then Wellbeing & Limits.
+
+`release.sh` (owner's, outside the repo): `NOSLOP_ENABLE_CLEARNET` next to `NOSLOP_ENABLE_HUB`,
+passed to Gradle, shown in titles, toggled with `c` (NoSlop menu) or Settings 6; the environment wins
+over the config for one run; a build without clearnet went to `<version>-mesh-only` (since 2026-12-20 every build has its own folder named for its flavour, §15.2); `noslop ui`
+passes `--clearnet`. Tested (unit: `ClearnetBuildSwitchArchitectureTest`, `FeedRepositoryTest`).
+
+**The feed tutorial's end** (`NOSLOP_FEED_TUTORIAL_END_V1`). The tutorial slides sit at the top of the
+Live Feed and end when the user swipes past the last one. Without the clearnet a new account's feed
+has nothing below them (its own posts are not in the Live Feed), so the last slide ("Broadcast to
+Mesh") could never be left and hid the empty-feed message. When the last slide is the last item it
+shows "Start Exploring" instead of "Swipe up": it completes the tutorial and takes the slides out of
+the list. With posts below it nothing changes. `skip_tutorial.yaml` (run now by `tab.yaml` for Feed as
+well) and `device_checks.sh` tap it. Found by the trio UI checks on a build without the clearnet
+(`post-friends-A` waited for the compose dialog's "Broadcast to Mesh" to go, and the slide's stayed).
+
+### 16.85 YouTube through the visionOS client, with visitor data (`NOSLOP_YT_VISIONOS_V1`, `NOSLOP_YT_VISITOR_DATA_V1`, 2026-12-18)
+
+**Symptom.** From about 2026-12-08 no YouTube video started, with Route Clearnet via Tor on or off. The
+pre-audit cleanup (2026-12-08 – 12-10) landed the same days and was suspected; its YouTube changes were
+checked line by line and were not the cause: the browser User-Agent it moved into `NoSlopUserAgent` is
+the same string, the removed Invidious/Piped fallback only ran with Tor off and every server on its list
+was already failing, and the proxy's `/player` route was never used by the app.
+
+**Cause: YouTube changed.** yt-dlp shipped new default clients on 2026-12-06 and client fixes on
+2026-12-12. Three probes from the owner's PC on 2026-12-18 (two videos each, the app's own requests):
+
+| Client | Direct (Tor off) | Usable by NoSlop |
+|---|---|---|
+| `VISIONOS` 1.02 | without visitor data: LOGIN_REQUIRED ("Sign in to confirm you're not a bot"); **with it: OK, HLS** — manifest, 8–17 variants (avc1 + mp4a), segments all 200 | **yes** |
+| `ANDROID` 21.26.364 | OK, but 0 `formats`, no HLS, `adaptiveFormats` with no address (SABR only) | no |
+| `IOS` 20.10.4 | the same as ANDROID | no |
+| `ANDROID_VR` 1.62.27 / 1.65.10 | LOGIN_REQUIRED; with visitor data OK, but its itag 18 answers **403** (PO token) | no |
+| `TVHTML5` | LOGIN_REQUIRED (needs the player JavaScript for most videos anyway) | kept as a fallback |
+| `TVHTML5_SIMPLY_EMBEDDED_PLAYER` | HTTP 403 from the player endpoint | no |
+
+Over Tor, **7 of 7 exits** refused every client with LOGIN_REQUIRED, with visitor data or without. That is
+YouTube refusing Tor exits, not something the app can change. On a phone the same day, about 25 fresh
+circuits for three videos were all refused. Since §16.86 YouTube is not asked over Tor at all.
+
+**Fix.**
+
+- **VISIONOS first** (`VISIONOS_CLIENT`): no PO token, no player JavaScript; it is the one client yt-dlp
+  asks when it can't run JavaScript (`_DEFAULT_JSLESS_CLIENTS`). Its context is copied from yt-dlp's
+  `_base.py`. It has no muxed itag 18/22; its HLS manifest plays through `media3-exoplayer-hls` (§16.12),
+  and over Tor the manifest and its segments come through the same isolated circuit as the player call
+  (`registerStreamId`, `mediaClientFor`), as the `ip=` lock requires.
+- **Visitor data** (`YouTubeVisitorData`): sent as `context.client.visitorData` and `X-Goog-Visitor-Id`.
+  It is fetched from `https://www.youtube.com/sw.js_data` (about 3 KB) over the circuit's own client;
+  if that fails, the `responseContext.visitorData` of an answer without one is used. Like a cookie it ties
+  requests together, so: one per Tor circuit (per video with Tor off), memory only, 30 minutes at most,
+  never sent on another circuit, never logged.
+- **The roster is VISIONOS and TVHTML5.** ANDROID, IOS, ANDROID_VR and TVHTML5_SIMPLY_EMBEDDED_PLAYER are
+  removed: they can only answer OK with nothing playable, or a 403. Over Tor such an OK counts toward
+  calling a playable video dead (`MAX_PASSES_WITHOUT_STREAM`), so keeping them was harmful, not neutral.
+
+**When it breaks again,** read the `YT_INTERNAL_API` and `PLAYBACK_DIAG` lines first, then compare yt-dlp's
+`INNERTUBE_CLIENTS` (`GVS_PO_TOKEN_POLICY`, `REQUIRE_JS_PLAYER`) and `_DEFAULT_JSLESS_CLIENTS` with this
+roster. A client earns its place only when its address serves bytes, not when the player says OK: test
+both from a PC before changing the roster. Test: `YouTubeVisionOsTest`.
+
+### 16.100 Removing a contact is repeated until the other phone confirms it (2026-12-24)
+
+* **`NOSLOP_REMOVAL_CONFIRMED_V1`** (owner request). `PEER_REMOVED` was sent once: if that connection failed, the
+  other phone kept the contact for good. `RemovalNotices` now keeps it (setting `removal_notices`, so a restart
+  doesn't lose it) and sends it again until the other phone answers `PEER_REMOVED_ACK`.
+* **When:** after 30 s, 1, 2, 5, 10 and 30 min, 1 h, then every 3 h, and as soon as an authenticated packet
+  from that person arrives (`GossipService.onHeardFrom`): they still have us, since their phone writes. At most
+  every 15 s.
+* **Final limit:** 7 days (as an undelivered DM), or 10 deliveries without an answer (a version from before the
+  answer existed). It also ends at once when they are a contact again or a request between us is open, when they
+  removed us too, when we ban them, and when the identity they knew is gone.
+* **The confirmation** comes back on the same connection, as the answer to a contact request does; the sender
+  waits up to 10 s for it. The notice repeats the same signed time, and a phone that already acted on it
+  (`removed_by_<key>`) only confirms again. So a late repeat can't remove someone who has connected again since.
+* The notice goes straight to its target. Its old gossip fallback never worked: a relayed copy names the relaying
+  node as sender and is refused. The wire change is additive (`docs/WIRE_PROTOCOL_REFERENCE.md`).
+* Tests: `RemovalNoticesTest`, `PeerRemovedConfirmTest`; on emulators `relay-C-gone-on-B` (54).
+
+### 16.99 UI checks with a different build on each emulator (2026-12-24)
+
+* **`NOSLOP_UI_MIXED_BUILDS_V1`** (`scripts/ui_checks.sh`). `--build-a/-b/-c` with `--apk-a/-b/-c` puts a
+  build of its own on each of three emulators. What depends on the clearnet aggregator (onboarding, Settings >
+  Content, the feed) follows each device's build. `--one-device A,B,C` runs the one-device checks on all three:
+  A and B side by side before the two-device suite, C beside it; the language screenshots on C only.
+* **Every build relays, so every build is checked for it.** In the chain A - B - C only B passes posts on. A
+  last part, only with a build per device, has C remove B (check 54: gone on both phones), connects C to A, and
+  waits for B's public post on C: only A can bring it. If C can't remove B, C starts over with a new identity,
+  so that A is still checked.
+* `common/wait_tor.yaml` scrolls up to the Tor status first. Settings' tabs share one scroll position, and on A
+  and B the one-device checks now end scrolled down in Settings > Content: the first mixed round (2026-12-25)
+  reported "Active Tor Proxy" missing on both while Tor was connected.
+* `common/hide_keyboard.yaml` closes the keyboard in every flow: one that still shows 0.3 s after Back is no
+  failure (`relay-request-C-to-A` on the slow C, 2026-12-25), since the step after it waits for its own button.
+* **`NOSLOP_UI_SEND_NO_BACK_V1`**: `pair/send_request.yaml` waits for the scanner to close after Send Request
+  instead of pressing Back when it still shows. The app closes it by itself, so a Back pressed while it was
+  closing could land on the DMs tab and leave it, and "SENT REQUESTS" was never found.
+* **`NOSLOP_UI_RELAY_ALONE_V1`**: `--suite relay` runs only the part with A in the middle, from fresh identities
+  (`release.sh`: `noslop mixed 1 relay`, or menu `u`), so that a failure there doesn't cost its whole round.
+* Each result ends with its device, build and suite (`[B: HUB, pair]`). `scripts/checklist.py` counts it for
+  that build. Of a mixed round and a run of that build alone, the newer one that mentions a check decides it;
+  the two rounds of a mixed run never replace each other. Check 110 is answered for each build.
+* **`NOSLOP_MIXED_ROUNDS_V1`** (the owner's `release.sh`): the two rounds, as menu `m` (the step-through with
+  them) and `u` (only the rounds). `s` and `7`, the same build on every emulator, are unchanged. Owner request.
+* Tests: `MixedBuildsTest`, and the existing tests of the scripts.
+
+### 16.98 A new name reaches a contact that missed it while online (2026-12-24)
+
+* **`NOSLOP_IDENTITY_MISSED_V1`.** In the seventh run's HUB + Clearnet build B never showed A's new name (55).
+  An `IDENTITY_UPDATE` got one connection per contact. `NOSLOP_IDENTITY_RESEND_V1` (§16.81) sends it again
+  only to a contact that had been marked offline, and at most every 10 minutes, which a new contact uses
+  up when it connects; one failed connection to a contact that stayed online left the old name.
+* A contact the update could not be sent to is now remembered (`app_settings["identity_update_missed"]`, so
+  a restart doesn't lose it) and gets our current identity, signed anew, the next time it is reached or
+  heard from (`GossipService.recordSendSuccess`), not more than once in 15 s until it is sent. Not the
+  outbox: receivers ignore an update older than 5 minutes. Which identity a contact gets is decided as
+  before (`IdentityRouter.forPeer`). The wire format is unchanged. Tests: `IdentityMissedTest`.
+
+### 16.97 Sixth run: one step failed in four builds (2026-12-24)
+
+Unit tests, all eight APKs and the release device checks passed; the UI checks passed in mesh only, HUB and
+HUB + Clearnet, and in Clearnet all but `mesh-preferences`. No app code changed after this run.
+
+* **`NOSLOP_UI_LONG_WAITS_V1`.** `mesh-preferences` ran out of 45 s with "Tags you follow" on screen: on C a
+  tap took 40 to 50 s. Every wait of the one-device flows is 120 s now; it ends when the text shows.
+* **`NOSLOP_START_STALLS_V1`.** Check 19 failed on three debug builds for four stalls of 0.6 to 1.5 s, all
+  within 7 s of the start, all in Android's own layout and drawing. On an emulator such a stall (first 10 s,
+  under 2 s) is reported as INFO; on a phone, later, or longer it still fails.
+* **`NOSLOP_CHECKLIST_STALE_FAIL_V1`.** Check 65 was listed as failed from the day before: the UI checks
+  only wrote its failures, and the check list takes the newest report that mentions a check. A good result
+  is written as INFO now, for 65 and 113.
+* The relay retry (§16.94) was not needed in this run: every relayed post arrived on the first attempt.
+* Tests: `TestScriptsOnSlowEmulatorTest`, `MeshPrefsCleanupTest`, `SavedFlowSwipeTest`.
+
+### 16.96 Every content filter is the user's; religious content is off by default (2026-12-24)
+
+**Owner decision (2026-12-24).** NoSlop leaves religious content out by default, of every religion alike, and
+every filter must be adjustable in Settings, so that whoever wants religious content can have it. No faith is
+singled out: the Archive's default audio used to ask for no Quran recitations only, which was never intended.
+
+* **`NOSLOP_ALL_FILTERS_ADJUSTABLE_V1`.** `feeds/SourceFilters` holds the four switches under Settings >
+  Content > Filtering & Content Mix, all on by default, read before every sync and search:
+  * `religion`: the religious keywords (`DEFAULT_RELIGIOUS_KEYWORDS`, their own list, shown and removable on
+    the same screen) and, in the Internet Archive's default lists, its collections `spiritualityandreligion`,
+    `opensource_religionvideo`, `audio_religion` and `audio_sermons`;
+  * `adult`: Flickr's adult-word rule (`FlickrTagFeed.isMature`) and Openverse's `mature` parameter;
+  * `archivePlayedDown` (§16.95);
+  * `archiveYouTubeCopies`: machine-made YouTube copies on the Internet Archive.
+* **What counts as religious content:** scripture, sermons, worship and recitation. News, history and names
+  stay: words such as church, islam, christian, prayer or ramadan are not on the list, on purpose. A filter by
+  words can miss content that uses none of them. The keywords also apply to searches and stored items (§16.95).
+* **Rule for new code:** a content filter needs a switch or a visible keyword;
+  `VisibleFiltersArchitectureTest` checks that each `SourceFilters` field has one. Not content filters, and
+  fixed: YouTube and other hosts that refuse Tor are not asked through it, and duplicates are merged.
+* Mesh posts are not affected; they follow Mesh Preferences and Mesh Filters.
+* Keywords now match in Chinese and Japanese (no spaces between words) and before Korean particles.
+* Tests: `ReligiousKeywordsTest` (also: no built-in source or suggested creator is hidden by a default),
+  `KeywordFilterTest`, `PreferencesRepositoryTest`, `InternetArchiveClientTest`. Check 123.
+
+### 16.95 Every keyword filter is visible and removable (2026-12-24)
+
+* **`NOSLOP_VISIBLE_FILTERS_V1`** (owner: show the filters and let people remove them). Eight words
+  (`nude, porn, murder, rape, gore, nsfw, sex, kill`) were applied to every clearnet item without being
+  shown, so "To Kill a Mockingbird" could never appear. They are now ordinary entries of the
+  negative keywords: Settings > Content > Filtering & Content Mix shows each as a chip that a tap removes,
+  with a field to add more and Restore default filters. A list saved before gets the eight words and the
+  new phrases added once (`negative_keywords_all_visible`), so an upgrade filters what it filtered.
+* **Stored items.** The keywords used to act only on what was fetched later. The feed, its type filters and
+  searches now also leave out stored items (`KeywordFilter`, one verdict per item);
+  they return when the keyword is removed. History, Liked, Saved and My Content show everything.
+* **New defaults** are exact titles and one slur, not topics: `traces of death`, `banned from television`
+  (footage of real deaths), `europa the last battle` (neo-Nazi propaganda), `holohoax`. The words of a
+  phrase may be separated by any punctuation.
+* **`NOSLOP_ARCHIVE_PLAYED_DOWN_V1`.** The default Internet Archive videos are its most downloaded
+  documentaries and lectures; "Europa: The Last Battle" was 11th and came up on all three test emulators.
+  Curated collections alone would have lost The Internet's Own Boy, a community upload. The query instead
+  leaves out the Archive's own `deemphasize` and `loggedin` collections, for the default videos and audio
+  only, never for searches. A switch on the same screen, on by default.
+* The filters that were still built in became switches the same day (§16.96).
+* `ChecklistTest` allows `ui_checks.sh` to fail 113 (§16.93). Tests: `KeywordFilterTest`,
+  `VisibleFiltersArchitectureTest`, `PreferencesRepositoryTest`, `InternetArchiveClientTest`. Check 123.
+
+### 16.94 Relayed content waits for a contact that can't be reached (2026-12-24)
+
+* **`NOSLOP_RELAY_RETRY_V1`.** In the fifth run (HUB + Clearnet) A's public post never reached C through B.
+  B's log: relayed at 22:14:33, "Connect timed out" at 22:14:48, and at 22:15:01 a presence packet to C went
+  through. A relay got one attempt; only what we write ourselves was queued
+  (`NOSLOP_OWN_CONTENT_NEVER_DROPPED_V1`). C would have had it at its next inventory sync, which a contact
+  that stays online doesn't ask for by itself.
+* Relayed posts, comments, reactions and votes, with their edits and deletes
+  (`GossipService.OWN_CONTENT_TYPES`), that could not be sent now wait in `mesh/RelayRetryQueue` and go out,
+  oldest first, the next time that contact is reached or heard from (`recordSendSuccess`; presence goes out
+  every 60 s). A contact in cooldown gets them the same way instead of being skipped.
+* **Not the DM outbox.** Relayed content is written by others, so it is held in memory only, never written
+  to disk, and limited: 50 packets per contact, 512 K characters each, 4 M in total, one hour. It never
+  delays our own messages. A failed attempt is not repeated within 15 s.
+* Friends-only content is still never relayed. A delete that arrives before its post is remembered by the
+  receiver as before. The wire format is unchanged. Tests: `RelayRetryQueueTest`, `RelayRetryTest`.
+
+### 16.93 Fifth run: short swipes on a slow emulator (2026-12-23)
+
+Mesh only and HUB passed all 61 UI steps again. Both Clearnet builds failed on C (drawing in software):
+
+* **`NOSLOP_UI_PAGE_DRAG_V1`.** Maestro's `direction: UP` drags from 50% to 10% of the screen. The feed's
+  `VerticalPager` turns past half a page, or on a fast flick; with C starved the flick was too slow, and
+  C stayed on the feed tutorial (slide 3 of 5, 48 swipes in a row), so "Save" never showed: `feed` and
+  `saved-save` failed after 11 minutes each. `skip_tutorial.yaml`, `feed.yaml`, `saved_a.yaml` and
+  `wait_post.yaml` now drag from 75% to 10%, which turns the page at any speed. The earlier
+  `saved-save` failures (§16.88) fit the same short swipe. Tests: `UiPageDragTest`, `SavedFlowSwipeTest`.
+* **`NOSLOP_UI_ANR_V1`.** `card-C` failed behind Android's "NoSlop isn't responding" (7 s in one tap).
+  Android measured 45% of the time stalled on disk and 22% on memory, with the software display process
+  at 85% of a core. `ready_screen.yaml` answers Wait, and `ui_checks.sh` fails 113 for every device whose
+  log has an ANR, so a freeze is never hidden. Copying the contact card changes nothing in the app, so
+  that step is tried once more, and `ready.yaml` leaves an open scanner or paste box.
+* **`mesh-preferences`** ran out of 15 s with commands taking 12–24 s: its waits are 45 s now.
+* `public-post-relayed-to-C` (73) in HUB + Clearnet: a relay that was lost, see §16.94.
+
+### 16.92 Fourth run: mesh only and HUB clean (2026-12-22)
+
+Emulators drawing in software (`-gpu swiftshader_indirect`, after the GPU fell off the bus in §16.91):
+mesh only and HUB passed all 61 UI steps. In the Clearnet build `mesh-preferences` (117) ran out of
+its 15 s to find the saved tag (one command took up to 20 s) after saving its choices, so C kept a
+topic filter, and at 16:22 C's firewall dropped A's relayed post ("its topics don't match"): 73 failed
+as a consequence. **`NOSLOP_MESH_PREFS_CLEANUP_V1`:** the step waits 45 s, and when it fails
+`ui_checks.sh` runs `single/mesh_prefs_clear.yaml` (Clear Choices, Save) on that device, or reports
+that preferences may still be set. Test: `MeshPrefsCleanupTest`. The HUB + Clearnet build's failures
+(a DM reply, the relay, both group invites) came while the laptop's internet was away.
+
+### 16.91 Third run on three emulators (2026-12-22)
+
+With the DM label fixed, all two-device steps ran on three emulators for the first time; mesh only and
+HUB passed everything but the items below, then the laptop's emulators went down during the Clearnet
+build (all three disconnected; 4.8 GB of swap in use and a kernel error at 13:53).
+
+* **`NOSLOP_UI_COMMENTS_SHEET_V1`.** `rename-on-B` (55) failed in both builds: `comment-B` leaves B in
+  the "Mesh Comments" sheet, and `common/ready.yaml` didn't close it, so the wait for the bottom bar ran
+  out. ready.yaml now closes that sheet with Back too. Test: `ReadyClosesCommentsSheetTest`.
+* **`group-A-msg-on-C` (67), once:** not the app. C's Tor reached nothing from 12:19 to 12:26 (even
+  check.torproject.org timed out), while A's sends to C timed out and went to the outbox. The laptop
+  was overloaded, an hour before its emulators went down.
+* **Debug stalls (#19), 2 of 4 debug builds:** both in Android's own code (building a cancellation
+  message at start, measuring text while drawing) on a starved emulator; no NoSlop frame.
+
+### 16.90 Second run on three emulators: DM label, Maestro driver, language load (2026-12-21)
+
+* **`NOSLOP_DM_STATUS_A11Y_V2`.** With V1 the merged row (time + tick) was in the tree but ended where
+  React's enlarged touch area starts; the tick, drawn past that edge, and its "Delivered" were still
+  missing. The row now sets its own label with `clearAndSetSemantics`: "21:33, Delivered" (or Sending…,
+  Sent, "Not delivered. Tap to retry"); a failed message's retry is the row's click action, so TalkBack
+  can still retry. `pair/send_dm.yaml` waits for `".*, Delivered"`. Test: `DmStatusA11yTest`.
+* **`NOSLOP_UI_DRIVER_RETRY_V1`.** `tor-B` failed in 184 ms: Maestro's on-device driver didn't start,
+  and on the retry its device server died during `deviceInfo`, before the flow's first command.
+  `ui_checks.sh` runs any flow again (after 15 s, at most twice) when its log shows one of those two
+  messages; nothing in the app was touched, so sending flows are safe to repeat then.
+* **`NOSLOP_LANG_LOAD_OFF_MAIN_V1`.** One of the debug device checks' stalls (#19) was
+  `LanguageManager.loadLanguage` reading and parsing the language file on the main thread (~600 ms at
+  start). The ViewModel's two calls run it on `Dispatchers.IO`; `translations` is `@Volatile`. The
+  other stalls in that run were in Android's own drawing code on a busy emulator. Test:
+  `LanguageLoadOffMainTest`.
+* **`NOSLOP_RELAYED_PUBLIC_KEPT_V1`** (#73, failed in HUB + Clearnet): C stored A's post at 01:30:46
+  and the half-hourly rubbish dump (`purgeOrphanedPeerContent`, 65 s window at xx:00 / xx:30) deleted
+  it at 01:30:49, as A is not C's contact; every public post a contact passed on was lost that way
+  within 30 minutes. The owner chose to keep them: the dump now keeps a non-contact's post when it is
+  public, stamped within the last 30 days (and at most a day ahead), and its author uses neither a
+  contact's name nor ours (`keepsStrangersPost`). Friends-only and private posts from non-contacts,
+  older ones and look-alike names are still deleted. Mesh posts have no other age limit, so the 30
+  days also bound the table. Test: `ContactVerificationD10bTest.orphanPurge_keepsARecentRelayedPublicPost_only`.
+
+### 16.89 "Delivered" readable by accessibility (`NOSLOP_DM_STATUS_A11Y_V1`, 2026-12-20)
+
+With A's network back, `dm-B-sends` (57) still failed in every build: B's log shows the DM_ACK 4 s after
+sending ("Marked DELIVERED") and the screenshot shows the double tick, but the screen's accessibility
+tree held no "Delivered" at all — only the time and the React / Reply buttons. The 12 dp status icon
+(`contentDescription = "Delivered"`) sits right beside React's enlarged 48 dp touch area and was left
+out, so TalkBack users never heard the delivery state either. In `ChatThreadScreen` the time and the
+status icon now sit in one row with `semantics(mergeDescendants = true)`: one item read as the time
+plus "Sending…", "Sent", "Delivered" or "Not delivered. Tap to retry" (the retry icon stays its own
+button). React and Reply are unchanged. Test: `DmStatusA11yTest`.
+
+### 16.88 Saved order check: the swipe is repeated (`NOSLOP_SAVED_SWIPE_RETRY_V1`, 2026-12-20)
+
+In both Clearnet builds of the first unattended step-through, `saved-save` (45) failed on C: it saved
+an item, swiped up, and the next "Save" never came. The screenshots show the item just saved still on
+screen (a video in one run, an image in the other) — the swipe hadn't turned the page, as happens now
+and then on an emulator under load (three emulators and Maestro at once); in the second run the same
+swipe had worked twice before. `single/saved_a.yaml` now repeats the swipe while "Saved" is still
+on screen (up to five times), so the check saves three different items. Test: `SavedFlowSwipeTest`.
+
+### 16.87 Honest Tor status (`NOSLOP_TOR_STATUS_HONEST_V1`, 2026-12-20)
+
+Settings › Network said "Active Tor Proxy" (green) as soon as Tor's SOCKS port was open
+(`TorState.PROXY_READY`), before Tor had reached the network; `refreshTorStatus` corrected it only when
+check.torproject.org failed about 28 s later, and every restart flipped it back. On an emulator that had
+lost its network (Tor at 0%, "Network is unreachable") the screen kept saying Active for those seconds,
+and the UI check that waits for it (`wait_tor.yaml`) passed. Now `_torReadyState` is true only at
+`READY` (bootstrap 100%); `PROXY_READY` sets "Connecting to the Tor network…", and the status line shows
+"Connecting to Tor" in amber while the daemon is `STARTING` or `PROXY_READY`. `ui_checks.sh` and
+`device_checks.sh` stop the other NoSlop build on a device before they start and, when the wait for Tor
+fails, say when Tor reported no network at all (cold-boot the emulator). Test: `TorStatusHonestTest`.
+
+### 16.86 YouTube only with Route Clearnet via Tor off (`NOSLOP_YT_TOR_OFF_ONLY_V1`, 2026-12-18)
+
+YouTube refuses Tor exits (§16.85): every exit tried, for every client, with visitor data or without.
+Asking anyway cost each YouTube slide up to a minute and a couple of dozen circuits before it said
+"Video unavailable". So YouTube is a source only with Route Clearnet via Tor off (owner decision,
+2026-12-18). The gate is `YouTubeRoute.available()` (`!HttpClientProvider.useTorForClearnet`):
+
+| Where | With Tor on |
+|---|---|
+| `PublicApiService` (category fetches, user searches) | `fetchAsync("api-yt-search")` does not run; a search cursor ends YouTube at once (`SearchCursor.endYouTube`), so "more results" does not wait for it |
+| `FeedRepository.fetchCreatorVideos` | not run |
+| `ChannelMetadataResolver.resolveCreationDate` | not asked and nothing cached, so it is asked with Tor off |
+| `NoSlopViewModel.computeFeedBatch` | YouTube items (`YouTubeRoute.isYouTube`) are left out of the feed, the type filters and searches; History, Liked, Saved and My Content still list them |
+| `VideoPlayer.resolveYouTubeSource` | returns Unavailable without asking; the card says "YouTube refuses Tor connections. Turn off Route Clearnet via Tor in Settings to play YouTube videos." |
+| Settings › Route Clearnet via Tor | a second line: "YouTube works only with this off: it refuses Tor connections." (builds with the aggregator) |
+
+A YouTube link a contact shares is still shown, as every clearnet share is; playing it over Tor shows the
+card above. YouTube channel search (Content preferences, onboarding, the search box's suggestions) still
+runs over Tor: it picks names to follow, and their videos arrive once Tor is off. Turning the setting off
+brings YouTube back at the next feed build and sync; nothing is deleted while it is on. A proxy Worker
+you set up still carries YouTube search with Tor off (it hides your IP address from YouTube's search), but
+never playback (§16.11, `proxy/README.md`). Test: `YouTubeTorOffOnlyTest`.
+
+### 16.84 Mesh topics and mesh preferences (`NOSLOP_MESH_TOPICS_V1`, 2026-12-14)
+
+**Creator topics.** A creator node says what it makes: one category (`MeshTopics.CATEGORIES`, 19), up
+to 5 genres (`MeshTopics.GENRES`, 23: the clearnet onboarding's music and video genres), a flair (its
+own short label, at most 24 characters, emoji kept whole) and up to 8 tags (lower case, no `#`,
+letters, digits, `-` and `_`, 2–24 characters). The lists travel in English and show translated.
+They are edited in Studio → Edit Creator Profile ("What You Make") and stored in the creator profile
+(`UserProfile.topics`, `creator_profile`); the creator identity file carries them (`profile.topics`).
+
+**On the wire:** ANNOUNCE_DISCOVERABLE form v3 (`WIRE_PROTOCOL_REFERENCE.md`): both senders
+(`broadcastDiscoverable`, `announceCreatorPresence`) build it with `SigningPayloads.signedAnnounceV3`,
+which sends topics only from a creator node and only what the lists allow. Receivers verify the form
+the payload names and keep the topics of a v3 announce in `peers.creatorTopics` (JSON, schema 20,
+`MIGRATION_19_20`). Older versions refuse v3 (owner decision: one signature over everything rather
+than a second signature that old versions could ignore).
+
+**Mesh preferences** (`MeshPreferences`: categories, genres, tags; empty = everything) are set on the
+onboarding page "mesh" (after the identity, in every build) and in Settings → Content → Mesh
+Preferences, and stored inside `MeshFilterSettings.preferences`. They are used for:
+
+* **What the mesh brings** (owner decision: drop at the firewall). `MeshTopics.keepsPost`: a post is
+  kept when there are no preferences, when its author is us or a contact (`relationship` ACCEPTED,
+  followed creators included), when it is friends-only, or when its author's topics or its own
+  `#tags` meet a preference. Otherwise it is dropped where it comes in (`GossipService`,
+  `PostPacketHandler`, `SyncPacketHandler.handleSyncResponse`) and so not passed on, like the type
+  filters. The feed applies the same rule to posts stored before the preferences were set. An unknown
+  author's post (no announce seen) gets through only by its `#tags`.
+* **The DMs tab's Discoverable Nodes:** with preferences set, the nodes whose topics meet them
+  (`MeshTopics.listsNode`), and the official NoSlop node always (the DM tutorial points at it); "Show
+  all (n)" lists the rest. The cards show the flair (or the category), the contact card the whole line.
+* **Search:** a mesh post is found by its creator's topics as well as its text
+  (`MeshTopics.searchText`, English and translated). Search & Filter had Mesh Topics chips at first,
+  which only put a fixed word into the search box; they were taken out again (2026-12-15).
+
+**Not done here:** the Home HUB (HAI-Net) signs v2 for a creator it hosts, so such a creator's topics
+reach no one while the Hub hosts it, and `creator_profile_set` doesn't send them. A Hub that verifies
+announces must learn v3. Both are HAI-Net work (PROJECT_STATUS Work Remaining).
+
+Tested (unit: `MeshTopicsTest`, `AnnounceDiscoverableV3Test`, `Migration19To20Test`, `MeshTopicsArchitectureTest`, `CreatorIdentityArchiveD10dTest`, `Migration18To19Test`). androidTest: `MigrationTest.migrate19To20_addsCreatorTopics`.
+Checks 114–122 in `docs/testing/CHECKLIST.md`; the UI checks cover 114/115 (Settings → Content groups),
+116 (the onboarding page) and 117 (saving and clearing); 121 (finding a creator's posts by its
+topics) takes a second phone and a person.
 
 ## 17. Audit and Hardening Pass (2026-09-02)
 
@@ -4593,7 +5073,7 @@ Previously, users experienced Live Feeds that quickly degraded into 100% video, 
 * **Clearnet Creator Modal Content List**: `ChannelPreferenceModal` renders a scrollable list of cached creator items with 52dp thumbnails, excerpts, and date metadata.
 
 ### 23.7 Bi-Directional Peer Disconnect, Media Purging & Sync Hardening (v0.5.4-alpha)
-* **Bi-Directional Disconnect (`PEER_REMOVED`)**: When a contact is deleted, the node dispatches a signed `PEER_REMOVED` packet directly to the remote peer's onion address using the matching identity keypair (`getIdentityForPeer`). Receipt of `PEER_REMOVED` or a targeted `USER_EXIT` triggers local deletion of the peer without remote re-notification, guaranteeing symmetric removal across both accounts.
+* **Bi-Directional Disconnect (`PEER_REMOVED`)**: When a contact is deleted, the node dispatches a signed `PEER_REMOVED` packet directly to the remote peer's onion address using the matching identity keypair (`getIdentityForPeer`). Receipt of `PEER_REMOVED` or a targeted `USER_EXIT` triggers local deletion of the peer without remote re-notification, guaranteeing symmetric removal across both accounts. The notice is repeated until the other phone confirms it, within limits (§16.100).
 * **On-Disk Media Purging**: Peer deletion queries all posts, DMs, and comments by that author, collects all media identifiers, and calls `MediaManager.deleteMediaFiles()`, removing `.mp4`, `.jpg`, `.part`, and `.mine` files across external and internal media folders. Database deletions wipe by author public key and handle (`authorHandle = ?`), and `NoSlopViewModel` evicts deleted mesh items immediately from the active feed.
 * **Total Factory Reset**: `NoSlopRepository.factoryReset()` purges all media files, drops all SQLite tables, deletes encrypted and fallback SharedPreferences, unregisters Tor hidden services, and cleanly restarts the application process via `android.os.Process.killProcess`.
 * **Sync Response Firewall Bypass & Legacy Signatures**: `GossipService.processIncoming` permits `isSyncPacket` (`SYNC_RESPONSE`, `INVENTORY_SYNC_REQUEST`, `SYNC_REQUEST`) and `DELETE_POST` through the trust firewall. `MeshPacketVerifier`, `PostPacketHandler`, and `SyncPacketHandler` support both length-prefixed `encodeForSigning` and legacy pipe-delimited signatures. Connecting peers receive cached `ANNOUNCE_DISCOVERABLE` packets for all known discoverable creator nodes.

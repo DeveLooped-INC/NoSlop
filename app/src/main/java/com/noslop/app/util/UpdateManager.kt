@@ -80,7 +80,8 @@ object UpdateManager {
     /** MIME type for the picker, so it keeps the .apk extension. */
     const val SAVE_MIME = APK_MIME
 
-    fun suggestedFileName(version: String): String = "NoSlop_$version.apk"
+    /** The name of the update's file: the APK's name in the release (NOSLOP_FLAVOUR_UPDATES_V1). */
+    fun suggestedFileName(version: String): String = UpdatePolicy.apkName(version, UpdatePolicy.installed)
 
     /**
      * --- NOSLOP_UPDATE_READY_V1 ---
@@ -171,7 +172,7 @@ object UpdateManager {
             return
         }
 
-        val fileName = "NoSlop_$version.apk"
+        val fileName = suggestedFileName(version)
         // Download into a private folder first; only a verified file is copied out.
         // --- NOSLOP_UPDATE_DOWNLOAD_DIR_V1 ---
         // Not cacheDir: Android may empty it whenever it needs space, apps over their cache quota first,

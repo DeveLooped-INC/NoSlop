@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
 object LanguageManager {
+    // NOSLOP_LANG_LOAD_OFF_MAIN_V1: written by loadLanguage on an IO thread, read while composing.
+    @Volatile
     private var translations: Map<String, String> = emptyMap()
     private val _currentLanguage = MutableStateFlow("en")
     val currentLanguage: StateFlow<String> = _currentLanguage

@@ -8,7 +8,12 @@ data class UserProfile(
     @SerializedName("display_name") val displayName: String = "",
     @SerializedName("bio") val bio: String = "",
     @SerializedName("avatar_url") val avatarUrl: String = "",
-    @SerializedName("avatar_b64") val avatarB64: String? = null
+    @SerializedName("avatar_b64") val avatarB64: String? = null,
+    /**
+     * NOSLOP_MESH_TOPICS_V1: the creator node's category, genres, flair and tags. Set on the Studio page,
+     * so only the creator profile ([CREATOR_PROFILE_KEY]) has them; the personal profile leaves them empty.
+     */
+    @SerializedName("topics") val topics: CreatorTopics = CreatorTopics()
 )
 
 /**

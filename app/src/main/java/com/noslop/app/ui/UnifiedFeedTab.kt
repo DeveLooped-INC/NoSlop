@@ -1290,10 +1290,18 @@ fun UnifiedFeedTab(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
                         Icon(Icons.Default.Hub, contentDescription = null, tint = AccentGreen, modifier = Modifier.size(64.dp))
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text("Clearnet Aggregator is off".tr, color = TextLight, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        // NOSLOP_CLEARNET_BUILD_SWITCH_V1: a build without the aggregator says nothing about it.
+                        Text(
+                            if (com.noslop.app.ClearnetFeature.enabled) "Clearnet Aggregator is off".tr else "No mesh posts yet".tr,
+                            color = TextLight, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            "Your feed shows posts from people you connect with, and none have arrived yet. Find people in DMs & Contacts, or turn the Clearnet Aggregator back on.".tr,
+                            if (com.noslop.app.ClearnetFeature.enabled) {
+                                "Your feed shows posts from people you connect with, and none have arrived yet. Find people in DMs & Contacts, or turn the Clearnet Aggregator back on.".tr
+                            } else {
+                                "Your feed shows posts from the people and creators you connect with, and none have arrived yet. Find them in DMs & Contacts.".tr
+                            },
                             color = TextMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall
                         )
                         Spacer(modifier = Modifier.height(24.dp))
@@ -1307,8 +1315,10 @@ fun UnifiedFeedTab(
                             Text("Find people".tr, fontWeight = FontWeight.Bold)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        TextButton(onClick = { viewModel.toggleAggregator() }) {
-                            Text("Turn on Clearnet Aggregator".tr, color = AccentGreen)
+                        if (com.noslop.app.ClearnetFeature.enabled) {
+                            TextButton(onClick = { viewModel.toggleAggregator() }) {
+                                Text("Turn on Clearnet Aggregator".tr, color = AccentGreen)
+                            }
                         }
                     }
                 } else {
@@ -1358,7 +1368,14 @@ fun UnifiedFeedTab(
                     when (item) {
                         is UnifiedItem.Tutorial -> FeedTutorialSlide(
                             step = item.step,
-                            onComplete = { viewModel.completeFeedTutorial() },
+                            // NOSLOP_FEED_TUTORIAL_END_V1 — nothing below the last slide (a feed with no
+                            // posts yet, as in a build without the clearnet): it can't be swiped away,
+                            // so it ends with a button that also takes the slides out of the list.
+                            isLast = index == unifiedItems.lastIndex,
+                            onComplete = {
+                                viewModel.completeFeedTutorial()
+                                injectedTutStep = 5
+                            },
                             bottomSlideOffset = bottomSlideOffset,
                             rightSlideOffset = rightSlideOffset
                         )
@@ -1577,6 +1594,13 @@ fun UnifiedFeedTab(
         LaunchedEffect(localSearchQuery) {
             val q = localSearchQuery.trim()
             if (q.isBlank()) {
+                suggestedChannels = emptyList()
+                isSearchingSuggestions = false
+                return@LaunchedEffect
+            }
+            // NOSLOP_CLEARNET_BUILD_SWITCH_V1: the suggestions are channel names from the source list and a
+            // YouTube search, so a build without the aggregator has none.
+            if (!com.noslop.app.ClearnetFeature.enabled) {
                 suggestedChannels = emptyList()
                 isSearchingSuggestions = false
                 return@LaunchedEffect
@@ -2507,7 +2531,9 @@ private fun isImageItem(item: UnifiedItem): Boolean = kindOf(item) == com.noslop
 private fun isArticleItem(item: UnifiedItem): Boolean = kindOf(item) == com.noslop.app.feeds.MediaKind.ARTICLE
 
 @Composable
-fun FeedTutorialSlide(step: Int, onComplete: () -> Unit, bottomSlideOffset: Float = 0f, rightSlideOffset: Float = 0f) {
+fun FeedTutorialSlide(step: Int, onComplete: () -> Unit, bottomSlideOffset: Float = 0f, rightSlideOffset: Float = 0f, isLast: Boolean = false) {
+    // NOSLOP_FEED_TUTORIAL_END_V1 — the last slide with nothing below it ends with a button, not a swipe.
+    val endsHere = isLast && step == 4
     var authorRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var interactRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     // --- NOSLOP_FEED_TUTORIAL_V2 ---
@@ -2683,18 +2709,27 @@ fun FeedTutorialSlide(step: Int, onComplete: () -> Unit, bottomSlideOffset: Floa
                         Spacer(modifier = Modifier.height(16.dp))
                         Text("Tap the floating '+' button to broadcast your own posts to the mesh network!".tr, color = TextMuted, textAlign = TextAlign.Center)
                         Spacer(modifier = Modifier.height(24.dp))
-                        Text("Swipe up to start exploring.".tr, color = Color(0xFFFFCA28), fontWeight = FontWeight.Bold)
+                        if (endsHere) {
+                            Button(
+                                onClick = onComplete,
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = PrimaryBlack)
+                            ) { Text("Start Exploring".tr, fontWeight = FontWeight.Bold) }
+                        } else {
+                            Text("Swipe up to start exploring.".tr, color = Color(0xFFFFCA28), fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
                 
                 Spacer(modifier = Modifier.height(40.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.KeyboardArrowUp, contentDescription = null, tint = TextMuted,
-                        modifier = Modifier.size(18.dp).graphicsLayer { translationY = -bounce.dp.toPx() }
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Swipe UP to continue".tr, color = TextMuted, fontSize = 12.sp)
+                if (!endsHere) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.KeyboardArrowUp, contentDescription = null, tint = TextMuted,
+                            modifier = Modifier.size(18.dp).graphicsLayer { translationY = -bounce.dp.toPx() }
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Swipe UP to continue".tr, color = TextMuted, fontSize = 12.sp)
+                    }
                 }
                 
                 Row(

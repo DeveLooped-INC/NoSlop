@@ -49,7 +49,14 @@ the GitHub APK.
 ### Install the GitHub APK
 
 1. Open the [releases page](https://github.com/DeveLooped-INC/NoSlop/releases) and download the `.apk`
-   and the `.sha256` file that belongs to it (`NoSlop-<version>.apk` and `NoSlop-<version>.apk.sha256`).
+   and the `.sha256` file that belongs to it. Since 0.8.9-alpha a release has eight APKs, named for what
+   the build has: `NoSlop-<version>-release-HUB-Clearnet.apk` is the full app (the mesh, the clearnet feed
+   and the HAI-Net HUB page) and the one earlier releases had; `-Clearnet` leaves out the HUB page, `-HUB`
+   the clearnet feed, and `NoSlop-<version>-release.apk` is the mesh only. The `debug` APKs are for
+   testing: a separate app with its own data, signed with another key. The four release builds are the
+   same app (`com.noslop.app`, one key), so one can be installed over another and your data stays. Take
+   the `.sha256` named after your APK (`NoSlop-<version>-release-HUB-Clearnet.apk.sha256`, say); below,
+   `NoSlop-<version>.apk` stands for the APK you chose.
 2. On a computer, put both files in one folder and check the checksum. It must match, or don't install
    the file.
    * Linux: `sha256sum -c NoSlop-<version>.apk.sha256` should print `OK`.
@@ -58,7 +65,7 @@ the GitHub APK.
      with the text in the `.sha256` file.
    * **The signing certificate (recommended).** The checksum file comes from the same page as the APK,
      so it only shows the download is intact. The certificate shows who signed it. With the Android SDK
-     build-tools, run `apksigner verify --print-certs NoSlop-<version>.apk`: the `SHA-256 digest` must be
+     build-tools, run `apksigner verify --print-certs NoSlop-<version>.apk`: for a release APK the `SHA-256 digest` must be
      `1219fe23d8b7393f48284931cd44aab7103e2ff98853b90b5b4c985bfabe2bc1`
      (written with colons: `12:19:FE:23:D8:B7:39:3F:48:28:49:31:CD:44:AA:B7:10:3E:2F:F9:88:53:B9:0B:5B:4C:98:5B:FA:BE:2B:C1`).
      On the phone, an app such as AppVerifier can check the installed NoSlop against the same value.
@@ -125,8 +132,10 @@ Versions before v0.7.0-alpha can't connect to current ones, and both sides must 
 
 ## 2. First run
 
-* Onboarding asks for your language, shows your 12-word **Word Cloud** (write it on paper), and lets you
-  choose topics and creators for the built-in clearnet aggregator and tune your content mix.
+* Onboarding asks for your language, shows your 12-word **Word Cloud** (write it on paper), asks what
+  the mesh should bring you (categories, genres and tags; leave it empty to get everything), and lets
+  you choose topics and creators for the built-in clearnet aggregator and tune your content mix. A
+  build without the clearnet aggregator skips those last pages.
 * Everything goes over Tor by default, so the first start takes a while while Tor connects. Check the
   status indicator at the top of the feed.
 * The aggregator gives you a feed with no friends needed. Videos can take several seconds to start,

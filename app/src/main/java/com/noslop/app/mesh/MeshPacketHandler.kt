@@ -30,7 +30,7 @@ class MeshPacketHandler(
 
     /**
      * [reply] is only present for packets that arrived on a direct inbound connection; only the
-     * CONNECTION_REQUEST handler may use it (the handshake reply path).
+     * CONNECTION_REQUEST (the handshake reply path) and PEER_REMOVED (its confirmation) handlers may use it.
      */
     suspend fun handleIncomingPacket(packet: NetworkPacket, reply: ReplyChannel? = null): Boolean = withContext(Dispatchers.IO) {
         val localKeys = repo.getLocalIdentity()
@@ -84,7 +84,8 @@ class MeshPacketHandler(
             "COMMENT_REACTION" -> reaction.handleCommentReaction(packet)
             "IDENTITY_UPDATE" -> handshake.handleIdentityUpdate(packet)
             "USER_EXIT" -> handshake.handleUserExit(packet)
-            "PEER_REMOVED" -> handshake.handlePeerRemoved(packet)
+            "PEER_REMOVED" -> handshake.handlePeerRemoved(packet, reply)
+            "PEER_REMOVED_ACK" -> handshake.handlePeerRemovedAck(packet)
             "EDIT_POST" -> post.handleEditPost(packet)
             "DELETE_POST" -> post.handleDeletePost(packet)
             "EDIT_COMMENT" -> comment.handleEditComment(packet)

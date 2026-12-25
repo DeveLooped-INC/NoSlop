@@ -152,7 +152,137 @@ KMP and iOS work is tracked by the `mvp/` team in `docs/migration/`.
 
 Closed on 2026-11-03 from the old backlog after checking the code: `FOLLOW`/`UNFOLLOW`, group bans, the `Dns.SYSTEM` fallback, the SSH host-key dialog and pin reset, Room schema export and `MigrationTest`, authenticated backups, HMAC request signing, the Tor leak rules, and circuit cycling (now per-stream, §18).
 
+**Mesh topics: HAI-Net follow-ups** (2026-12-14, `docs/TECHNICAL_REFERENCE.md` §16.84)
+
+* **The Hub signs ANNOUNCE_DISCOVERABLE form v2** for a creator it hosts, so that creator's category,
+  genres, flair and tags reach no one while the Hub hosts it; `creator_profile_set` doesn't send them.
+  HAI-Net should take the topics with the profile and sign form v3.
+* **A Hub that checks announce signatures** must accept form v3, or it drops 0.8.9-alpha creators'
+  announces. To be checked in the `hai` repo.
+
 ---
+
+## Completed Changes (2026-12-20) — Eight Builds per Release (v0.8.9-alpha)
+
+* **The GitHub Release carries every build** (owner decision, 2026-12-20): mesh only, HUB, Clearnet and HUB +
+  Clearnet, each as a release and a debug APK, named for what it has:
+  `NoSlop-<version>-<release|debug>[-HUB][-Clearnet].apk`, each with its `.sha256`.
+* **The updater takes its own build's APK** (`NOSLOP_FLAVOUR_UPDATES_V1`, `docs/TECHNICAL_REFERENCE.md` §15.2):
+  `UpdatePolicy.installed` from `BuildConfig.DEBUG`, `HubFeature` and `ClearnetFeature`; a release
+  without that build offers no update; a digest in the release notes counts only for a one-APK release;
+  the update is saved under the APK's name. Apps before 0.8.9-alpha take the first APK listed, so the HUB
+  + Clearnet release APK (what they are) goes up first. Tests: `UpdatePolicyTest` (8 new or changed).
+* **The owner's `release.sh`** (`NOSLOP_FLAVOUR_NAMES_V1`, outside the repo): every build and its folder are
+  named for its flavour (`NoSlop-<version>[-HUB][-Clearnet]/`), the debug APK gets a checksum too, the
+  step-through runs tests, both APKs, device checks and UI checks for each of the four builds, the full
+  release builds all eight, and the GitHub Release uploads all eight. Reports go to
+  `docs/testing/reports/<version>[-HUB][-Clearnet]/`, and `scripts/checklist.py` keeps each build's reports
+  apart (a FAIL in one build fails the check). `ui_checks.sh` defaults to `-Clearnet` for a clearnet build.
+* **Docs:** `BUILD.md` §8.3 (publishing eight APKs), `TESTER_GUIDE.md` (which APK to download),
+  `docs/testing/README.md`, `README.md`, `release-notes.md` for 0.8.9-alpha.
+* **The step-through runs on its own** (`NOSLOP_UNATTENDED_STEP_V1`, owner request 2026-12-20): the questions
+  first (version, device checks, UI checks with the emulators wiped, manual checks; a dirty dev repo stops
+  it then, not hours later), then the four builds' tests, eight APKs, device checks and UI checks without
+  stopping, the check list, a summary, and one question: release the complete suite. A failed step is noted
+  and the rest goes on. The check list's commit no longer fails when a run left no new reports.
+* **Removing a contact is repeated until the other phone confirms it** (§16.100, owner request 2026-12-24), for
+  at most 7 days. One failed connection used to leave you in their contacts for good.
+* **UI checks with a different build on each emulator** (§16.99, owner request 2026-12-24): two rounds take in
+  all four builds and check each of them as a relay, in place of four full runs. The full step-through stays.
+* **A new name reaches every contact** (§16.98): a contact that stayed online through one failed connection
+  kept the old name. It is remembered and sent the current identity when it is next reached.
+* **Sixth three-emulator run** (§16.97): one UI step failed in the four builds, a wait too short for a slow
+  emulator. The waits, the start-up stalls of debug builds and a stale check-list failure are fixed in the
+  scripts; no app code changed.
+* **Owner decision: religious content is left out by default, of every religion alike, and every filter is
+  adjustable in Settings** (2026-12-24, §16.96). The filters that were still built in (Quran recitations only,
+  adult photos, YouTube copies on the Archive) are gone or have a switch.
+* **Every keyword filter is visible and removable** (§16.95): the eight words that were applied without being
+  shown are now in the negative keywords list, which also acts on stored items. The default Internet Archive
+  lists skip what the Archive itself plays down (a switch).
+* **Relayed content is retried** (§16.94): a public post relayed for a contact was lost when one Tor
+  connection timed out. It now waits, in memory and within limits, until that contact is reached again.
+* **Fifth three-emulator run** (§16.93): mesh only and HUB clean again; the Clearnet builds failed on a
+  starved emulator, where the UI checks' short swipes never got past the feed tutorial. They now drag
+  more than half a page, and a freeze Android reports fails check 113.
+* **Fourth three-emulator run** (§16.92): mesh only and HUB passed every UI step (61/61). A failed
+  Mesh Preferences step no longer leaves a topic filter on C (it dropped A's relayed post).
+* **Third three-emulator run** (§16.91): every DM, post, comment and relay step passed; the comments
+  sheet a comment step leaves open is now closed before the next step (rename-on-B failed behind it).
+  The laptop then ran out of headroom and its emulators went down.
+* **Second three-emulator run** (§16.90): the DM row now states "time, Delivered" itself (V2, since V1's
+  merge still lost the tick); a Maestro driver that fails to start is tried again; the language file is
+  read off the main thread. A relayed public post on C was deleted by the half-hourly clean-up 3 s after
+  it arrived, which failed #73 once: public posts passed on by a contact now stay for 30 days
+  (`NOSLOP_RELAYED_PUBLIC_KEPT_V1`); friends-only, private, older and look-alike-name posts still go.
+* **"Delivered" readable by accessibility** (`NOSLOP_DM_STATUS_A11Y_V1`, §16.89): the DM was delivered in
+  4 s, but the tick was missing from the accessibility tree, so TalkBack and the UI check (57) never saw it.
+* **Saved order check repeats a swipe that didn't turn the page** (`NOSLOP_SAVED_SWIPE_RETRY_V1`,
+  §16.88): the cause of `saved-save` failing on C in both Clearnet builds of the first step-through.
+* **Honest Tor status** (`NOSLOP_TOR_STATUS_HONEST_V1`, §16.87): the first unattended step-through ran
+  with one emulator that had lost its network (the laptop hibernated): Tor stayed at 0% there, yet
+  Settings › Network showed "Active Tor Proxy" while the port was open, and the Tor wait passed. Active
+  now means Tor reached the network; starting shows "Connecting to Tor" (amber; one new translation key).
+  The check scripts stop the other NoSlop build on a device and name a missing network in check 14.
+* **One UI run on three emulators covers everything** (`NOSLOP_UI_OVERLAP_V1`): the one-device suite runs on
+  C beside the two-device suite on A and B, then the trio. Checked with the fake adb/Maestro harness: the
+  same checks as before, no two flows at once on an emulator.
+
+---
+
+## Completed Changes (2026-12-14) — Clearnet Build Switch, Mesh Topics and Mesh Preferences (v0.8.9-alpha)
+
+* **Releases without the clearnet aggregator** (`NOSLOP_CLEARNET_BUILD_SWITCH_V1`): `NOSLOP_ENABLE_CLEARNET`
+  (default on) is a compile-time constant like the HUB switch. Without it: no feed sources, public APIs,
+  feed sync or clearnet search; onboarding is welcome, language, identity and mesh preferences; Settings
+  → Content has only the mesh group. Clearnet links contacts share still show (owner decision).
+  `docs/TECHNICAL_REFERENCE.md` §16.83, `docs/BUILD.md` §6.
+* **Settings → Content regrouped:** MESH CONTENT (Mesh Preferences; Mesh Filters, now with the banned
+  mesh nodes) in every build, CLEARNET AGGREGATOR (the switch, Filtering & Content Mix, API Keys) only
+  with the aggregator.
+* **Creator topics and mesh preferences** (`NOSLOP_MESH_TOPICS_V1`): creator nodes set a category,
+  genres, a flair and tags (Studio), announced in ANNOUNCE_DISCOVERABLE **form v3** (wire change: older
+  versions refuse it until they update; v2 is still accepted), stored in `peers.creatorTopics` (Room
+  schema 20). Users choose categories, genres and tags they want (onboarding, Settings): public posts
+  from non-contacts that don't match are dropped at the firewall and not passed on; contacts' posts
+  always come through. They also filter the DMs tab's Discoverable Nodes, and a search finds mesh
+  posts by their creators' topics. §16.84, `WIRE_PROTOCOL_REFERENCE.md`.
+* **Checks:** 114–122 in `docs/testing/CHECKLIST.md` (122 checks); `scripts/ui_checks.sh --clearnet
+  yes|no`, `single/content_groups.yaml`, `single/mesh_prefs.yaml`, `single/onboarding.yaml` with the
+  mesh page; `release.sh` passes `--clearnet` and keeps a build without clearnet in `<version>-mesh-only`.
+* **Feed tutorial without the clearnet:** a new feed had nothing below the last tutorial slide, so it
+  could not be swiped away; it now ends with "Start Exploring" when nothing is below it
+  (`NOSLOP_FEED_TUTORIAL_END_V1`, §16.83). Found by the trio UI checks on a mesh-only build.
+* **Faster UI checks:** steps on different emulators run side by side (set-up, B and C during the
+  one-device suite, and two emulators waiting for the same post or group change); `--reuse` keeps the
+  identities and contacts of the last run during development; `--no-animations`; and `release.sh`'s
+  step-through runs the device checks on both APKs side by side on two emulators (§16.81).
+  New test: `UiChecksSideBySideTest`.
+* **Search & Filter:** the Mesh Topics chips (fixed words put into the search box) are gone again
+  (2026-12-15); a typed search still finds mesh posts by their creators' topics.
+* **Notifications:** a notification arriving while the list is open is shown when the list is at the
+  top (it went in above the first card, out of sight) (`NOSLOP_NOTIFICATIONS_NEWEST_V1`, §16.81).
+* **Name changes:** a contact that missed one (it couldn't be reached right then) gets it again when it
+  comes back (`NOSLOP_IDENTITY_RESEND_V1`, §16.81).
+* **Test output in the repository:** device and UI check reports go to `docs/testing/reports/<version>/`
+  (git keeps only `report.txt`, never published); the run files point only inside the repository;
+  older reports moved there (`docs/testing/README.md`).
+* **Translations:** 41 new keys in all 21 languages.
+* New tests: `ClearnetBuildSwitchArchitectureTest`, `MeshTopicsTest`, `AnnounceDiscoverableV3Test`,
+  `Migration19To20Test`, `MeshTopicsArchitectureTest`, androidTest `MigrationTest.migrate19To20_addsCreatorTopics`;
+  `FeedRepositoryTest`, `Migration18To19Test`, `CreatorIdentityArchiveD10dTest` updated. Not yet run on
+  device; the exported schema `app/schemas/.../20.json` comes from the first build.
+* **YouTube plays again with Tor off** (`NOSLOP_YT_VISIONOS_V1`, `NOSLOP_YT_VISITOR_DATA_V1`, 2026-12-18):
+  from about 2026-12-08 no video started. Not the pre-audit cleanup: YouTube changed its clients. VISIONOS
+  with visitor data is asked first and plays as HLS; each circuit gets its own visitor id (memory only,
+  never reused); ANDROID, IOS, ANDROID_VR and TVHTML5_SIMPLY_EMBEDDED_PLAYER are removed. Over Tor YouTube
+  refused all 7 exits tried. §16.85. New test: `YouTubeVisionOsTest`. Privacy policy and FAQ updated
+  (the visitor id).
+* **YouTube only with Route Clearnet via Tor off** (`NOSLOP_YT_TOR_OFF_ONLY_V1`, owner decision 2026-12-18):
+  YouTube refuses Tor exits, so with Tor on it is asked for nothing (search, creator videos, channel dates,
+  streams) and its items stay out of the feed; a shared YouTube link says why it can't play; Settings says
+  so under the switch. §16.86, check 29. New test: `YouTubeTorOffOnlyTest`. Two new translation keys.
+* **Open:** the Hub's side (Work Remaining, "Mesh topics: HAI-Net follow-ups").
 
 ## Completed Changes (2026-12-13) — Version 0.8.8-alpha, and the Automated Checks Wrapped Up (v0.8.8-alpha)
 
@@ -187,7 +317,7 @@ Closed on 2026-11-03 from the old backlog after checking the code: `FOLLOW`/`UNF
 * **`scripts/ui_checks.sh --suite trio`** (`-c SERIAL`, part of `all` when a third emulator runs) and 14 flows in `scripts/maestro/trio/` test a chain A – B – C where A and C aren't contacts: a friends-only post reaches B and never C, a public post reaches C through B, and a group made by B with A and C (invites accepted, messages to all and between the two members who aren't contacts, a new title, a removed member who gets nothing more, leaving). 42 of 42 steps passed on the owner's emulators (2026-12-12). `docs/TECHNICAL_REFERENCE.md` §16.81, `docs/BUILD.md` §8.0.
 * **Five rounds against the real app**, recorded in §16.81: the Mesh feed hides posts already seen (now found through "See Old Posts"); accepting a group invite opens the chat; renaming typed into the middle of the old text (fields are now emptied and checked); the backup reminder arrives a moment after the feed tutorial; Maestro's `rightOf` removed the wrong member (the script now taps the Remove button on the member's own line). The first three fixes also apply to the one- and two-device suites (`pair/wait_post.yaml`, `pair/comment.yaml`, `pair/rename.yaml`, `common/ready.yaml`, `common/skip_tutorial.yaml`).
 * **The owner's `release.sh`** (`patch_release_sh_trio.py`): `noslop ui trio`, a fourth menu choice and `NOSLOP_UI_DEVICE_C`.
-* **Seen, not changed:** on C, a public post from someone who isn't a contact is deleted by the half-hourly clean-up (`purgeOrphanedPeerContent`) and returns with the next sync from B, so it can vanish and come back.
+* **Seen, changed later (`NOSLOP_RELAYED_PUBLIC_KEPT_V1`, 2026-12-22, §16.90):** on C, a public post from someone who isn't a contact was deleted by the half-hourly clean-up (`purgeOrphanedPeerContent`) and returned with the next sync from B, so it could vanish and come back. Such posts now stay for 30 days.
 * Test: `UiChecksFlowsTest` also covers `trio/`. The Manual Test Check List's Automated column now marks 67, 68 (title), 69 (removing), 71 (leaving) and 74. No app code change.
 
 ## Completed Changes (2026-12-12) — UI Checks with Maestro (v0.8.8-alpha)

@@ -17,7 +17,8 @@ No server holds your identity (a keypair that lives on your phone), your message
 * **Tor relays** carry traffic between peers and, by default, your clearnet requests. They are run by volunteers and don't hold your identity, data or choices.
 * **The Official Creator Node** is optional and untrusted. It exists so a fresh install has somewhere to discover creators. It is an ordinary NoSlop node.
 * **Your own Home HUB, if you set one up.** An always-on computer of yours running [HAI-Net](https://github.com/DeveLooped-INC/hai), which the app can install over SSH. It holds what your phone gives it: a copy of your DMs for its Web UI, a daily encrypted backup and, in creator mode, your creator identity and public posts, so followers reach you while your phone is off. It is experimental, and nobody else runs it for you.
-* **No API proxy, unless you set one up.** The app talks to YouTube and Jamendo directly, over Tor by default. Those sites sometimes refuse a Tor exit; if that happens to you a lot, you can run the Cloudflare Worker in [`proxy/`](../proxy/) and enter its address and secret in Settings. A proxy you set up sees your search terms, which come from your interests, but over Tor not your IP address. Video and audio bytes never go through it.
+* **No API proxy, unless you set one up.** The app talks to YouTube and Jamendo directly, over Tor by default. Jamendo sometimes refuses a Tor exit; if that happens to you a lot, you can run the Cloudflare Worker in [`proxy/`](../proxy/) and enter its address and secret in Settings. A proxy you set up sees your search terms, which come from your interests, but over Tor not your IP address. Video and audio bytes never go through it.
+* **YouTube only with Route Clearnet via Tor off.** YouTube refuses Tor connections (since December 2026 it turns away every Tor exit), so while Route Clearnet via Tor is on, NoSlop doesn't ask YouTube for anything and shows no YouTube videos in the feed or in searches. A YouTube link a contact shares still shows, and says why it can't play. Turn the setting off to get YouTube back; YouTube then sees your IP address, as any site does with Tor off. A proxy Worker can carry YouTube search, but not playback.
 * **A bug-report relay** at noslop.me, which I also run. Settings › Report an Issue sends what you write there, and, only if you turn them on, your phone model, Android and app version, and the last 25 warnings and errors from the app's log (with onion addresses, keys, IP addresses, logins, file names and web addresses removed). Reports are **private** by default: the relay files them in a private repository only I can read. If you choose a public GitHub issue, it is posted publicly instead. The relay doesn't store or log reports. If it can't be reached, a private report opens your e-mail app and a public one opens GitHub in your browser.
 * **GitHub**, for update checks, in the GitHub build only.
 * **The sites you read**, when the aggregator is on.
@@ -53,6 +54,16 @@ Yes, treat it that way.
 
 So don't use NoSlop for anything where a mistake could put you, or someone else, in danger. Use a mature messenger for that. To lower the risk in everyday use, connect only with people you know, in person, and treat creators you discover as strangers.
 
+## If NoSlop is unfiltered, why are there filters?
+
+They're yours. Everything NoSlop filters from the clearnet is under Settings > Content > Filtering & Content Mix, and you can change all of it:
+
+* **Negative keywords:** ads, explicit words, and a few exact titles of shock and hate films. Tap one to remove it, or add your own.
+* **Religious content** is left out by default: scripture, sermons, worship and recitation, of every religion alike. News and history about religion stay. One switch brings it all back, and you can see and remove the words it uses. It works by words, so some items can slip through.
+* **Adult images and audio** from Flickr and Openverse, **what the Internet Archive itself plays down**, and **machine-made YouTube copies** on the Internet Archive each have a switch.
+
+These are starting points, not rules: we decided that nothing is filtered in a way you can't see or turn off. They don't touch mesh posts, which follow Mesh Preferences and Mesh Filters.
+
 ## Is it safe for children?
 
 NoSlop isn't built or vetted for children. There is no central moderation and nobody to report to: anyone can run a discoverable creator node and publish anything. If a child uses it, a trusted adult should set it up, keep the child's connections to people they know in real life, have them follow creators only through the secondary identity, and use the content and mesh filters in Settings. The clearnet aggregator can be turned off too.
@@ -65,6 +76,12 @@ That is why NoSlop follows discovered creators with your **secondary identity**:
 
 One trade-off to know about: by default the secondary identity shows the same name, picture and bio as your main profile, so a creator can see whatever you put there. It protects your keys and onion address, not your profile. If you want to stay anonymous to creators, keep identifying details out of your profile.
 
+## How do I choose what the mesh brings me?
+
+Settings → Content → **Mesh Preferences** (also asked during onboarding): pick categories, genres and tags. A public post from someone who isn't your contact is then kept only when its creator's category, genres or tags, or the post's own #tags, match; anything else is dropped and not passed on. Your contacts' posts, and creators you follow, always come through. Choose nothing to get everything. The same choices filter **Discoverable Nodes** in the DMs tab ("Show all" lists the rest). Searching for a category, genre or tag also finds mesh posts by their creators' topics.
+
+Creators set what they make in **Studio → Edit Creator Profile**: a category, up to 5 genres, a flair (a short label or emoji) and up to 8 tags. Discoverable creator nodes announce them to everyone, so keep them to what you want public.
+
 ## Why does Android warn me when I install NoSlop?
 
 The GitHub build is an APK you install yourself, not from the Play Store, and Android treats any app from outside the store with caution. Expect a prompt to allow installing unknown apps, and possibly a Google Play Protect warning (it has blocked earlier NoSlop builds; the history is in [PROJECT_STATUS.md](PROJECT_STATUS.md)). Check the file's SHA-256 against the published `.sha256` file before you install. The steps are in the [Tester Guide](TESTER_GUIDE.md#1-install). If a block still shows after the checksum matches, please open an issue.
@@ -75,7 +92,7 @@ It is the same app, built for Google Play, with a different app ID (`com.noslop.
 
 ## Is the aggregator really tracker-free?
 
-The app is: it has no analytics, ad or telemetry SDKs, and feeds and APIs are read by the app itself, so no site's scripts run when you scroll the feed. The sites are another matter. Each source sees the requests made to it (which feed, which search, which video), from a Tor exit by default; turn Route Clearnet via Tor off and they see your IP address. Playing a YouTube video fetches it from Google's servers. Opening an article is where a site's own trackers could reach you:
+The app is: it has no analytics, ad or telemetry SDKs, and feeds and APIs are read by the app itself, so no site's scripts run when you scroll the feed. The sites are another matter. Each source sees the requests made to it (which feed, which search, which video), from a Tor exit by default; turn Route Clearnet via Tor off and they see your IP address. Playing a YouTube video fetches it from Google's servers, after getting a YouTube visitor id that YouTube now requires (a new one for each Tor circuit, kept only in memory; see the privacy policy). Opening an article is where a site's own trackers could reach you:
 
 * **Route Clearnet via Tor on** (the default): the article doesn't open inside NoSlop. You can open it in Tor Browser, or, after a warning, in your normal browser.
 * **Route Clearnet via Tor off:** the in-app article view opens with JavaScript off and third-party cookies blocked. Since 0.8.6-alpha it also blocks third-party scripts, iframes and a built-in list of tracker hosts. Images, styles and fonts from other sites still load, so a tracking pixel not on the list gets through, and the publisher sees your IP address. It is not a full content blocker.

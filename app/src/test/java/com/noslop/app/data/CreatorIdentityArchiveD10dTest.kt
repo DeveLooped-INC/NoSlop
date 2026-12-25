@@ -44,6 +44,7 @@ class CreatorIdentityArchiveD10dTest {
         const val PASSPHRASE = "correct horse battery"
         const val STUDIO_NAME = "studiozq"
         const val FUND_ME = "https://example.org/fund"
+        val STUDIO_TOPICS = CreatorTopics(category = "Music", genres = listOf("Jazz"), flair = "🎷 Late", tags = listOf("live", "vinyl"))
         const val MEDIA_ID = "post_clip.mp4"
     }
 
@@ -69,7 +70,7 @@ class CreatorIdentityArchiveD10dTest {
         repo.putAppSetting("local_handle", "alice")
         repo.saveUserProfile(UserProfile(displayName = "alice", bio = "personal bio", avatarB64 = "UEVSU09OQUw="))
         repo.putAppSetting(CREATOR_MODE_KEY, "true")
-        repo.saveCreatorProfile(UserProfile(displayName = STUDIO_NAME, bio = "creator bio"))
+        repo.saveCreatorProfile(UserProfile(displayName = STUDIO_NAME, bio = "creator bio", topics = STUDIO_TOPICS))
         repo.putAppSetting("creator_fundme_link", FUND_ME)
         creator = repo.generateBurnableIdentity()
         MediaManager.initialize(repo)
@@ -156,6 +157,8 @@ class CreatorIdentityArchiveD10dTest {
         assertEquals("true", other.getAppSetting(CREATOR_MODE_KEY))
         assertEquals(FUND_ME, other.getAppSetting("creator_fundme_link"))
         assertEquals(STUDIO_NAME, other.getCreatorProfile().displayName)
+        // NOSLOP_MESH_TOPICS_V1: the topics go with the Studio profile.
+        assertEquals(STUDIO_TOPICS, other.getCreatorProfile().topics)
         assertEquals(STUDIO_NAME, result.summary.handle)
 
         val restoredFan = other.peerDao.getPeerByPublicKey(fan.publicKeyB64)!!

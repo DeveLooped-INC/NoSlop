@@ -165,6 +165,8 @@ object CreatorIdentityArchive {
                         put("displayName", profile.displayName)
                         put("bio", profile.bio)
                         profile.avatarB64?.takeIf { it.isNotBlank() }?.let { put("avatarB64", it) }
+                        // NOSLOP_MESH_TOPICS_V1 (absent from files made before 0.9.0)
+                        MeshTopics.toJson(profile.topics)?.let { put("topics", JSONObject(it)) }
                     })
                     fundMeLink?.let { put("fundMeLink", it) }
                     put("mediaDigests", digests)
@@ -311,7 +313,8 @@ object CreatorIdentityArchive {
                     UserProfile(
                         displayName = p.optString("displayName", ""),
                         bio = p.optString("bio", ""),
-                        avatarB64 = optNullableString(p, "avatarB64")
+                        avatarB64 = optNullableString(p, "avatarB64"),
+                        topics = MeshTopics.fromJson(p.optJSONObject("topics")?.toString()) ?: CreatorTopics()
                     )
                 )
             }

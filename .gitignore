@@ -34,6 +34,12 @@ target/
 *.bak
 /device-checks/
 /ui-checks/
+# Test output (scripts/device_checks.sh, scripts/ui_checks.sh, the owner's release.sh) goes to
+# docs/testing/reports/<version>[-mesh-only]/; git keeps only each run's report.txt, which the check
+# list's run files (docs/testing/runs/) point at. Logs, screenshots and Maestro output stay local.
+/docs/testing/reports/**
+!/docs/testing/reports/**/
+!/docs/testing/reports/**/report.txt
 
 # Editors
 .vscode/

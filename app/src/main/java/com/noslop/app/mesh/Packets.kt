@@ -155,7 +155,15 @@ data class AnnounceDiscoverablePayload(
     @SerializedName("author_avatar_b64") val authorAvatarB64: String? = null,
     @SerializedName("bio") val bio: String? = null,
     val timestamp: Long,
-    val signature: String
+    val signature: String,
+    // NOSLOP_MESH_TOPICS_V1: form 3 signs the creator's topics too (SigningPayloads.announceDiscoverableV3).
+    // Without it (senders before 0.9.0, and the Home HUB) the signature is form v2 and the topics below
+    // are not signed, so a receiver ignores them.
+    @SerializedName("form") val form: Int? = null,
+    @SerializedName("category") val category: String? = null,
+    @SerializedName("genres") val genres: List<String>? = null,
+    @SerializedName("flair") val flair: String? = null,
+    @SerializedName("tags") val tags: List<String>? = null
 )
 
 
@@ -233,6 +241,23 @@ data class PeerRemovedPayload(
     val timestamp: Long,
     val signature: String
 )
+
+/**
+ * NOSLOP_REMOVAL_CONFIRMED_V1: the answer to PEER_REMOVED, from the phone that was told ([userId]) to the one
+ * that removed it ([removerId]); [timestamp] is the removal's own. Until it arrives the notice is sent again.
+ */
+@Keep
+data class PeerRemovedAckPayload(
+    @SerializedName("user_id") val userId: String,
+    @SerializedName("remover_id") val removerId: String,
+    val timestamp: Long,
+    val signature: String
+) {
+    companion object {
+        fun signed(userId: String, removerId: String, timestamp: Long): String =
+            com.noslop.app.crypto.CryptoService.encodeForSigning("noslop-peer-removed-ack", userId, removerId, timestamp.toString())
+    }
+}
 
 @Keep
 data class ConnectionRejectedPayload(
@@ -721,6 +746,10 @@ data class NetworkPacket(
 
     fun getPeerRemovedPayload(): PeerRemovedPayload? = if (type == "PEER_REMOVED" && payload != null) {
         com.noslop.app.util.Json.gson.fromJson(payload, PeerRemovedPayload::class.java)
+    } else null
+
+    fun getPeerRemovedAckPayload(): PeerRemovedAckPayload? = if (type == "PEER_REMOVED_ACK" && payload != null) {
+        com.noslop.app.util.Json.gson.fromJson(payload, PeerRemovedAckPayload::class.java)
     } else null
 
     fun getConnectionRejectedPayload(): ConnectionRejectedPayload? = if (type == "CONNECTION_REJECTED" && payload != null) {

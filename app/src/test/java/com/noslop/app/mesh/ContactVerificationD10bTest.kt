@@ -405,4 +405,27 @@ class ContactVerificationD10bTest {
         assertNull("a contact's name does not keep a stranger's post", db.postDao().getPostById("p-imposter"))
         assertNull("our own name does not keep a stranger's post", db.postDao().getPostById("p-imposter-me"))
     }
+
+    /** NOSLOP_RELAYED_PUBLIC_KEPT_V1: a public post a contact passed on survives the rubbish dump. */
+    @Test
+    fun orphanPurge_keepsARecentRelayedPublicPost_only() = runBlocking {
+        accepted(bob)
+        val now = System.currentTimeMillis()
+        val recent = now - 60_000L
+        db.postDao().insertPost(post("p-relayed", carol, "carol", carol.tripcode).copy(timestamp = recent))
+        db.postDao().insertPost(post("p-friends", carol, "carol", carol.tripcode).copy(timestamp = recent, privacy = "friends"))
+        db.postDao().insertPost(post("p-private", carol, "carol", carol.tripcode).copy(timestamp = recent, privacy = "private"))
+        db.postDao().insertPost(post("p-stale", carol, "carol", carol.tripcode).copy(timestamp = now - 31L * 24 * 60 * 60 * 1000))
+        db.postDao().insertPost(post("p-future", carol, "carol", carol.tripcode).copy(timestamp = now + 3L * 24 * 60 * 60 * 1000))
+        db.postDao().insertPost(post("p-as-bob", mallory, "bob", mallory.tripcode).copy(timestamp = recent))
+        db.postDao().insertPost(post("p-as-me", mallory, "Alice", mallory.tripcode).copy(timestamp = recent))
+        repo.purgeOrphanedPeerContent()
+        assertNotNull("a recent public post passed on by a contact stays", db.postDao().getPostById("p-relayed"))
+        assertNull(db.postDao().getPostById("p-friends"))
+        assertNull(db.postDao().getPostById("p-private"))
+        assertNull("kept for 30 days", db.postDao().getPostById("p-stale"))
+        assertNull("a date far ahead does not keep it", db.postDao().getPostById("p-future"))
+        assertNull("a contact's name does not keep it", db.postDao().getPostById("p-as-bob"))
+        assertNull("our own name does not keep it", db.postDao().getPostById("p-as-me"))
+    }
 }

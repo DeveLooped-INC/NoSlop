@@ -83,8 +83,9 @@ class ChecklistTest {
     fun everyCheckAScriptPassesOrFails_isMarkedAutomated() {
         val device = reported("device_checks.sh", "PASS|FAIL") - marked("Device")
         // ui_checks.sh reports 65 only when it couldn't turn "Hide messages from screenshots" back on:
-        // the setting the device checks test (65), left off by the UI run.
-        val ui = reported("ui_checks.sh", "PASS|FAIL") - marked("UI") - setOf(65)
+        // the setting the device checks test (65), left off by the UI run. It fails 113 when Android reported
+        // the app not responding (NOSLOP_UI_ANR_V1), and never passes it.
+        val ui = reported("ui_checks.sh", "PASS|FAIL") - marked("UI") - setOf(65, 113)
         assertTrue("device_checks.sh passes or fails checks not marked Device: $device", device.isEmpty())
         assertTrue("ui_checks.sh passes or fails checks not marked UI: $ui", ui.isEmpty())
     }

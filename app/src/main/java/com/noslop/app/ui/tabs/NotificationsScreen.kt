@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -93,7 +94,17 @@ fun NotificationsScreen(viewModel: NoSlopViewModel, onNavigateToRoute: (String) 
                 }
             }
         } else {
+            // NOSLOP_NOTIFICATIONS_NEWEST_V1: a notification that arrives while the list is open goes in
+            // at the top, above the first card shown, and a list keeps that card in place: the new one
+            // stayed out of sight. At (or next to) the top, the list follows the newest; further down it
+            // stays where the user is.
+            val listState = rememberLazyListState()
+            val newestId = notifications.firstOrNull()?.id
+            LaunchedEffect(newestId) {
+                if (newestId != null && listState.firstVisibleItemIndex <= 1) listState.animateScrollToItem(0)
+            }
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)

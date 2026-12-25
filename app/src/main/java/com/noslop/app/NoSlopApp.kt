@@ -181,7 +181,15 @@ class NoSlopApp : Application(), Configuration.Provider, ImageLoaderFactory {
         }
 
         // Background WorkManager feed sync registration (Task 1)
-        try {
+        // NOSLOP_CLEARNET_BUILD_SWITCH_V1 — a build without the clearnet aggregator drops the job an
+        // earlier build queued.
+        if (!ClearnetFeature.enabled) {
+            try {
+                WorkManager.getInstance(this).cancelUniqueWork("feed_background_sync")
+            } catch (e: Exception) {
+                Logger.warn("APP", "Failed to cancel WorkManager feed sync: ${e.message}")
+            }
+        } else try {
             val syncRequest = PeriodicWorkRequestBuilder<FeedSyncWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(
                     Constraints.Builder()

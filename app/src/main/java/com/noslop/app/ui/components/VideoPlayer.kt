@@ -395,9 +395,7 @@ private fun isDirectFileUrl(url: String): Boolean {
            lower.contains("/download/") || lower.contains("archive.org/download/")
 }
 
-private fun isYouTubeUrl(url: String): Boolean =
-    (url.contains("youtube.com") || url.contains("youtu.be") || url.contains("youtube-nocookie.com")) &&
-        YouTubeInternalClient.extractVideoId(url) != null
+private fun isYouTubeUrl(url: String): Boolean = com.noslop.app.feeds.api.YouTubeRoute.isYouTubeLink(url)
 
 private fun isVimeoUrl(url: String): Boolean =
     url.contains("vimeo.com")
@@ -417,6 +415,11 @@ private const val YT_CIRCUIT_BREAKER_RESET_MS = 45 * 1000L // 45 seconds
 private suspend fun resolveYouTubeSource(url: String, quality: String, isPreload: Boolean = false): VideoSource {
     val videoId = YouTubeInternalClient.extractVideoId(url) ?: run {
         Logger.warn("VIDEO_RESOLVE", "Could not extract YouTube video ID from: $url")
+        return VideoSource.Unavailable
+    }
+    // NOSLOP_YT_TOR_OFF_ONLY_V1: YouTube refuses Tor exits, so it is not asked; the card says why.
+    if (!com.noslop.app.feeds.api.YouTubeRoute.available()) {
+        Logger.info("VIDEO_RESOLVE", "YouTube is not asked over Tor (it refuses Tor exits): ${Logger.redact(videoId)}")
         return VideoSource.Unavailable
     }
 
@@ -867,8 +870,10 @@ private fun VideoPlayerContent(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text("Video unavailable".tr, color = TextLight, fontWeight = FontWeight.Bold)
+                    // NOSLOP_YT_TOR_OFF_ONLY_V1: a YouTube video over Tor is not tried; say why.
+                    val youTubeOverTor = isYouTubeUrl(url) && !com.noslop.app.feeds.api.YouTubeRoute.available()
                     Text(
-                        "Could not resolve a playable stream.".tr,
+                        if (youTubeOverTor) "YouTube refuses Tor connections. Turn off Route Clearnet via Tor in Settings to play YouTube videos.".tr else "Could not resolve a playable stream.".tr,
                         color = TextMuted,
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
