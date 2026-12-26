@@ -54,6 +54,17 @@ internal object UpdatePolicy {
     val installed: String
         get() = flavourOf(BuildConfig.DEBUG, HubFeature.enabled, ClearnetFeature.enabled)
 
+    /**
+     * NOSLOP_BUILD_NAME_V1: a build's name for people, as About NoSlop shows it. Every build has the mesh.
+     * Product names, so not translated.
+     */
+    fun buildName(debug: Boolean, hub: Boolean, clearnet: Boolean): String =
+        "Mesh" + (if (hub) " + HUB" else "") + (if (clearnet) " + Clearnet" else "") + (if (debug) " (debug)" else "")
+
+    /** This app's own build name. */
+    val installedName: String
+        get() = buildName(BuildConfig.DEBUG, HubFeature.enabled, ClearnetFeature.enabled)
+
     /** The name release.sh gives a build's APK, and the name the update is saved under. */
     fun apkName(version: String, flavour: String): String = "NoSlop-$version-$flavour.apk"
 

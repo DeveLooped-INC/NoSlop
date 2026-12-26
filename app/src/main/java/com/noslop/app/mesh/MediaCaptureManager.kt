@@ -21,7 +21,12 @@ import java.util.concurrent.Executors
 /**
  * Handles real photo, video, and audio capture.
  */
-class MediaCaptureManager(private val context: Context) {
+class MediaCaptureManager(
+    private val context: Context,
+    /** NOSLOP_REACT_VIDEO_V1: for a recording during which the headset has to go on playing. */
+    private val phoneMicrophoneOnly: Boolean = false,
+    startWithFrontCamera: Boolean = false
+) {
 
     private val TAG = "MEDIA_CAPTURE"
     private var cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -29,6 +34,10 @@ class MediaCaptureManager(private val context: Context) {
     private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
     private var recording: Recording? = null
+
+    // NOSLOP_BLUETOOTH_MIC_V1
+    private val bluetoothMic = BluetoothMic(context)
+    private var followsBluetoothMic = false
 
     /**
      * Start the camera for preview and preparation.
@@ -48,9 +57,12 @@ class MediaCaptureManager(private val context: Context) {
 
             imageCapture = ImageCapture.Builder().build()
             
-            val recorder = Recorder.Builder()
-                .setQualitySelector(QualitySelector.from(Quality.HD))
-                .build()
+            val recorderBuilder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HD))
+            val mediaSettings = com.noslop.app.NoSlopApp.repository.mediaSettingsFlow.value
+            RecordingSound.apply(recorderBuilder, mediaSettings.recordingSoundQuality)
+            followsBluetoothMic = !phoneMicrophoneOnly && mediaSettings.useBluetoothMic &&
+                bluetoothMic.isConnected() && BluetoothMic.recordFromChosenMic(recorderBuilder)
+            val recorder = recorderBuilder.build()
             videoCapture = VideoCapture.withOutput(recorder)
 
             val cameraSelector = if (isFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
@@ -69,7 +81,7 @@ class MediaCaptureManager(private val context: Context) {
         }, ContextCompat.getMainExecutor(context))
     }
     
-    var isFrontCamera = false
+    var isFrontCamera = startWithFrontCamera
         private set
 
     fun flipCamera(
@@ -112,11 +124,21 @@ class MediaCaptureManager(private val context: Context) {
         )
     }
 
+    /** Called when the countdown to a recording starts: a Bluetooth headset needs that time to open its microphone. */
+    fun prepareMicrophone() {
+        val mayRecord = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (followsBluetoothMic && mayRecord) bluetoothMic.start()
+    }
+
+    /** The camera is running and set up for video. */
+    val canRecordVideo: Boolean get() = videoCapture != null
+
     /**
-     * Start recording a real video.
+     * Start recording a real video. [onProgress] is told how much has been recorded, from 0 at the start on.
      */
     @SuppressLint("MissingPermission")
-    fun startVideoRecording(onVideoCaptured: (File?) -> Unit) {
+    fun startVideoRecording(onProgress: (Long) -> Unit = {}, onVideoCaptured: (File?) -> Unit) {
         val videoCapture = videoCapture ?: return
 
         val videoFile = File(
@@ -139,7 +161,10 @@ class MediaCaptureManager(private val context: Context) {
 
         recording = pendingRecording.start(ContextCompat.getMainExecutor(context)) { recordEvent ->
                 when (recordEvent) {
+                    is VideoRecordEvent.Start -> onProgress(0)
+                    is VideoRecordEvent.Status -> onProgress(recordEvent.recordingStats.recordedDurationNanos / 1_000_000)
                     is VideoRecordEvent.Finalize -> {
+                        bluetoothMic.stop()
                         if (!recordEvent.hasError()) {
                             Logger.info(TAG, "Video saved: ${videoFile.absolutePath}")
                             onVideoCaptured(videoFile)
@@ -165,6 +190,7 @@ class MediaCaptureManager(private val context: Context) {
 
 
     fun stopCamera() {
+        if (recording == null) bluetoothMic.stop() // closed during the countdown; a recording closes it when it ends
         try {
             val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
             cameraProviderFuture.addListener({

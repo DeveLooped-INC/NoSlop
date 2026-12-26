@@ -82,8 +82,8 @@ fun DMsTab(viewModel: NoSlopViewModel) {
             it.publicKeyB64 !in bannedKeys
         }
     }
-    // NOSLOP_MESH_TOPICS_V1: with mesh preferences set, the list shows the discovered nodes whose
-    // announced topics match them (and the official NoSlop node), until "Show all" is tapped.
+    // NOSLOP_MESH_TOPICS_V1: with mesh preferences set, the list leaves out the discovered nodes whose
+    // announced topics don't match them (never the official NoSlop node), until "Show all" is tapped.
     val meshPrefs = viewModel.meshFilterSettings.collectAsState().value.preferences
     var showAllDiscoverable by remember { mutableStateOf(false) }
     val shownDiscoverablePeers = remember(visibleDiscoverablePeers, meshPrefs, showAllDiscoverable) {

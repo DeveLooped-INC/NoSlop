@@ -234,11 +234,16 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        MainScreen(viewModel = viewModel, initialRoute = targetRoute)
+                        com.noslop.app.ui.VideoPopout.KeepsItsSize(this@MainActivity) {
+                            MainScreen(viewModel = viewModel, initialRoute = targetRoute)
+                        }
                         com.noslop.app.ui.components.UpdateReadyPrompt()
+                        com.noslop.app.ui.components.HubBuildNotice()
                         // NOSLOP_PHONE_NOTIFICATIONS_V1 — Android 13+ asks once; Settings can ask again.
                         val phoneNotifications = viewModel.notificationSettings.collectAsState().value.phone
                         com.noslop.app.ui.components.PhoneNotificationPermissionPrompt(wanted = phoneNotifications)
+                        // NOSLOP_VIDEO_POPOUT_V1 — last, so that it covers everything in the small window.
+                        com.noslop.app.ui.VideoPopout.Host(this@MainActivity)
                     }
                 } else {
                     OnboardingScreen(
@@ -251,6 +256,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    // --- NOSLOP_VIDEO_POPOUT_V1 ---
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        com.noslop.app.ui.VideoPopout.onUserLeaveHint(this)
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        com.noslop.app.ui.VideoPopout.onOwnActivityStarting()
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.O)
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        com.noslop.app.ui.VideoPopout.onModeChanged(
+            inWindow = isInPictureInPictureMode,
+            appVisible = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        )
     }
 
     override fun onStart() {

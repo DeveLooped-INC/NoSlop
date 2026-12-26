@@ -78,7 +78,7 @@ One trade-off to know about: by default the secondary identity shows the same na
 
 ## How do I choose what the mesh brings me?
 
-Settings → Content → **Mesh Preferences** (also asked during onboarding): pick categories, genres and tags. A public post from someone who isn't your contact is then kept only when its creator's category, genres or tags, or the post's own #tags, match; anything else is dropped and not passed on. Your contacts' posts, and creators you follow, always come through. Choose nothing to get everything. The same choices filter **Discoverable Nodes** in the DMs tab ("Show all" lists the rest). Searching for a category, genre or tag also finds mesh posts by their creators' topics.
+Settings → Content → **Mesh Preferences** (also asked during onboarding): pick categories, genres and tags. A public post from a creator who isn't your contact is then left out, and not passed on, when neither the category, genres and tags that creator has set nor the post's own #tags match. Posts from your contacts and from creators you follow always come through, and so do posts from people who set no topics: only creators can set them. Choose nothing to get everything. The same choices leave nodes that don't match out of **Discoverable Nodes** in the DMs tab ("Show all" lists them too). Searching for a category, genre or tag also finds mesh posts by their creators' topics.
 
 Creators set what they make in **Studio → Edit Creator Profile**: a category, up to 5 genres, a flair (a short label or emoji) and up to 8 tags. Discoverable creator nodes announce them to everyone, so keep them to what you want public.
 
@@ -88,7 +88,7 @@ The GitHub build is an APK you install yourself, not from the Play Store, and An
 
 ## What is the Play build, and how is it different from the GitHub APK?
 
-It is the same app, built for Google Play, with a different app ID (`com.noslop.me.app`, against `com.noslop.app` for the GitHub build). It is in testing by invitation only for now. Google Play updates it, so it has no in-app update check. The two builds install side by side and share no data (since v0.8.1-alpha they also use separate network ports, so both work at the same time), so moving between them means exporting a backup in one and restoring it in the other with your Word Cloud. Don't run the same identity in both at once.
+It is almost the same app (it always leaves out adult and religious content from the clearnet, which the GitHub build lets you switch on; it has no YouTube, and it always covers posts the community flagged), built for Google Play, with a different app ID (`com.noslop.me.app`, against `com.noslop.app` for the GitHub build). It is in testing by invitation only for now. Google Play updates it, so it has no in-app update check. The two builds install side by side and share no data (since v0.8.1-alpha they also use separate network ports, so both work at the same time), so moving between them means exporting a backup in one and restoring it in the other with your Word Cloud. Don't run the same identity in both at once.
 
 ## Is the aggregator really tracker-free?
 

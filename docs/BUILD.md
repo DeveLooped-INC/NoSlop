@@ -147,7 +147,7 @@ NOSLOP_ENABLE_HUB=true ./gradlew :app:assembleGithubDebug
 ./gradlew -PNOSLOP_ENABLE_HUB=true :app:assembleGithubDebug
 ```
 
-Without it there is no HUBs tab, the Alerts icon sits in the bottom menu on every page, and the app ignores any Hub it was linked to before (the link is kept for a later build with the HUB). The value is read at configuration time, so change it with a clean build or `--rerun-tasks` if Gradle reuses an old `BuildConfig`. It is a compile-time constant: a release build without the HUB has no Hub code at all (R8 removes it, with the SSH installer). See `docs/TECHNICAL_REFERENCE.md` §16.40 and §16.79.
+Without it there is no HUBs tab, the Alerts icon sits in the bottom menu on every page, and the app ignores any Hub it was linked to before (the link is kept for a later build with the HUB). The Hub still receives that profile's messages, so such a build says at each start that they don't reach the phone. **About NoSlop** names the installed build. The value is read at configuration time, so change it with a clean build or `--rerun-tasks` if Gradle reuses an old `BuildConfig`. It is a compile-time constant: a release build without the HUB has no Hub code at all (R8 removes it, with the SSH installer). See `docs/TECHNICAL_REFERENCE.md` §16.40 and §16.79.
 
 **Clearnet aggregator (on by default).** The clearnet aggregator (the feed sources and public APIs, the
 background feed sync, the clearnet search, and the onboarding pages and settings that only set it up)
@@ -260,6 +260,7 @@ scripts/device_checks.sh --help                            # every option
 It force-stops the app, records a whole start and `--soak` seconds of the feed scrolling (it swipes
 on to a new item every ten seconds or so), opens Settings and the DMs tab itself, then prints PASS / FAIL / SKIP / INFO per check with the check list numbers in brackets, and leaves
 `report.txt`, `logcat.txt` and `crash.txt` in `docs/testing/reports/<version>/device-checks/<time>-<kind>/`
+(on an emulator it first turns "Hide messages from screenshots" on if a stopped UI check left it off)
 (git keeps only `report.txt`; `docs/testing/README.md` has the layout). It never
 uninstalls anything or clears data. `--monkey N` adds N random taps, which can press anything
 (Factory Reset included): a test phone only.
@@ -283,6 +284,7 @@ The owner's `release.sh` (kept outside the repository) calls it:
   the unit tests of the four builds (mesh only, HUB, Clearnet, HUB + Clearnet), their eight APKs, the
   device checks on both APKs of each build, the UI checks on each build's release APK (all suites on
   three emulators, fresh), and the check list run filled in from every build's reports and committed.
+  An APK's earlier build is removed before it is built again, and a failed build is tried once more (`NOSLOP_STALE_APK_V1`).
   A failed step is noted and the run goes on; what needs its result (the checks of an APK that didn't
   build) is skipped. Then a summary (a table per build, the check list, the eight APKs) and one
   question: release the complete suite. With everything passed it is a yes; otherwise you type
@@ -364,7 +366,7 @@ the app is then not seen as its users see it.
 
 ### 8.1 Bump the version
 
-In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` (the current form is `0.8.9-alpha`; both flavours share these two values, and Play refuses a `versionCode` it has already seen, so never reuse one). Update the badge in `README.md` and the version in `docs/TECHNICAL_REFERENCE.md` (the header and §12).
+In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` (the current form is `0.8.10-alpha`; both flavours share these two values, and Play refuses a `versionCode` it has already seen, so never reuse one). Update the badge in `README.md` and the version in `docs/TECHNICAL_REFERENCE.md` (the header and §12).
 
 Then run the unit tests:
 
@@ -508,18 +510,20 @@ A release carries eight APKs, one per build: `NoSlop-<version>-<release|debug>[-
 (NoSlop menu `s`, `f` or 11). By hand, for one build (here HUB + Clearnet):
 
 ```bash
-VERSION=0.8.9-alpha   # the versionName from app/build.gradle.kts
+VERSION=0.8.10-alpha   # the versionName from app/build.gradle.kts
 NOSLOP_ENABLE_HUB=true NOSLOP_ENABLE_CLEARNET=true ./gradlew clean :app:assembleGithubRelease
 cp app/build/outputs/apk/github/release/NoSlop-github-release.apk NoSlop-$VERSION-release-HUB-Clearnet.apk
 sha256sum NoSlop-$VERSION-release-HUB-Clearnet.apk > NoSlop-$VERSION-release-HUB-Clearnet.apk.sha256
 gh release create v$VERSION NoSlop-$VERSION-release-HUB-Clearnet.apk NoSlop-$VERSION-release-HUB-Clearnet.apk.sha256 --repo DeveLooped-INC/NoSlop --title "NoSlop $VERSION" --notes-file release-notes.md
+cp NoSlop-$VERSION-release-HUB-Clearnet.apk NoSlop-$VERSION-app-update.apk && sha256sum NoSlop-$VERSION-app-update.apk > NoSlop-$VERSION-app-update.apk.sha256
+gh release upload v$VERSION NoSlop-$VERSION-app-update.apk NoSlop-$VERSION-app-update.apk.sha256 --repo DeveLooped-INC/NoSlop
 # then the other seven builds the same way, with: gh release upload v$VERSION <apk> <apk>.sha256 --repo DeveLooped-INC/NoSlop
 ```
 
 * **Keep the version in the tag.** The app reads it from the tag (for example `v0.8.3-alpha`); the tag must match `versionName`.
 * **Don't mark it as a pre-release or a draft.** The app asks GitHub for `/releases/latest`, which skips both.
 * **Name each APK for its build** (`NOSLOP_FLAVOUR_UPDATES_V1`, `docs/TECHNICAL_REFERENCE.md` §15.2). From 0.8.9-alpha the app downloads only the APK whose name ends in its own build, `-release-HUB-Clearnet.apk` say; a release without its build offers it no update.
-* **The HUB + Clearnet release APK goes up first, with the release.** Apps before 0.8.9-alpha take the first APK the release lists, and they are all that build.
+* **`NoSlop-$VERSION-app-update.apk` (and its `.sha256`) must be there: a copy of the HUB + Clearnet release APK** (`NOSLOP_FIRST_ASSET_V1`). Apps before 0.8.9-alpha take the first APK the release lists, they are all that build, and GitHub lists files by name whatever the order of the uploads. Without the copy the first one is `-debug-Clearnet.apk`, which they refuse. `release.sh` uploads it and checks the list.
 * **Upload each `.sha256`, named after its APK** (`<apk>.sha256`). A release's only checksum is accepted whatever its name; with several, only the one named after the APK. The app reads a digest from the release notes only when the release has one APK. Without a checksum, it refuses the download.
 * **No bare 64-hex-digit string in `release-notes.md`.** When the `.sha256` asset can't be fetched, the app takes the first such string in the notes as the checksum, so the signing fingerprint is written there with colons only. `ReleaseNotesDigestTest` checks this.
 * **Check the signature before publishing:** `apksigner verify --print-certs NoSlop-$VERSION-release-HUB-Clearnet.apk` (each release APK) must show `SHA-256 digest: 1219fe23d8b7393f48284931cd44aab7103e2ff98853b90b5b4c985bfabe2bc1`, the fingerprint in `README.md` and `SECURITY.md`.

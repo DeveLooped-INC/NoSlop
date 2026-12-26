@@ -98,6 +98,7 @@ fun FullScreenFeedCard(
     isVisible: Boolean = true, 
     isNextSlide: Boolean = false,
     onShareToMesh: () -> Unit, 
+    onReactVideo: ((com.noslop.app.ui.react.ReactTarget) -> Unit)? = null,
     viewModel: NoSlopViewModel? = null,
     bottomSlideOffset: Float = 0f,
     rightSlideOffset: Float = 0f
@@ -383,6 +384,16 @@ fun FullScreenFeedCard(
         val showSoftBlockOverlay = isSoftBlocked && !revealOverride && !isContentTransparencyEnabled
         val showTransparencyBadge = isSoftBlocked && isContentTransparencyEnabled
 
+        // NOSLOP_REACT_VIDEO_V1
+        val reactTarget = com.noslop.app.ui.react.ReactRules.kindOf(item.mediaType, resolvedUrl)
+            ?.takeIf { resolvedUrl != null && com.noslop.app.ui.react.ReactRules.isReachable(resolvedUrl) }
+            ?.let { kind ->
+                com.noslop.app.ui.react.ReactTarget(
+                    url = resolvedUrl.orEmpty(), kind = kind, title = item.title, link = item.url?.takeIf { it.startsWith("http") },
+                    thumbnailUrl = item.thumbnailUrl, thumbnailB64 = null, friendsOnly = false
+                )
+            }
+
         // NOSLOP_CLEARNET_SHARE_V1 — share to the mesh, or the original link to any app.
         var showShareChoice by remember { mutableStateOf(false) }
         val shareContext = LocalContext.current
@@ -417,6 +428,7 @@ fun FullScreenFeedCard(
                 onLike = { viewModel?.reactToFeedItem(item, "like") },
                 onReaction = { type -> viewModel?.reactToFeedItem(item, type) },
                 onShare = { if (ClearnetShareText.canShare(item.url)) showShareChoice = true else onShareToMesh() },
+                onReactVideo = reactTarget?.let { target -> onReactVideo?.let { react -> { react(target) } } },
                 onComment = { 
                     viewModel?.bridgeFeedItemToMesh(item)
                     viewModel?.openCommentsForPost(anchorId)
@@ -464,6 +476,7 @@ fun FullScreenMeshCardV2(
     isVisible: Boolean = true,
     isNextSlide: Boolean = false,
     onShareToMesh: () -> Unit,
+    onReactVideo: ((com.noslop.app.ui.react.ReactTarget) -> Unit)? = null,
     onEditPost: ((MeshPost) -> Unit)? = null,
     viewModel: NoSlopViewModel? = null,
     bottomSlideOffset: Float = 0f,
@@ -1208,6 +1221,20 @@ fun FullScreenMeshCardV2(
         val showSoftBlockOverlay = isSoftBlocked && !revealOverride && !isContentTransparencyEnabled
         val showTransparencyBadge = isSoftBlocked && isContentTransparencyEnabled
 
+        // NOSLOP_REACT_VIDEO_V1 — media that hasn't been downloaded yet can't be reacted to.
+        val reactTarget = com.noslop.app.ui.react.ReactRules.kindOf(effectiveMediaType, resolvedUrl)
+            ?.takeIf {
+                resolvedUrl != null && (isDownloaded || post.mediaUrl == null) &&
+                    com.noslop.app.ui.react.ReactRules.isReachable(resolvedUrl) && com.noslop.app.ui.react.ReactRules.mayReactTo(post)
+            }
+            ?.let { kind ->
+                com.noslop.app.ui.react.ReactTarget(
+                    url = resolvedUrl.orEmpty(), kind = kind, title = post.clearnetTitle ?: displayHandle,
+                    link = post.clearnetUrl?.takeIf { it.startsWith("http") },
+                    thumbnailUrl = post.clearnetThumbnailUrl, thumbnailB64 = post.thumbnailB64, friendsOnly = post.privacy == "friends"
+                )
+            }
+
         Box(modifier = Modifier.fillMaxSize()) {
             OverlayInteractions(
                 isMesh = true,
@@ -1216,6 +1243,7 @@ fun FullScreenMeshCardV2(
                 onLike = { viewModel?.reactToMeshPost(post.id, "like") },
                 onReaction = { type -> viewModel?.reactToMeshPost(post.id, type) },
                 onShare = if (post.privacy == "friends") null else onShareToMesh,
+                onReactVideo = reactTarget?.let { target -> onReactVideo?.let { react -> { react(target) } } },
                 onComment = { viewModel?.openCommentsForPost(post.id) },
                 reactionSummary = (reactions.map { it.reactionType } + votes.map { it.voteType })
                     .groupBy { it }.mapValues { it.value.size },

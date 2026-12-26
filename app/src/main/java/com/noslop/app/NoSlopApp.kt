@@ -104,7 +104,7 @@ class NoSlopApp : Application(), Configuration.Provider, ImageLoaderFactory {
         }
 
         Logger.initialize(this)
-        Logger.info("APP", "NoSlop initialised. SDK=${android.os.Build.VERSION.SDK_INT}")
+        Logger.info("APP", "NoSlop ${BuildConfig.VERSION_NAME} initialised, build ${com.noslop.app.util.UpdatePolicy.installedName}. SDK=${android.os.Build.VERSION.SDK_INT}")
 
         val db = NoSlopDatabase.getDatabase(this)
         repository = NoSlopRepository(this, db)

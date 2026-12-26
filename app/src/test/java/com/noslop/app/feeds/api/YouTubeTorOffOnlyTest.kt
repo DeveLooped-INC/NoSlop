@@ -23,8 +23,9 @@ class YouTubeTorOffOnlyTest {
 
     @Test
     fun youTubeIsASourceOnlyWithTorOff() {
-        assertFalse(YouTubeRoute.available(useTorForClearnet = true))
-        assertTrue(YouTubeRoute.available(useTorForClearnet = false))
+        // inBuild: the Google Play build has no YouTube at all, and its unit tests run this too.
+        assertFalse(YouTubeRoute.available(useTorForClearnet = true, inBuild = true))
+        assertTrue(YouTubeRoute.available(useTorForClearnet = false, inBuild = true))
     }
 
     @Test

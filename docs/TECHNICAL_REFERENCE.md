@@ -2,7 +2,7 @@
 
 **Scope**: This document is a purely technical reference for the NoSlop
 Android application as it exists in the codebase (`com.noslop.app`,
-versionName `0.8.9-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
+versionName `0.8.10-alpha`, Room schema version 19 — see §10, compileSdk 37.1,
 targetSdk 36, minSdk 24). It is intended to complement — not replace — `README.md` and
 `docs/PROJECT_STATUS.md`. Where this document and those files overlap, this
 document goes deeper into implementation detail (file paths, function names,
@@ -1367,7 +1367,7 @@ Database migrations (`MIGRATION_1_2` through `MIGRATION_18_19`) safely preserve 
 | `applicationId` | `com.noslop.app` (`github` flavor) / `com.noslop.me.app` (`play` flavor) |
 | `compileSdk` / `targetSdk` | 37.1 (`release(37) { minorApiLevel = 1 }`, required by `tor-android` 0.4.9.13+) / 36 |
 | `minSdk` | 24 (`app/build.gradle.kts`) — matches [BUILD.md](BUILD.md), which previously stated 26; that doc has been corrected to 24. |
-| `versionCode` / `versionName` | 89 / `0.8.9-alpha` |
+| `versionCode` / `versionName` | 90 / `0.8.10-alpha` |
 | ABIs | `armeabi-v7a, arm64-v8a, x86, x86_64` (`useLegacyPackaging = true` for jniLibs — required by `tor-android`) |
 | Java/Kotlin target | 11 |
 | Compose | enabled, via Compose BOM |
@@ -4077,6 +4077,128 @@ circuits for three videos were all refused. Since §16.86 YouTube is not asked o
 roster. A client earns its place only when its address serves bytes, not when the player says OK: test
 both from a PC before changing the roster. Test: `YouTubeVisionOsTest`.
 
+### 16.105 What the test tools do when a run is cut short (2026-12-26)
+
+* **`NOSLOP_DEVICE_CHECKS_HIDING_V1`** (owner's idea). `ui_checks.sh` turns "Hide messages from screenshots" off for its
+  pictures and on again at its end; an aborted run leaves it off, and check 65 then failed on an app that was right.
+  `device_checks.sh` reads the switch in Settings > General first. On an emulator it turns it on and notes that. On a
+  phone it leaves it and skips check 65. With the switch on and the DMs tab not secure, check 65 fails.
+* **`NOSLOP_UI_LANGUAGE_RETRY_V1`**. Maestro's helper on the device can die in the middle of a step ("Device server died
+  during 'viewHierarchy'"). Opening the language menu changes nothing, so it is tried again, and the report says so. Steps
+  that send or change something are still never repeated. When Maestro's output gives no reason for a failure, the report takes it
+  from the JUnit file.
+* **`NOSLOP_CHECKLIST_FAIL_FIRST_V1`**. A check's notes start with what failed and in which run: an older report counts for
+  a build until a newer one of that build replaces it.
+* **`NOSLOP_DEVICE_CHECKS_WHY_V1`**. When the bottom bar doesn't show, the report names the screen in the way, never its text.
+* **`NOSLOP_STALE_APK_V1`** (`release.sh`). An APK's earlier build is removed before it is built again: a failed build left it
+  in the release folder, listed as ready. A failed build is tried once more, with `--stacktrace`.
+* Tests: `DeviceChecksScriptTest`, `MixedBuildsTest`, `UiPageDragTest`.
+
+### 16.104 Video react screen, mesh preferences, side buttons, the first file of a release (2026-12-26)
+
+* **`NOSLOP_REACT_FITS_SCREEN_V1`** (owner's phone: the buttons were off the screen). A Compose `Dialog` with
+  `usePlatformDefaultWidth = false` measures its content with the height of the whole display
+  (`DialogLayout.internalOnMeasure`, Compose UI 1.7.0). With `decorFitsSystemWindows` left on, Android lays the window
+  out between the system bars, so with `targetSdk` 35+ on Android 15+ the content is taller than its window by the
+  bars' height and loses its bottom, and `systemBarsPadding()` is 0 inside it. `ReactScreen` turns
+  `decorFitsSystemWindows` off and uses `safeDrawingPadding()`. On a screen under 480 dp high two of the hints are left
+  out, so that the picture keeps some room. **`NOSLOP_FULL_SCREEN_DIALOGS_V1`:** the same bug
+  cut off the Save button of Edit Creator Profile, the end of an article and the bottom of a chat's full-screen video;
+  same change. The QR scanner and the zoomed picture keep the old setting (nothing is at their bottom edge).
+* **`NOSLOP_REACT_TAP_V1`** (owner request). A tap on the original does what its button does (`ReactRules.onTap`). It
+  lies under the camera's picture, which keeps its own tap and drag. At the end of the original both start it again:
+  Media3's `play()` does nothing there, so the button used to do nothing, and a recording begun after watching the
+  original to its end had a still picture throughout. A play sign shows on the original while it stands still; it is not
+  in the video.
+* **`NOSLOP_SIDE_BUTTONS_FIT_V1`**. "Video react" made the column at a slide's right edge one button longer, six on
+  your own mesh video. On a phone under about 800 dp high, with reactions on the post, the last ones (Edit, Delete) no
+  longer fitted. `SideButtonSize` picks the largest of three sizes that fits.
+* **`NOSLOP_MESH_UNKNOWN_TOPICS_V1`** (owner's question: does the topic filter catch friends, or people who aren't
+  creators?). Friends: no, contacts were always exempt. Others: yes. Only a creator node can announce topics, so with any
+  preference set every public post by a person who isn't a creator was dropped and not passed on, as were those of
+  creators on 0.8.8-alpha or older and of creators a Home HUB hosts (it announces without topics, §16.84).
+  `MeshTopics.keepsPost` now filters only authors known to have topics, and `listsNode` follows the same rule. A friend's
+  creator identity is a different key, which the app can't tie to the friend: its public posts are filtered as any creator's.
+* **`NOSLOP_FIRST_ASSET_V1`**. GitHub lists a release's files by name, not in upload order. The first APK of v0.8.9-alpha
+  was therefore `…-debug-Clearnet.apk`: apps on 0.8.8-alpha or older chose it as their update and refused it (another
+  signing key), and noslop.me offered it for download. `release.sh` now also uploads
+  `NoSlop-<version>-app-update.apk`, a copy of the HUB + Clearnet release APK whose name comes first, and then checks
+  what GitHub lists first. Apps from 0.8.9-alpha on don't look at it (`UpdatePolicy.chooseFiles`). The website picks
+  builds by name.
+* **Unit tests of the Play flavour.** Three tests assumed the GitHub build and failed in `testPlayDebugUnitTest`
+  (YouTube in the build, Opt-in Transparency).
+* Tests: `ReactRulesTest`, `FullScreenDialogsTest`, `SideButtonSizeTest`, `MeshTopicsTest`, `UpdatePolicyTest`; UI check 133. Checks 134 to 138.
+
+### 16.103 Video reactions, and no YouTube in the Play build (2026-12-25)
+
+* **`NOSLOP_REACT_VIDEO_V1`** (owner request). "Video react" on any slide that plays video or sound, clearnet or mesh
+  (`ReactRules.kindOf`): not on mesh media that isn't downloaded yet, nor on YouTube where it can't play. `ReactScreen`
+  shows the original with the camera as a smaller picture on it, which can be dragged at any time and changes sides
+  with a tap. The original starts with the recording and can be paused and resumed meanwhile. At most 3 minutes.
+  * **How it is made.** Only the camera is recorded (CameraX). Each start, pause and stall of the original is noted
+    with the recording's time, with a picture of it where it stands; `ReactTimeline.parts` turns the notes into played
+    parts and still pictures, always exactly as long as the recording. `ReactionRenderer` then puts the two together
+    in a Media3 composition: the camera is the first sequence (on top, and its frames are the video's), the original
+    the second, silent where it stood; `VideoCompositorSettings` moves the camera as it was moved. H.264 at 1.3, 2.8
+    or 5 Mbit/s by Video Quality, so the post window doesn't compress it again.
+  * **The original** is opened as its slide opens it: same resolver, same client (Tor or not), same local server for
+    encrypted files. A clearnet stream is kept in a `SimpleCache` until the reaction is made, so most of it isn't
+    loaded twice; mesh media is not, as that would put a plain copy of an encrypted file on the phone. Everything
+    temporary is deleted when the screen closes, or after a day if the app was killed.
+  * **The microphone** is the phone's own, whatever Use Bluetooth Microphone says: a Bluetooth headset can't play in
+    full quality while its microphone is used. Without headphones the screen warns that the original is recorded too.
+  * **Privacy.** A reaction carries a copy of the original. A reaction to a friends-only post is friends-only, also when
+    edited later, so it reaches friends of the author's friends and no further: such a reaction can't be reacted to.
+    It is recognised by its media id (`react_friends_`), so nothing changed in the protocol. An app from before this
+    version has no reactions to make, and shows them as ordinary videos.
+  * Tests: `ReactTimelineTest`, `ReactRulesTest`. Not covered by them: the camera and Media3 themselves (check 128 to 131).
+* **`NOSLOP_PLAY_NO_YOUTUBE_V1`** (owner decision). `ENABLE_YOUTUBE` is false in the `play` flavour: `YouTubeRoute`
+  answers "not available" whatever the route, YouTube Search is not in the source library and a saved row of it is
+  removed, channel search returns nothing, and a YouTube link from a contact says that it can't be played.
+* **Opt-in Transparency** is not in the Play build either: community-flagged posts are always covered there.
+
+### 16.102 Popout player, Bluetooth microphone, content lock in the Play build (2026-12-25)
+
+* **`NOSLOP_VIDEO_POPOUT_V1`** (owner request). Android's picture-in-picture for the video playing in the feed:
+  Settings > Content > Popout Player, on by default. Android 12+ opens the window itself (auto-enter, kept up to
+  date by `VideoPopout.Host`); Android 8 to 11 through `onUserLeaveHint`, not when our own file picker or share
+  sheet opens. Only a feed video that is on screen and not paused; audio, web embeds, chats and other tabs stay out.
+  In the window the activity shows a texture with the same player; the slide's own view lets go of it and takes it
+  back afterwards. Under the window the app keeps the size and orientation it had (`VideoPopout.KeepsItsSize`):
+  in the owner's first try the feed was laid out in the small window, less its bars, jumped 11 slides ahead and
+  recorded them as swiped away. Play/pause goes through the slide's own pause. Closing the window pauses the video, also with
+  Play Outside App on. Tests: `VideoPopoutTest`.
+* **`NOSLOP_BLUETOOTH_MIC_V1`** (owner request). Videos are recorded with a connected Bluetooth headset (SCO or LE
+  Audio): Settings > Content > Use Bluetooth Microphone, on by default. The headset's call channel opens when the
+  countdown starts and closes when the recording ends. CameraX's camcorder source always means the phone's own
+  microphone, so the recorder gets the plain microphone source; CameraX 1.5 keeps that setter library-only, so it is
+  called by name (kept in `proguard-rules.pro`, checked by `BluetoothMicTest`). Any failure falls back to the phone's
+  microphone. New install-time permission: `MODIFY_AUDIO_SETTINGS`. A headset that offers both is recorded over LE
+  Audio, not SCO; SCO carries speech only (8 or 16 kHz), which no setting of the recording can improve.
+* **`NOSLOP_RECORDING_SOUND_V1`** (owner request). CameraX encoded a recording's sound with the phone profile's
+  bitrate (96 kbit/s on many phones). Settings > Content > Recording Sound Quality (`recordingSoundQuality`, apart from the
+  Audio Quality of what is played) sets the least: High, the default, 256, Medium 192 kbit/s, Low leaves it to the phone; a phone that uses more keeps it. `VideoCompressor` copies the sound (Media3 transmuxes
+  AAC to AAC), so it isn't compressed twice. CameraX 1.5 keeps the setting library-only (public from 1.7):
+  `RecordingSound` reaches it through the builder's field, kept in `proguard-rules.pro`. Tests: `RecordingSoundTest`.
+* **`NOSLOP_PLAY_CONTENT_LOCK_V1`** (owner decision). In the `play` flavour (`LOCK_CONTENT_FILTERS`) adult and
+  religious content always stays out: no switches, a line that says so, "nude, porn, nsfw, sex" shown as fixed
+  keywords, and saved or restored choices ignored (`PreferencesRepository`). The GitHub build keeps every filter
+  adjustable (§16.96). It covers the clearnet aggregator, not what people post on the mesh.
+
+### 16.101 The build has a name, and a linked Hub isn't forgotten (2026-12-25)
+
+* **`NOSLOP_BUILD_NAME_V1`** (owner request). About NoSlop shows "Build: Mesh", "Mesh + HUB", "Mesh + Clearnet"
+  or "Mesh + HUB + Clearnet", with "(debug)" on debug builds (`UpdatePolicy.buildName`). The first log line and
+  bug reports carry the same name.
+* **`NOSLOP_HUB_BUILD_NOTICE_V1`.** The owner's node, linked to a Home HUB, was updated from a HUB build to the
+  debug Clearnet build. DMs to it were sent without error and never answered: the Hub still published the
+  node's onion addresses and took the DMs in, and this build has no code to fetch them. A build without the HUB
+  now says so at each start while a link is stored (`hubLinkWithoutHubBuild`, `HubBuildNotice`). "Don't show
+  again" lasts until a HUB build runs. The Hub itself isn't contacted.
+* **To recover:** install a HUB build over it. The Hub hands over what it kept, and senders repeat what was
+  never confirmed.
+* Tests: `UpdatePolicyTest`, `HubFeatureGateTest`, `HubBuildSwitchArchitectureTest`; the UI checks' settings step.
+
 ### 16.100 Removing a contact is repeated until the other phone confirms it (2026-12-24)
 
 * **`NOSLOP_REMOVAL_CONFIRMED_V1`** (owner request). `PEER_REMOVED` was sent once: if that connection failed, the
@@ -4361,13 +4483,14 @@ Preferences, and stored inside `MeshFilterSettings.preferences`. They are used f
 
 * **What the mesh brings** (owner decision: drop at the firewall). `MeshTopics.keepsPost`: a post is
   kept when there are no preferences, when its author is us or a contact (`relationship` ACCEPTED,
-  followed creators included), when it is friends-only, or when its author's topics or its own
-  `#tags` meet a preference. Otherwise it is dropped where it comes in (`GossipService`,
+  followed creators included), when it is friends-only, when its author isn't known to have topics
+  (`NOSLOP_MESH_UNKNOWN_TOPICS_V1`, §16.104), or when those topics or the post's own `#tags` meet a
+  preference. Otherwise it is dropped where it comes in (`GossipService`,
   `PostPacketHandler`, `SyncPacketHandler.handleSyncResponse`) and so not passed on, like the type
-  filters. The feed applies the same rule to posts stored before the preferences were set. An unknown
-  author's post (no announce seen) gets through only by its `#tags`.
-* **The DMs tab's Discoverable Nodes:** with preferences set, the nodes whose topics meet them
-  (`MeshTopics.listsNode`), and the official NoSlop node always (the DM tutorial points at it); "Show
+  filters. The feed applies the same rule to posts stored before the preferences were set, or before
+  their creator's announce arrived.
+* **The DMs tab's Discoverable Nodes:** with preferences set, all but the nodes whose topics don't meet
+  them (`MeshTopics.listsNode`); the official NoSlop node always (the DM tutorial points at it); "Show
   all (n)" lists the rest. The cards show the flair (or the category), the contact card the whole line.
 * **Search:** a mesh post is found by its creator's topics as well as its text
   (`MeshTopics.searchText`, English and translated). Search & Filter had Mesh Topics chips at first,

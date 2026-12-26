@@ -6,7 +6,8 @@ package com.noslop.app.data
  *
  * It decides which encoding Jamendo streams and which file of an Internet Archive item is played. Both are
  * fixed when a feed page is fetched, so a change applies to audio fetched from then on. Podcast enclosures
- * are a single file and mesh audio is sent as recorded, so neither has anything to choose.
+ * are a single file, so they have nothing to choose. Videos recorded in the app have their own setting
+ * (NOSLOP_RECORDING_SOUND_V1, [com.noslop.app.mesh.RecordingSound]).
  */
 object AudioQuality {
     const val LOW = "low"

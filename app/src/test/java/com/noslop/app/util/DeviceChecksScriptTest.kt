@@ -61,6 +61,18 @@ class DeviceChecksScriptTest {
         for (label in listOf("text=\"Notifications\"", "\"HUBs\"", "\"Alerts\"")) assertTrue(label, script.contains(label))
     }
 
+    /** NOSLOP_DEVICE_CHECKS_HIDING_V1: a stopped UI check leaves the setting off, which failed check 65 (2026-12-26). */
+    @Test
+    fun itReadsTheHidingSwitch_andTurnsItOnOnlyOnAnEmulator() {
+        val setting = source("ui/components/ScreenSecurity.kt")
+        assertTrue(setting.contains("Text(\"Hide messages from screenshots\".tr"))
+        assertTrue(setting.contains("\"Messages can't be captured in screenshots"))
+        assertTrue(script.contains("== \"Hide messages from screenshots\""))
+        assertTrue(script.contains("startswith(\"Messages can't be captured in screenshots\")"))
+        assertTrue(script.contains("[[ \"\$HIDING\" == off && \"\$SERIAL\" == emulator-* ]] || return 0"))
+        assertTrue("read before the DMs tab is judged", script.indexOf("check_hiding \"\$TOP\"") < script.indexOf("grep -q 'SECURE'"))
+    }
+
     @Test
     fun theLabelsItTapsAndWaitsFor_areStillShown() {
         // The script drives the app itself: closes pop-ups, swipes through the feed tutorial, opens

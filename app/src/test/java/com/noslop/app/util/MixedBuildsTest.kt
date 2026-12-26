@@ -80,6 +80,23 @@ class MixedBuildsTest {
         return File(dir, "docs/testing/runs/9.9.9.md").readLines().first { it.startsWith("| 57 ") }.split("|")[4].trim()
     }
 
+    /** NOSLOP_CHECKLIST_FAIL_FIRST_V1: the summary showed only what passed (check 65, 2026-12-26). */
+    @Test
+    fun theFailureComesFirstInTheNotes_withItsRun() {
+        assumeTrue("no python3 here", runCatching { run("python3", "--version") }.getOrDefault("").startsWith("Python 3"))
+        val dir = kotlin.io.path.createTempDirectory("failfirst").toFile()
+        try {
+            File(root, "docs/testing/CHECKLIST.md").copyTo(File(dir, "docs/testing/CHECKLIST.md"))
+            report(dir, "9.9.9-Clearnet", "20260101-000002", "", "PASS [57] dm", "INFO [57] a note")
+            report(dir, "9.9.9-HUB", "20260101-000001", "", "FAIL [57] never arrived")
+            assertEquals("Fail", check57(dir))
+            val notes = File(dir, "docs/testing/runs/9.9.9.md").readLines().first { it.startsWith("| 57 ") }.split("|")[6].trim()
+            assertTrue(notes, notes.startsWith("UI checks [HUB] 20260101-000001: FAIL never arrived"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun eachLineCountsForItsBuild_andTheNewerRunOfThatBuildDecides() {
         assumeTrue("no python3 here", runCatching { run("python3", "--version") }.getOrDefault("").startsWith("Python 3"))

@@ -38,7 +38,12 @@ class HubBuildSwitchArchitectureTest {
         val direct = src.walkTopDown().filter { it.isFile && it.extension == "kt" }
             .filter { Regex("""appSettingDao(\(\))?\.getSetting\(\s*("hub_deployment_status"|(com\.noslop\.app\.)?HubFeature\.STATUS_KEY)""").containsMatchIn(it.readText()) }
             .map { it.name }.toList()
-        assertEquals(emptyList<String>(), direct)
+        // One exception, which only warns (NOSLOP_HUB_BUILD_NOTICE_V1): the link seen by a build without the HUB.
+        assertEquals(listOf("NoSlopRepository.kt"), direct)
+        assertEquals(1, Regex("""appSettingDao\.getSetting\(HubFeature\.STATUS_KEY\)""").findAll(repo).count())
+        val notice = repo.substringAfter("suspend fun hubLinkWithoutHubBuild()").substringBefore("suspend fun silenceHubBuildNotice")
+        assertTrue(notice.contains("appSettingDao.getSetting(HubFeature.STATUS_KEY)"))
+        assertTrue(read("MainActivity.kt").contains("com.noslop.app.ui.components.HubBuildNotice()"))
     }
 
     @Test

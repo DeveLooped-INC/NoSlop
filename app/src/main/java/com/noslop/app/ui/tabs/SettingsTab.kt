@@ -337,7 +337,7 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                                         color = TextMuted
                                     )
                                     // NOSLOP_YT_TOR_OFF_ONLY_V1 — only in builds with the clearnet aggregator.
-                                    if (com.noslop.app.ClearnetFeature.enabled) {
+                                    if (com.noslop.app.ClearnetFeature.enabled && com.noslop.app.feeds.api.YouTubeRoute.inThisBuild) {
                                         Text(
                                             "YouTube works only with this off: it refuses Tor connections.".tr,
                                             style = MaterialTheme.typography.bodySmall,
@@ -775,6 +775,9 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                             QualitySelector("Video Quality", mediaSettings.videoQuality) { viewModel.updateMediaSettings(mediaSettings.copy(videoQuality = it)) }
                             QualitySelector("Audio Quality", mediaSettings.audioQuality) { viewModel.updateMediaSettings(mediaSettings.copy(audioQuality = it)) }
                             QualitySelector("Image Quality", mediaSettings.imageQuality) { viewModel.updateMediaSettings(mediaSettings.copy(imageQuality = it)) }
+                            // NOSLOP_RECORDING_SOUND_V1
+                            QualitySelector("Recording Sound Quality", mediaSettings.recordingSoundQuality) { viewModel.updateMediaSettings(mediaSettings.copy(recordingSoundQuality = it)) }
+                            Text("The sound of the videos you record in NoSlop. Low leaves it to your phone.".tr, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
 
                             HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(bottom = 16.dp))
 
@@ -903,6 +906,25 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                         border = BorderStroke(1.dp, BorderSubtle)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
+                            // NOSLOP_VIDEO_POPOUT_V1
+                            if (com.noslop.app.ui.VideoPopout.isSupported(context)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                                        Text("Popout Player".tr, color = TextLight, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                        Text("When you leave NoSlop while a video plays, it goes on in a small window on top of other apps.".tr, color = TextMuted, fontSize = 12.sp)
+                                    }
+                                    Switch(
+                                        checked = mediaSettings.popoutVideo,
+                                        onCheckedChange = { viewModel.updateMediaSettings(mediaSettings.copy(popoutVideo = it)) },
+                                        colors = SwitchDefaults.colors(checkedThumbColor = AccentGreen)
+                                    )
+                                }
+                                HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 12.dp))
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -937,10 +959,28 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
                                     )
                                 }
                             }
+                            HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 12.dp))
+                            // NOSLOP_BLUETOOTH_MIC_V1
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                                    Text("Use Bluetooth Microphone".tr, color = TextLight, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text("Records the sound of your videos with a connected Bluetooth headset.".tr, color = TextMuted, fontSize = 12.sp)
+                                }
+                                Switch(
+                                    checked = mediaSettings.useBluetoothMic,
+                                    onCheckedChange = { viewModel.updateMediaSettings(mediaSettings.copy(useBluetoothMic = it)) },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = AccentGreen)
+                                )
+                            }
                         }
                     }
 
-                    Card(
+                    // Not in the Google Play build, where flagged posts are always covered (NOSLOP_PLAY_CONTENT_LOCK_V1).
+                    if (!com.noslop.app.ContentFilterLock.locked) Card(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
                         colors = CardDefaults.cardColors(containerColor = SurfaceDark),
                         border = BorderStroke(1.dp, BorderSubtle)
@@ -2153,6 +2193,8 @@ fun SettingsTab(viewModel: NoSlopViewModel, onNavigateToHubs: () -> Unit = {}) {
             text = {
                 Column {
                     Text("Version ".tr + versionName, color = AccentGreen, fontWeight = FontWeight.Bold)
+                    // NOSLOP_BUILD_NAME_V1
+                    Text("Build: ".tr + com.noslop.app.util.UpdatePolicy.installedName, color = AccentGreen, fontSize = 14.sp)
                     Spacer(modifier = Modifier.height(8.dp))
                     
                     Text("NoSlop is a privacy-first, serverless mesh network and content aggregator. It routes all communication over Tor by default and keeps your identity cryptographically secure on your device.".tr, color = TextMuted, fontSize = 14.sp)

@@ -32,7 +32,7 @@ publishes `reports/` to the public repository (it is always in `NOSLOP_EXCLUDES`
 installed on the phone, `ui_checks.sh` under the version the repository builds (`-Clearnet` with
 `--clearnet yes`; neither script can tell a HUB build). `release.sh` passes `--out` with the build's whole
 flavour, `<version>[-HUB][-Clearnet]`. `scripts/checklist.py auto VERSION` reads `reports/` by default,
-keeps each build's reports apart (a FAIL in one build fails the check; each line of a mixed round's report
+keeps each build's reports apart (a FAIL in one build fails the check, until a newer run of that build replaces it, and is named first in the notes; each line of a mixed round's report
 ends with its device, build and suite, `[B: HUB, pair]`, and counts for that build), and warns when a run file would
 point outside the repository.
 

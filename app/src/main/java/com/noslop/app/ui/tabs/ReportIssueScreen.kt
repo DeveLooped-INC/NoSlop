@@ -139,7 +139,7 @@ fun ReportIssueScreen(onBack: () -> Unit) {
             bodyBuilder.append("### Device Information\n")
             bodyBuilder.append("- **Device:** ${Build.MANUFACTURER} ${Build.MODEL}\n")
             bodyBuilder.append("- **Android Version:** ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
-            bodyBuilder.append("- **App Version:** ${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR})\n\n")
+            bodyBuilder.append("- **App Version:** ${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR}, ${com.noslop.app.util.UpdatePolicy.installedName})\n\n")
         }
 
         if (includeLogs) {

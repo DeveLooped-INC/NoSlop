@@ -816,11 +816,25 @@ fun UnifiedFeedTab(
     var showSearchModal by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var isResettingFeed by remember { mutableStateOf(false) }
-    val isComposing = showComposeDialog || sharedItem != null || editingPost != null
+    // NOSLOP_REACT_VIDEO_V1: the original being reacted to, then the finished video waiting to be posted.
+    var reactTarget by remember { mutableStateOf<com.noslop.app.ui.react.ReactTarget?>(null) }
+    var finishedReaction by remember { mutableStateOf<com.noslop.app.ui.react.FinishedReaction?>(null) }
+    val isComposing = showComposeDialog || sharedItem != null || editingPost != null || finishedReaction != null
     val handleDismiss = {
         onComposeDismiss()
         sharedItem = null
         editingPost = null
+        // Posted (the post has its own copy) or given up.
+        finishedReaction?.file?.delete()
+        finishedReaction = null
+    }
+
+    reactTarget?.let { target ->
+        com.noslop.app.ui.react.ReactScreen(
+            target = target,
+            onFinished = { finishedReaction = it; reactTarget = null },
+            onClose = { reactTarget = null }
+        )
     }
 
     var searchResultsActive by remember { mutableStateOf(false) }
@@ -1197,6 +1211,9 @@ fun UnifiedFeedTab(
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
 
+        // NOSLOP_VIDEO_POPOUT_V1
+        SideEffect { VideoPopout.feedOnScreen = isActiveTab }
+
         if (unifiedItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
                 if (isBuildingList) {
@@ -1353,7 +1370,7 @@ fun UnifiedFeedTab(
                 val isCurrentSlide = pagerState.currentPage == index
                 val mediaSettings by viewModel.mediaSettings.collectAsState()
                 
-                val isVisibleForPlayback = isCurrentSlide && 
+                val isVisibleForPlayback = isCurrentSlide && reactTarget == null &&
                     (isActiveTab || mediaSettings.backgroundPlayEnabled) && 
                     (appInForeground || mediaSettings.backgroundPlayOutsideApp)
 
@@ -1397,6 +1414,7 @@ fun UnifiedFeedTab(
                             isVisible = isVisibleForPlayback,
                             isNextSlide = isNextSlide,
                             onShareToMesh = { sharedItem = item },
+                            onReactVideo = { reactTarget = it },
                             viewModel = viewModel,
                             bottomSlideOffset = bottomSlideOffset,
                             rightSlideOffset = rightSlideOffset
@@ -1406,6 +1424,7 @@ fun UnifiedFeedTab(
                             isVisible = isVisibleForPlayback,
                             isNextSlide = isNextSlide,
                             onShareToMesh = { sharedItem = item },
+                            onReactVideo = { reactTarget = it },
                             onEditPost = { postToEdit -> editingPost = postToEdit },
                             viewModel = viewModel,
                             bottomSlideOffset = bottomSlideOffset,
@@ -1890,10 +1909,15 @@ fun UnifiedFeedTab(
     }
 
     if (isComposing) {
-        var postContent by remember(editingPost) { mutableStateOf(editingPost?.content ?: "") }
+        var postContent by remember(editingPost) { mutableStateOf(editingPost?.content ?: finishedReaction?.text ?: "") }
         // In creator mode a new post is public by default (public posts are the creator's).
         val isCreatorMode by viewModel.isCreatorEnabled.collectAsState()
-        var selectedPrivacy by remember(editingPost) { mutableStateOf(editingPost?.privacy ?: if (isCreatorMode) "public" else "friends") }
+        // NOSLOP_REACT_VIDEO_V1: a reaction to a friends-only post stays friends-only, also when it is edited later.
+        val friendsOnlyReaction = finishedReaction?.friendsOnly == true ||
+            com.noslop.app.ui.react.ReactRules.isFriendsOnlyReaction(editingPost?.mediaUrl)
+        var selectedPrivacy by remember(editingPost) {
+            mutableStateOf(editingPost?.privacy ?: if (isCreatorMode && finishedReaction?.friendsOnly != true) "public" else "friends")
+        }
         // For an edit that would move a personal post to the creator identity: move it (default) or keep it personal.
         var moveToCreator by remember(editingPost) { mutableStateOf(true) }
         var showPublicWarning by remember { mutableStateOf(false) }
@@ -1901,7 +1925,7 @@ fun UnifiedFeedTab(
         var isProcessingAttachment by remember { mutableStateOf(false) }
         var isPreparingAttachment by remember { mutableStateOf(false) }
         var compressionProgress by remember { mutableStateOf<Int?>(null) }
-        var attachedFile by remember { mutableStateOf<java.io.File?>(null) }
+        var attachedFile by remember { mutableStateOf<java.io.File?>(finishedReaction?.file) }
         val contextWrapper = LocalContext.current
         val captureManager = remember { com.noslop.app.mesh.MediaCaptureManager(contextWrapper) }
         var showCamera by remember { mutableStateOf(false) }
@@ -2008,7 +2032,7 @@ fun UnifiedFeedTab(
                                 captureManager.stopVideoRecording()
                                 isRecordingVideo = false
                             } 
-                            else if (countdown == 0) { countdown = 3 }
+                            else if (countdown == 0) { countdown = 3; captureManager.prepareMicrophone() }
                         },
                         modifier = Modifier.size(70.dp).background(if (isRecordingVideo) Color.White else DestructiveRed, RoundedCornerShape(50))
                     ) { Icon(if (isRecordingVideo) Icons.Default.Stop else Icons.Default.Videocam, contentDescription = "Record Video".tr, tint = if (isRecordingVideo) DestructiveRed else Color.White) }
@@ -2118,11 +2142,15 @@ fun UnifiedFeedTab(
                                             }
                                         }
                                     }, 
-                                    enabled = !isBusy,
+                                    enabled = !isBusy && !(friendsOnlyReaction && priv == "public"),
                                     label = { Text(if (priv == "public") "Public".tr else "Friends".tr) }, 
                                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentGreen, selectedLabelColor = PrimaryBlack, labelColor = TextMuted)
                                 )
                             }
+                        }
+                        if (friendsOnlyReaction) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("A reaction to a friends-only post stays friends-only.".tr, color = TextMuted, fontSize = 11.sp)
                         }
                         // In creator mode the privacy also decides which identity the post goes out as.
                         if (isCreatorMode) {
@@ -2183,7 +2211,8 @@ fun UnifiedFeedTab(
                                     val videoQuality = viewModel.mediaSettings.value.videoQuality
                                     val imageQuality = viewModel.mediaSettings.value.imageQuality
                                     val tempDir = contextWrapper.externalCacheDir ?: contextWrapper.cacheDir
-                                    if (type == "video" && file.length() > 20 * 1024 * 1024) {
+                                    // A reaction was just made at the chosen quality: compressing it again would only cost quality.
+                                    if (type == "video" && file.length() > 20 * 1024 * 1024 && !com.noslop.app.ui.react.ReactRules.isReactionFile(file.name)) {
                                         val compressedFile = java.io.File(tempDir, "compressed_${file.name}")
                                         com.noslop.app.media.VideoCompressor.compressVideo(contextWrapper, android.net.Uri.fromFile(file), compressedFile, videoQuality).collect { state ->
                                             when(state) {

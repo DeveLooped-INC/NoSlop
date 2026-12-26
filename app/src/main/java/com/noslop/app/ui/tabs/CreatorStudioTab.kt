@@ -553,10 +553,11 @@ private fun CreatorProfileEditor(
         onDismissRequest = onBack,
         properties = androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
+            dismissOnClickOutside = false,
+            decorFitsSystemWindows = false // NOSLOP_FULL_SCREEN_DIALOGS_V1: the Save button was below the edge
         )
     ) {
-    Surface(modifier = Modifier.fillMaxSize(), color = PrimaryBlack) {
+    Surface(modifier = Modifier.fillMaxSize().background(PrimaryBlack).safeDrawingPadding(), color = PrimaryBlack) {
     if (cropUri != null) {
         com.noslop.app.ui.components.AvatarCropper(
             uri = cropUri!!,

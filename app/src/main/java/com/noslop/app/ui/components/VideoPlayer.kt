@@ -873,7 +873,8 @@ private fun VideoPlayerContent(
                     // NOSLOP_YT_TOR_OFF_ONLY_V1: a YouTube video over Tor is not tried; say why.
                     val youTubeOverTor = isYouTubeUrl(url) && !com.noslop.app.feeds.api.YouTubeRoute.available()
                     Text(
-                        if (youTubeOverTor) "YouTube refuses Tor connections. Turn off Route Clearnet via Tor in Settings to play YouTube videos.".tr else "Could not resolve a playable stream.".tr,
+                        if (isYouTubeUrl(url) && !com.noslop.app.feeds.api.YouTubeRoute.inThisBuild) "YouTube videos can't be played in this version.".tr
+                        else if (youTubeOverTor) "YouTube refuses Tor connections. Turn off Route Clearnet via Tor in Settings to play YouTube videos.".tr else "Could not resolve a playable stream.".tr,
                         color = TextMuted,
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
@@ -1751,6 +1752,25 @@ private fun ExoVideoPlayer(
         }
     }
 
+    // --- NOSLOP_VIDEO_POPOUT_V1 ---
+    var slideView by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
+    val popoutPlayer = exoPlayer.takeIf { isVisible && !hasError }
+    DisposableEffect(popoutPlayer, videoSizeState, userPaused) {
+        popoutPlayer?.let { player ->
+            com.noslop.app.ui.VideoPopout.show(
+                com.noslop.app.ui.VideoPopout.Playing(
+                    player = player, width = videoSizeState.width, height = videoSizeState.height, paused = userPaused,
+                    bounds = { slideView?.videoSurfaceView?.let { v -> android.graphics.Rect().takeIf { v.getGlobalVisibleRect(it) } } },
+                    setPaused = { paused ->
+                        userPaused = paused
+                        player.playWhenReady = !paused
+                    }
+                )
+            )
+        }
+        onDispose { popoutPlayer?.let { com.noslop.app.ui.VideoPopout.gone(it) } }
+    }
+
     val scope = rememberCoroutineScope()
     var isPlaying by remember { mutableStateOf(isVisible) }
     var isFastForwarding by remember { mutableStateOf(false) }
@@ -1890,11 +1910,14 @@ private fun ExoVideoPlayer(
                         artworkDisplayMode = androidx.media3.ui.PlayerView.ARTWORK_DISPLAY_MODE_OFF
                         keepScreenOn = isActivelyPlaying
                         resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        slideView = this
                     }
                 },
                 update = { view ->
                     val temp = videoSizeState
-                    view.player = exoPlayer
+                    // NOSLOP_VIDEO_POPOUT_V1: while the small window has the picture the slide lets go of the player,
+                    // and takes it (and its surface) again afterwards.
+                    view.player = if (com.noslop.app.ui.VideoPopout.holds(exoPlayer)) null else exoPlayer
                     view.keepScreenOn = isActivelyPlaying
                     view.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     if (temp.width > 0 && temp.height > 0) {

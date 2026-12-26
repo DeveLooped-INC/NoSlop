@@ -743,10 +743,11 @@ fun ArticleWebViewDialog(url: String, title: String, onDismiss: () -> Unit) {
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        // NOSLOP_FULL_SCREEN_DIALOGS_V1: the last lines of an article were below the edge.
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().background(PrimaryBlack).safeDrawingPadding(),
             color = PrimaryBlack
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -1006,6 +1007,8 @@ fun OverlayInteractions(
     onLike: () -> Unit,
     onReaction: (String) -> Unit = {},
     onShare: (() -> Unit)? = null,
+    /** NOSLOP_REACT_VIDEO_V1: record a video reaction; null where there is nothing to play. */
+    onReactVideo: (() -> Unit)? = null,
     onComment: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
@@ -1019,12 +1022,23 @@ fun OverlayInteractions(
 ) {
     var showReactionPicker by remember { mutableStateOf(false) }
 
+    // NOSLOP_SIDE_BUTTONS_FIT_V1
+    val buttonSize = SideButtonSize.forScreen(
+        screenHeightDp = LocalConfiguration.current.screenHeightDp,
+        fontScale = LocalDensity.current.fontScale,
+        count = listOf(
+            showLike, onReactVideo != null, onToggleSave != null, onShare != null, showComment && onComment != null,
+            onEdit != null, onDelete != null
+        ).count { it },
+        hasReactions = reactionSummary.any { it.value > 0 }
+    )
+
     // Map reaction types to emojis for display (NOSLOP_ONE_REACTION_TABLE_V1)
     val emojiMap = com.noslop.app.data.Reactions.EMOJI
 
     Column(
         modifier = modifier
-            .padding(end = 12.dp, bottom = 48.dp),
+            .padding(end = 12.dp, bottom = SideButtonSize.BOTTOM_DP.dp),
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1075,12 +1089,13 @@ fun OverlayInteractions(
             // ─── Main Action Buttons (always right-aligned) ───
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(buttonSize.gapDp.dp)
             ) {
                 if (showLike) {
                     Box {
                         // Single tap opens picker (gChat parity), matching user request
                         InteractionButton(
+                            size = buttonSize,
                             icon = Icons.Default.AddReaction,
                             label = "React".tr,
                             onClick = { showReactionPicker = !showReactionPicker }
@@ -1099,8 +1114,18 @@ fun OverlayInteractions(
                     }
                 }
 
+                if (onReactVideo != null) {
+                    InteractionButton(
+                        size = buttonSize,
+                        icon = Icons.Default.VideoCameraFront,
+                        label = "Video react".tr,
+                        onClick = onReactVideo
+                    )
+                }
+
                 if (onToggleSave != null) {
                     InteractionButton(
+                        size = buttonSize,
                         icon = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                         label = if (isSaved) "Saved".tr else "Save".tr,
                         onClick = onToggleSave,
@@ -1110,6 +1135,7 @@ fun OverlayInteractions(
 
                 if (onShare != null) {
                     InteractionButton(
+                        size = buttonSize,
                         icon = Icons.Default.Share,
                         label = "Share".tr,
                         onClick = onShare
@@ -1118,6 +1144,7 @@ fun OverlayInteractions(
 
                 if (showComment && onComment != null) {
                     InteractionButton(
+                        size = buttonSize,
                         icon = Icons.AutoMirrored.Filled.Chat,
                         label = if (commentCount > 0) commentCount.toString() else "Chat".tr,
                         onClick = onComment
@@ -1126,6 +1153,7 @@ fun OverlayInteractions(
 
                 if (onEdit != null) {
                     InteractionButton(
+                        size = buttonSize,
                         icon = Icons.Default.Edit,
                         label = "Edit".tr,
                         onClick = onEdit,
@@ -1135,6 +1163,7 @@ fun OverlayInteractions(
 
                 if (onDelete != null) {
                     InteractionButton(
+                        size = buttonSize,
                         icon = Icons.Default.Delete,
                         label = "Delete".tr,
                         onClick = onDelete,
@@ -1306,12 +1335,13 @@ private fun InteractionButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
+    size: SideButtonSize = SideButtonSize.NORMAL,
     tint: androidx.compose.ui.graphics.Color = AccentGreen
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(50.dp)
+                .size(size.circleDp.dp)
                 .clip(CircleShape)
                 .background(SurfaceDark.copy(alpha = 0.6f))
                 .clickable(onClick = onClick),
@@ -1321,14 +1351,14 @@ private fun InteractionButton(
                 imageVector = icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(size.iconDp.dp)
             )
         }
-        Text(
+        if (size.labelled) Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = TextLight,
-            modifier = Modifier.padding(top = 4.dp)
+            modifier = Modifier.padding(top = SideButtonSize.LABEL_PADDING_DP.dp)
         )
     }
 }

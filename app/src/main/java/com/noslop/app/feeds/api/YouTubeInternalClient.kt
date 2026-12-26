@@ -440,7 +440,7 @@ object YouTubeInternalClient {
     private data class ChannelResult(val title: String, val channelId: String?)
 
     suspend fun searchChannels(query: String, maxResults: Int = 10): List<String> =
-        searchChannelResults(query, maxResults).map { it.title }
+        if (!YouTubeRoute.inThisBuild) emptyList() else searchChannelResults(query, maxResults).map { it.title }
 
     /** The id of the channel named exactly [name], from a channel search, or null. */
     suspend fun findChannelId(name: String): String? =

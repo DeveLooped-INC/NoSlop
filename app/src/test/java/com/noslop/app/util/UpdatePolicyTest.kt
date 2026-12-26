@@ -102,6 +102,23 @@ class UpdatePolicyTest {
         assertNull("an old single-APK release has no build's name", UpdatePolicy.chooseFiles(listOf(file("NoSlop-0.8.8-alpha.apk")), "release-HUB-Clearnet"))
     }
 
+    /**
+     * NOSLOP_FIRST_ASSET_V1: GitHub lists a release's files by name, not in the order they were uploaded. Apps
+     * before 0.8.9-alpha take the first APK listed, which in v0.8.9-alpha was a debug build they refuse.
+     * release.sh therefore adds a copy of the HUB + Clearnet release APK whose name comes first.
+     */
+    @Test
+    fun theCopyForOlderAppsComesFirst_andNoBuildTakesItForItsOwn() {
+        val copy = listOf(file("NoSlop-0.8.9-alpha-app-update.apk"), file("NoSlop-0.8.9-alpha-app-update.apk.sha256"))
+        val listed = (eightBuilds() + copy).sortedBy { it.name }
+        assertEquals("NoSlop-0.8.9-alpha-app-update.apk", listed.first { it.name.endsWith(".apk") }.name)
+        for (f in flavours) {
+            val files = UpdatePolicy.chooseFiles(listed, f)
+            assertEquals("https://example.test/NoSlop-0.8.9-alpha-$f.apk", files?.apkUrl)
+            assertEquals("https://example.test/NoSlop-0.8.9-alpha-$f.apk.sha256", files?.checksumUrl)
+        }
+    }
+
     @Test
     fun anotherBuildsChecksumIsNeverTaken() {
         val files = UpdatePolicy.chooseFiles(
@@ -127,6 +144,19 @@ class UpdatePolicyTest {
             UpdatePolicy.flavourOf(com.noslop.app.BuildConfig.DEBUG, com.noslop.app.HubFeature.enabled, com.noslop.app.ClearnetFeature.enabled),
             UpdatePolicy.installed
         )
+    }
+
+    /** NOSLOP_BUILD_NAME_V1 */
+    @Test
+    fun aboutNamesTheInstalledBuild() {
+        assertEquals("Mesh", UpdatePolicy.buildName(debug = false, hub = false, clearnet = false))
+        assertEquals("Mesh + HUB", UpdatePolicy.buildName(debug = false, hub = true, clearnet = false))
+        assertEquals("Mesh + Clearnet (debug)", UpdatePolicy.buildName(debug = true, hub = false, clearnet = true))
+        assertEquals("Mesh + HUB + Clearnet", UpdatePolicy.buildName(debug = false, hub = true, clearnet = true))
+        val app = listOf(java.io.File("src/main/java/com/noslop/app"), java.io.File("app/src/main/java/com/noslop/app")).first { it.isDirectory }
+        for (f in listOf("ui/tabs/SettingsTab.kt", "ui/tabs/ReportIssueScreen.kt", "NoSlopApp.kt")) {
+            assertTrue(f, java.io.File(app, f).readText().contains("UpdatePolicy.installedName"))
+        }
     }
 
     @Test

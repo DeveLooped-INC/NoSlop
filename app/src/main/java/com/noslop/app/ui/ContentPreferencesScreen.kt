@@ -53,7 +53,7 @@ fun ContentPreferencesScreen(
     val currentSourceFilters by viewModel.sourceFilters.collectAsState()
 
     val negativeKeywords = remember {
-        mutableStateListOf<String>().apply { addAll(com.noslop.app.data.PreferencesRepository.parseKeywords(currentNegativeKeywords)) }
+        mutableStateListOf<String>().apply { addAll(com.noslop.app.data.PreferencesRepository.parseKeywords(currentNegativeKeywords).filterNot(::isFixedKeyword)) }
     }
     var newKeywords by remember { mutableStateOf("") }
     val religiousKeywords = remember { mutableStateListOf<String>().apply { addAll(currentReligiousKeywords) } }
@@ -178,6 +178,8 @@ fun ContentPreferencesScreen(
                 if (negativeKeywords.isEmpty() && !sourceFilters.religion) {
                     Text("No keyword filters: nothing is left out.".tr, color = TextLight, style = MaterialTheme.typography.bodySmall)
                 }
+                val filtersLocked = com.noslop.app.ContentFilterLock.locked
+                if (filtersLocked) FixedKeywords(com.noslop.app.data.PreferencesRepository.ADULT_KEYWORDS)
                 RemovableKeywords(negativeKeywords) { negativeKeywords.remove(it) }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -197,29 +199,35 @@ fun ContentPreferencesScreen(
                 }
                 // NOSLOP_ALL_FILTERS_ADJUSTABLE_V1: every other filter is a switch here (see SourceFilters).
                 Spacer(modifier = Modifier.height(12.dp))
-                FilterSwitch(
-                    title = "Leave out religious content".tr,
-                    text = "Scripture, sermons, worship and recitation, of every religion alike. News and history about religion stay. Turn this off to get it all.".tr,
-                    checked = sourceFilters.religion
-                ) { sourceFilters = sourceFilters.copy(religion = it) }
-                if (sourceFilters.religion) {
-                    TextButton(onClick = { showReligiousWords = !showReligiousWords }) {
-                        Text(
-                            if (showReligiousWords) "Hide the words used".tr
-                            else "Show the {count} words used".tr.replace("{count}", religiousKeywords.size.toString()),
-                            color = AccentGreen
-                        )
+                // NOSLOP_PLAY_CONTENT_LOCK_V1: no switches for these two in the Google Play build.
+                if (filtersLocked) {
+                    Text("This version always leaves out adult and religious content.".tr, color = TextLight, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(modifier = Modifier.height(6.dp))
+                } else {
+                    FilterSwitch(
+                        title = "Leave out religious content".tr,
+                        text = "Scripture, sermons, worship and recitation, of every religion alike. News and history about religion stay. Turn this off to get it all.".tr,
+                        checked = sourceFilters.religion
+                    ) { sourceFilters = sourceFilters.copy(religion = it) }
+                    if (sourceFilters.religion) {
+                        TextButton(onClick = { showReligiousWords = !showReligiousWords }) {
+                            Text(
+                                if (showReligiousWords) "Hide the words used".tr
+                                else "Show the {count} words used".tr.replace("{count}", religiousKeywords.size.toString()),
+                                color = AccentGreen
+                            )
+                        }
+                        if (showReligiousWords) {
+                            RemovableKeywords(religiousKeywords) { religiousKeywords.remove(it) }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                     }
-                    if (showReligiousWords) {
-                        RemovableKeywords(religiousKeywords) { religiousKeywords.remove(it) }
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
+                    FilterSwitch(
+                        title = "Leave out adult images and audio".tr,
+                        text = "For Flickr's public photos and Openverse. The keywords above apply as well.".tr,
+                        checked = sourceFilters.adult
+                    ) { sourceFilters = sourceFilters.copy(adult = it) }
                 }
-                FilterSwitch(
-                    title = "Leave out adult images and audio".tr,
-                    text = "For Flickr's public photos and Openverse. The keywords above apply as well.".tr,
-                    checked = sourceFilters.adult
-                ) { sourceFilters = sourceFilters.copy(adult = it) }
                 FilterSwitch(
                     title = "Skip what the Internet Archive plays down".tr,
                     text = "Leaves uploads the Archive itself marks as played down or sign-in only out of its default videos and audio. Searches still find them.".tr,
@@ -232,7 +240,7 @@ fun ContentPreferencesScreen(
                 ) { sourceFilters = sourceFilters.copy(archiveYouTubeCopies = it) }
                 TextButton(onClick = {
                     negativeKeywords.clear()
-                    negativeKeywords.addAll(com.noslop.app.data.PreferencesRepository.DEFAULT_NEGATIVE_KEYWORDS)
+                    negativeKeywords.addAll(com.noslop.app.data.PreferencesRepository.DEFAULT_NEGATIVE_KEYWORDS.filterNot(::isFixedKeyword))
                     religiousKeywords.clear()
                     religiousKeywords.addAll(com.noslop.app.data.PreferencesRepository.DEFAULT_RELIGIOUS_KEYWORDS)
                     sourceFilters = com.noslop.app.feeds.SourceFilters()
@@ -539,7 +547,8 @@ fun ContentPreferencesScreen(
                         if (isCreatorSectionExpanded) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Select creator channels grouped by category or search YouTube.".tr,
+                                text = if (com.noslop.app.feeds.api.YouTubeRoute.inThisBuild) "Select creator channels grouped by category or search YouTube.".tr
+                                else "Select creator channels grouped by category.".tr,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextMuted
                             )
@@ -1089,6 +1098,27 @@ private fun RemovableKeywords(words: List<String>, onRemove: (String) -> Unit) {
                     selectedTrailingIconColor = AccentGreen
                 ),
                 border = FilterChipDefaults.filterChipBorder(enabled = true, selected = true, borderColor = BorderSubtle, selectedBorderColor = AccentGreen)
+            )
+        }
+    }
+}
+
+private fun isFixedKeyword(word: String): Boolean = com.noslop.app.ContentFilterLock.locked &&
+    com.noslop.app.data.PreferencesRepository.ADULT_KEYWORDS.any { it.equals(word, ignoreCase = true) }
+
+/** NOSLOP_PLAY_CONTENT_LOCK_V1: keywords shown because they are in use, without a way to remove them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FixedKeywords(words: List<String>) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        words.forEach { word ->
+            FilterChip(
+                selected = false, enabled = false, onClick = {},
+                label = { Text(word, style = MaterialTheme.typography.labelSmall) }
             )
         }
     }

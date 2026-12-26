@@ -70,6 +70,20 @@ class HubFeatureGateTest {
         assertEquals("Active at 192.168.1.20", db.appSettingDao().getSetting(HubFeature.STATUS_KEY))
     }
 
+    /** NOSLOP_HUB_BUILD_NOTICE_V1 */
+    @Test
+    fun aBuildWithoutTheHub_saysThatTheProfileIsStillLinked_untilToldNotTo() = runBlocking<Unit> {
+        assertFalse("no Hub was ever linked", repo.hubLinkWithoutHubBuild())
+        repo.putAppSetting(HubFeature.STATUS_KEY, "Active at 192.168.1.20")
+        assertEquals(!HubFeature.enabled, repo.hubLinkWithoutHubBuild())
+        repo.silenceHubBuildNotice()
+        assertFalse(repo.hubLinkWithoutHubBuild())
+        // A HUB build forgets the choice; a build without the HUB keeps it.
+        assertEquals(if (HubFeature.enabled) null else "true", repo.getAppSetting("hub_build_notice_off"))
+        repo.putAppSetting(HubFeature.STATUS_KEY, "")
+        assertFalse("unlinked", repo.hubLinkWithoutHubBuild())
+    }
+
     @Test
     fun otherSettingsAreNotAffected() = runBlocking<Unit> {
         repo.putAppSetting("foreground_service_enabled", "true")

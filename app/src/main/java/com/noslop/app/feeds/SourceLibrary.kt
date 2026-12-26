@@ -172,7 +172,7 @@ object SourceLibrary {
         // NOSLOP_IMAGE_SOURCES_V1 — keyless, so Art/Photography still has something
         // to show when no Pexels key is configured.
         BuiltInSource("api-artic-artworks", "Art Institute of Chicago", "artic:artworks", "api", "Art")
-    )
+    ).filter { com.noslop.app.feeds.api.YouTubeRoute.inThisBuild || it.id != PublicApiService.YOUTUBE_SOURCE_ID } // NOSLOP_PLAY_NO_YOUTUBE_V1
 
     /**
      * Built-in sources this library no longer has. A saved row with one of these ids is deleted on
@@ -186,7 +186,7 @@ object SourceLibrary {
         "api-yt-trending", "api-invidious-search", "api-tiktok", "api-instagram", "api-newsapi-headlines",
         // NOSLOP_REDDIT_RETIRED_V1 (2026-12-06)
         "r-selfhosted", "r-homelab", "r-technology", "r-worldnews", "r-futurism", "r-android", "api-reddit-hot"
-    )
+    ) + if (com.noslop.app.feeds.api.YouTubeRoute.inThisBuild) emptySet() else setOf(PublicApiService.YOUTUBE_SOURCE_ID)
 
     /**
      * NOSLOP_REDDIT_RETIRED_V1: retired sources and the library sources that take their place on an

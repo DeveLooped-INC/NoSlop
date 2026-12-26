@@ -76,7 +76,8 @@ class FeedRepositoryTest {
     fun contentTransparency_roundTrips() = runBlocking {
         val r = repo()
         r.setContentTransparencyEnabled(true)
-        assertTrue(r.isContentTransparencyEnabled())
+        // The Google Play build covers flagged posts whatever is stored (NOSLOP_PLAY_CONTENT_LOCK_V1).
+        assertEquals(!com.noslop.app.ContentFilterLock.locked, r.isContentTransparencyEnabled())
         r.setContentTransparencyEnabled(false)
         assertFalse(r.isContentTransparencyEnabled())
     }

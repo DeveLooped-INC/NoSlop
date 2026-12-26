@@ -285,7 +285,7 @@ fun GroupChatThreadScreen(
                         if (isRecordingVideo) {
                             captureManager.stopVideoRecording()
                             isRecordingVideo = false
-                        } else if (countdown == 0) { countdown = 3 }
+                        } else if (countdown == 0) { countdown = 3; captureManager.prepareMicrophone() }
                     },
                     modifier = Modifier.size(70.dp).background(if (isRecordingVideo) Color.White else DestructiveRed, RoundedCornerShape(50))
                 ) { Icon(if (isRecordingVideo) Icons.Default.Stop else Icons.Default.Videocam, contentDescription = "Record Video".tr, tint = if (isRecordingVideo) DestructiveRed else Color.White) }
@@ -848,8 +848,9 @@ fun GroupChatThreadScreen(
 
         fullscreenImage?.let { path -> com.noslop.app.ui.ZoomableImageDialog(url = "file://$path", onDismiss = { fullscreenImage = null }) }
         fullscreenVideo?.let { path ->
-            androidx.compose.ui.window.Dialog(onDismissRequest = { fullscreenVideo = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-                Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { fullscreenVideo = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+                // NOSLOP_FULL_SCREEN_DIALOGS_V1
+                Box(modifier = Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(), contentAlignment = Alignment.Center) {
                     VideoPlayer(url = "file://$path", isVisible = true)
                     IconButton(onClick = { fullscreenVideo = null }, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).background(Color.Black.copy(alpha=0.5f), CircleShape)) {
                         Icon(Icons.Default.Close, contentDescription="Close".tr, tint=Color.White)

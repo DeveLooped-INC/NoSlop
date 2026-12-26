@@ -12,7 +12,13 @@ data class MediaSettings(
     val videoQuality: String = "medium",
     val audioQuality: String = "medium",
     val imageQuality: String = "medium",
-    val enableWebViewEmbeds: Boolean = false
+    val enableWebViewEmbeds: Boolean = false,
+    /** NOSLOP_VIDEO_POPOUT_V1: a playing feed video goes on in a small window when the app is left. */
+    val popoutVideo: Boolean = true,
+    /** NOSLOP_BLUETOOTH_MIC_V1: videos are recorded with a connected Bluetooth headset's microphone. */
+    val useBluetoothMic: Boolean = true,
+    /** NOSLOP_RECORDING_SOUND_V1: the sound of videos recorded in the app. Not [audioQuality], which is what is played. */
+    val recordingSoundQuality: String = "high"
 ) {
     fun toJson(): String = com.noslop.app.util.Json.gson.toJson(this)
 

@@ -74,6 +74,14 @@
 -keep class com.noslop.app.data.NotificationSettings { *; }
 -keep class com.noslop.app.data.BackupMediaOption { *; }
 
+# NOSLOP_BLUETOOTH_MIC_V1: called by name (BluetoothMic.recordFromChosenMic)
+-keepclassmembers class androidx.camera.video.Recorder$Builder {
+    *** setAudioSource*(int);
+    # NOSLOP_RECORDING_SOUND_V1: found by its type (RecordingSound.apply)
+    androidx.camera.video.MediaSpec$Builder *;
+}
+-keepnames class androidx.camera.video.Recorder$Builder
+
 # 6. QR Scanning Models
 -keep class com.noslop.app.ui.QRScannedPeer { *; }
 

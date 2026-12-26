@@ -24,6 +24,8 @@ import kotlinx.coroutines.withContext
 class PreferencesRepository(
     private val appSettingDao: AppSettingDao,
     private val feedDao: FeedDao,
+    /** NOSLOP_PLAY_CONTENT_LOCK_V1 (tests set it both ways) */
+    private val filtersLocked: Boolean = com.noslop.app.ContentFilterLock.locked,
 ) {
     private val TAG = "PREFERENCES"
 
@@ -74,9 +76,17 @@ class PreferencesRepository(
             "predigt", "serm\u00f3n", "serm\u00e3o", "preek", "predikan", "kazanie", "\u043f\u0440\u043e\u043f\u043e\u0432\u0435\u0434\u044c", "\u062e\u0637\u0628\u0629"
         )
 
+        /** NOSLOP_PLAY_CONTENT_LOCK_V1: always in use where the filters are locked. */
+        val ADULT_KEYWORDS: List<String> = listOf("nude", "porn", "nsfw", "sex")
+
         /** See [getActiveKeywords]. */
-        fun activeKeywords(negative: List<String>, religious: List<String>, religionOff: Boolean): List<String> =
-            (if (religionOff) negative + religious else negative).distinctBy { it.lowercase() }
+        fun activeKeywords(
+            negative: List<String>, religious: List<String>, religionOff: Boolean,
+            locked: Boolean = com.noslop.app.ContentFilterLock.locked
+        ): List<String> {
+            val own = if (religionOff) negative + religious else negative
+            return (if (locked) own + ADULT_KEYWORDS + DEFAULT_RELIGIOUS_KEYWORDS else own).distinctBy { it.lowercase() }
+        }
 
         /** A comma-separated list as typed: trimmed, without blanks and repeats. */
         fun parseKeywords(text: String): List<String> =
@@ -184,7 +194,7 @@ class PreferencesRepository(
     suspend fun getSourceFilters(): com.noslop.app.feeds.SourceFilters = withContext(Dispatchers.IO) {
         suspend fun on(key: String) = appSettingDao.getSetting(key) != "false"
         com.noslop.app.feeds.SourceFilters(
-            religion = on(RELIGION_KEY), adult = on(ADULT_KEY),
+            religion = filtersLocked || on(RELIGION_KEY), adult = filtersLocked || on(ADULT_KEY),
             archivePlayedDown = on(ARCHIVE_SKIP_KEY), archiveYouTubeCopies = on(ARCHIVE_YT_KEY)
         )
     }
@@ -198,7 +208,7 @@ class PreferencesRepository(
 
     /** All the keywords in use now: the negative keywords, and the religious ones while their switch is on. */
     suspend fun getActiveKeywords(): List<String> =
-        activeKeywords(getUserNegativeKeywords(), getReligiousKeywords(), getSourceFilters().religion)
+        activeKeywords(getUserNegativeKeywords(), getReligiousKeywords(), getSourceFilters().religion, filtersLocked)
 
     // --- Language ---
 

@@ -151,7 +151,7 @@ fun MeshPreferencesScreen(viewModel: NoSlopViewModel, onBack: () -> Unit) {
                 .padding(16.dp)
         ) {
             Text(
-                "Choose what the mesh brings you. A public post from someone who isn't your contact is kept only when its creator's category, genres or tags, or the post's own #tags, match. Your contacts' posts always come through. Choose nothing to get everything.".tr,
+                "Choose what the mesh brings you. A public post from a creator who isn't your contact is left out when neither the topics that creator has set nor the post's own #tags match. Posts from your contacts, and from people who set no topics, always come through. Choose nothing to get everything.".tr,
                 color = TextMuted,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -218,7 +218,7 @@ internal fun StepMeshPreferences(
             modifier = Modifier.padding(bottom = 8.dp)
         )
         Text(
-            text = "Public posts from creators you don't follow are kept only when they match what you choose here. Your contacts' posts always come through. Choose nothing to get everything; you can change it later in Settings > Content > Mesh Preferences.".tr,
+            text = "Public posts from creators whose topics don't match what you choose here are left out. Posts from your contacts, and from people who set no topics, always come through. Choose nothing to get everything; you can change it later in Settings > Content > Mesh Preferences.".tr,
             style = MaterialTheme.typography.bodyMedium,
             color = TextMuted,
             textAlign = TextAlign.Center,

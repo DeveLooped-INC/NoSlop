@@ -72,13 +72,21 @@ class MeshTopicsTest {
     }
 
     @Test
-    fun keepsPost_filtersOnlyPublicPostsFromStrangers() {
+    fun keepsPost_filtersOnlyPublicPostsFromCreatorsWhoSaidWhatTheyMake() {
         val gaming = MeshPreferences(categories = listOf("Gaming"))
         assertTrue("no preferences: everything", MeshTopics.keepsPost(MeshPreferences(), "public", false, jazzCreator, "hi"))
         assertTrue("contacts always", MeshTopics.keepsPost(gaming, "public", true, jazzCreator, "hi"))
         assertTrue("friends-only posts come from contacts", MeshTopics.keepsPost(gaming, "friends", false, null, "hi"))
         assertFalse(MeshTopics.keepsPost(gaming, "public", false, jazzCreator, "hi"))
-        assertFalse("an unknown author with no tags", MeshTopics.keepsPost(gaming, "public", false, null, "hi"))
+        assertTrue("a preferred #tag on a post whose creator doesn't match",
+            MeshTopics.keepsPost(MeshPreferences(tags = listOf("speedrun")), "public", false, jazzCreator, "new #Speedrun"))
+        // NOSLOP_MESH_UNKNOWN_TOPICS_V1: people who aren't creators, creators on 0.8.8 or older, and creators a Home
+        // HUB hosts have no topics to match with. A choice must not silence them.
+        assertTrue("not a creator", MeshTopics.keepsPost(gaming, "public", false, null, "hi"))
+        assertTrue("not a creator, with other #tags", MeshTopics.keepsPost(gaming, "public", false, null, "lunch #pasta"))
+        assertTrue("a creator who set nothing", MeshTopics.keepsPost(gaming, "public", false, CreatorTopics(), "hi"))
+        val stranger = peer(PeerRelationship.NONE)
+        assertTrue("as the callers ask it", MeshTopics.keepsPost(gaming, "public", MeshTopics.isContact(stranger), stranger.topics, "hi"))
         assertTrue("an unknown author's post with a preferred #tag", MeshTopics.keepsPost(MeshPreferences(tags = listOf("speedrun")), "public", false, null, "new #Speedrun"))
         assertTrue(MeshTopics.isContact(peer(PeerRelationship.ACCEPTED)))
         assertFalse(MeshTopics.isContact(peer(PeerRelationship.INCOMING_PENDING)))
@@ -86,12 +94,12 @@ class MeshTopicsTest {
     }
 
     @Test
-    fun listsNode_showsMatchingNodesAndAlwaysTheOfficialOne() {
+    fun listsNode_leavesOutOnlyNodesWhoseTopicsDontMatch() {
         val music = MeshPreferences(categories = listOf("Music"))
         assertTrue(MeshTopics.listsNode(music, peer(topics = jazzCreator), isOfficial = false))
         assertFalse(MeshTopics.listsNode(MeshPreferences(categories = listOf("Gaming")), peer(topics = jazzCreator), isOfficial = false))
-        assertFalse("a node that announced nothing", MeshTopics.listsNode(music, peer(), isOfficial = false))
-        assertTrue(MeshTopics.listsNode(music, peer(), isOfficial = true))
+        assertTrue("a node that announced nothing (NOSLOP_MESH_UNKNOWN_TOPICS_V1)", MeshTopics.listsNode(music, peer(), isOfficial = false))
+        assertTrue(MeshTopics.listsNode(MeshPreferences(categories = listOf("Gaming")), peer(topics = jazzCreator), isOfficial = true))
         assertTrue(MeshTopics.listsNode(MeshPreferences(), peer(), isOfficial = false))
     }
 

@@ -77,7 +77,7 @@ A fresh install lists the official NoSlop node so there is somewhere to discover
 
 ## Camera and microphone
 
-The camera scans QR codes for contact invites, and takes photos and videos when you choose to send one. The microphone records only while you record a video or audio clip to send. QR scans are not stored or sent.
+The camera scans QR codes for contact invites, and takes photos and videos when you choose to send one, or to record a reaction to a video or sound; a reaction contains a copy of what you reacted to. The microphone records only while you record a video or audio clip to send. QR scans are not stored or sent.
 
 ---
 

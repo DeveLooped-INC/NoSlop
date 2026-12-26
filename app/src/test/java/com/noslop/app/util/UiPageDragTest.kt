@@ -36,7 +36,7 @@ class UiPageDragTest {
         val ui = read("ui_checks.sh")
         assertTrue(ui.contains("ActivityManager: ANR in "))
         assertTrue(ui.contains("record \"113\" FAIL"))
-        assertTrue("copying the card is tried again", ui.contains("accept|id_to_field)"))
+        assertTrue("copying the card is tried again", ui.contains("accept|id_to_field|open_language_menu)"))
         val back = "Scan Mesh Peer|Paste Identity String"
         assertTrue(ready.contains(back) && read("maestro/common/ready.yaml").contains(back))
     }

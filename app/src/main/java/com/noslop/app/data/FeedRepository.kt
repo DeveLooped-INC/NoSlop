@@ -787,7 +787,8 @@ class FeedRepository(
      */
     suspend fun isContentTransparencyEnabled(): Boolean = withContext(Dispatchers.IO) {
         val setting = appSettingDao.getSetting("content_transparency")
-        return@withContext setting == "true"
+        // NOSLOP_PLAY_CONTENT_LOCK_V1: the Google Play build always covers flagged posts, also after a restored backup.
+        return@withContext setting == "true" && !com.noslop.app.ContentFilterLock.locked
     }
 
     /** Enable or disable Opt-in Transparency for community-flagged content. */

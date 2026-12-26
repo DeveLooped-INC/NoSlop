@@ -34,6 +34,11 @@ class VisibleFiltersArchitectureTest {
         val fields = Regex("val (\\w+): Boolean = true").findAll(read("feeds/SourceFilters.kt")).map { it.groupValues[1] }.toList()
         assertEquals(4, fields.size)
         for (f in fields) assertTrue("$f has no switch", screen.contains("checked = sourceFilters.$f") && screen.contains("sourceFilters.copy($f = it)"))
+        // NOSLOP_PLAY_CONTENT_LOCK_V1: only the Google Play build is without two of them, and it says so.
+        val gradle = listOf(File("build.gradle.kts"), File("app/build.gradle.kts")).first { it.isFile && it.readText().contains("productFlavors") }.readText()
+        assertTrue(gradle.substringAfter("create(\"play\")").substringBefore("create(\"github\")").contains("\"LOCK_CONTENT_FILTERS\", \"true\""))
+        assertTrue(gradle.substringAfter("create(\"github\")").contains("\"LOCK_CONTENT_FILTERS\", \"false\""))
+        assertTrue(screen.contains("\"This version always leaves out adult and religious content.\".tr"))
         val archive = read("feeds/api/InternetArchiveClient.kt")
         assertFalse("no faith is singled out", archive.contains("quran", ignoreCase = true))
         assertEquals("only behind its switch", 1, Regex("-subject:").findAll(archive).count())

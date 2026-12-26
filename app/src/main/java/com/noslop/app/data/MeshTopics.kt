@@ -31,7 +31,7 @@ data class CreatorTopics(
 /**
  * NOSLOP_MESH_TOPICS_V1 — what this node wants from the mesh: categories, genres and tags, chosen in
  * onboarding and in Settings → Content → Mesh Preferences. Stored inside [MeshFilterSettings]. Empty
- * means everything. They decide which public posts from people who aren't contacts are kept
+ * means everything. They decide which public posts from creators who aren't contacts are left out
  * ([MeshTopics.keepsPost], at the firewall), and which discovered creator nodes the DMs tab lists.
  */
 @Keep
@@ -155,8 +155,15 @@ object MeshTopics {
     /**
      * The firewall rule for an incoming post. Kept when there are no preferences, when its author is
      * us or a contact (ACCEPTED, followed creators included), and when it is friends-only (only
-     * contacts send those). A public post from anyone else is kept only when its author's topics or
-     * its own `#tags` meet the preferences; otherwise it is dropped and not passed on.
+     * contacts send those).
+     *
+     * NOSLOP_MESH_UNKNOWN_TOPICS_V1: also kept when its author is not known to have topics. Only a creator
+     * node can set them, so a person who isn't a creator has no way to match, nor has a creator on an older
+     * version or one hosted by a Home HUB (which announces without topics): choosing one category used to
+     * silence all of them, and to stop their posts from being passed on.
+     *
+     * What is left: a public post by a creator who isn't a contact and did say what it makes. It is kept when
+     * those topics or the post's own `#tags` meet the preferences; otherwise it is dropped and not passed on.
      */
     fun keepsPost(
         prefs: MeshPreferences,
@@ -167,15 +174,17 @@ object MeshTopics {
     ): Boolean {
         if (prefs.isEmpty || authorIsSelfOrContact) return true
         if (privacy == "friends") return true
+        if (authorTopics == null || authorTopics.isEmpty) return true
         return matches(prefs, authorTopics, hashtags(content))
     }
 
     /**
      * Whether the DMs tab lists a discovered node under the preferences: one whose announced topics
-     * match them, and the official NoSlop node always (the DM tutorial points at it).
+     * match them or that announced none (as for posts, [keepsPost]), and the official NoSlop node always
+     * (the DM tutorial points at it).
      */
     fun listsNode(prefs: MeshPreferences, peer: Peer, isOfficial: Boolean): Boolean =
-        isOfficial || prefs.isEmpty || (peer.topics?.let { matches(prefs, it) } ?: false)
+        isOfficial || prefs.isEmpty || (peer.topics?.let { matches(prefs, it) } ?: true)
 
     /** Whether a peer counts as a contact for [keepsPost]. */
     fun isContact(peer: Peer?): Boolean = peer?.relationship == PeerRelationship.ACCEPTED

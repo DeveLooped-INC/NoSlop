@@ -2100,6 +2100,23 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
         return appSettingDao.getSetting(key)
     }
     
+    /**
+     * NOSLOP_HUB_BUILD_NOTICE_V1: true when this build has no HUB while the profile is still linked to one.
+     * That Hub goes on publishing the profile's onion addresses and takes in its messages, and nothing in
+     * this build fetches them. The only place that reads the link past the gate above: to say so, never to
+     * use the Hub. A HUB build forgets "Don't show again", so a later wrong build is told again.
+     */
+    suspend fun hubLinkWithoutHubBuild(): Boolean {
+        if (HubFeature.enabled) {
+            removeAppSetting(HUB_BUILD_NOTICE_OFF_KEY)
+            return false
+        }
+        return !appSettingDao.getSetting(HubFeature.STATUS_KEY).isNullOrBlank() &&
+            getAppSetting(HUB_BUILD_NOTICE_OFF_KEY) != "true"
+    }
+
+    suspend fun silenceHubBuildNotice() = putAppSetting(HUB_BUILD_NOTICE_OFF_KEY, "true")
+
     suspend fun getAppLanguage(): String = appSettingDao.getSetting("app_language") ?: "en"
     suspend fun setAppLanguage(lang: String) = appSettingDao.insertSetting(AppSetting("app_language", lang))
     
@@ -2437,6 +2454,7 @@ class NoSlopRepository(val context: Context, private val db: NoSlopDatabase) {
          * does the creator identity's duties (set by ensureCreatorHostedOnHub).
          */
         const val HUB_CREATOR_HOSTED_KEY = "hub_creator_hosted"
+        private const val HUB_BUILD_NOTICE_OFF_KEY = "hub_build_notice_off"
 
         /**
          * The identity this device is known by in a group, for anything it signs as a (non-admin)

@@ -25,7 +25,7 @@ class PreferencesRepositoryTest {
     fun setup() {
         settings = FakeAppSettingDao()
         feeds = FakeFeedDao()
-        repo = PreferencesRepository(settings, feeds)
+        repo = PreferencesRepository(settings, feeds, filtersLocked = false)
     }
 
     @Test
@@ -107,6 +107,21 @@ class PreferencesRepositoryTest {
         assertTrue("quran" !in repo.getActiveKeywords() && "sermon" in repo.getActiveKeywords())
         repo.saveSourceFilters(com.noslop.app.feeds.SourceFilters(religion = false))
         assertEquals("off: only the negative keywords", repo.getUserNegativeKeywords(), repo.getActiveKeywords())
+    }
+
+    /** NOSLOP_PLAY_CONTENT_LOCK_V1 */
+    @Test
+    fun inTheGooglePlayBuild_adultAndReligiousContentStaysOut_whateverWasSaved() = runBlocking {
+        repo.saveSourceFilters(com.noslop.app.feeds.SourceFilters(religion = false, adult = false, archivePlayedDown = false))
+        repo.saveUserNegativeKeywords("spam")
+        repo.saveReligiousKeywords("")
+        assertEquals("the GitHub build: the user's choice", listOf("spam"), repo.getActiveKeywords())
+        val play = PreferencesRepository(settings, feeds, filtersLocked = true)
+        val filters = play.getSourceFilters()
+        assertTrue(filters.religion && filters.adult)
+        assertTrue("the other filters stay the user's", !filters.archivePlayedDown)
+        assertTrue(play.getActiveKeywords().containsAll(listOf("spam", "nude", "porn", "nsfw", "sex", "sermon", "quran", "bible", "torah")))
+        assertTrue("kill" !in play.getActiveKeywords())
     }
 
     @Test

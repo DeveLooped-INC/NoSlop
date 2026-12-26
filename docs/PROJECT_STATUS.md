@@ -162,6 +162,42 @@ Closed on 2026-11-03 from the old backlog after checking the code: `FOLLOW`/`UNF
 
 ---
 
+## Completed Changes (2026-12-26) — First Full Test Run of 0.8.10-alpha, Fixes to the Test Tools (v0.8.10-alpha)
+
+* **The run** (mixed step-through, 2h 9m): the GitHub build's unit tests passed in all four builds, seven of eight APKs built, 161 UI steps passed, among them the first runs of check 133. No app code changed after it.
+* **Clearnet debug APK:** packaging failed once; the log doesn't say why. The APK of an earlier build stayed in the release folder and was listed as ready. `release.sh` now removes the old file before it builds, tries a failed build once more, and shows the reason (`NOSLOP_STALE_APK_V1`).
+* **Check 97** (HUB + Clearnet), and 110 with it: Maestro's helper on the emulator died while the language menu was being opened ("Device server died during 'viewHierarchy'"), so the app wasn't tested there. Arabic and Japanese passed right after it, and German passed in the Clearnet build. The step is now tried twice and says so when it needed to (`NOSLOP_UI_LANGUAGE_RETRY_V1`).
+* **Check 65** counts as failed although nothing in this run failed it: the release APK's device check of 00:51 (Clearnet) still counts, because this run skipped that build. It found "Hide messages from screenshots" off. An aborted UI check had left it off on that emulator (owner): the UI checks turn it off for their screenshots. The device checks now read the switch first; on an emulator they turn it on, on a phone they leave it and say so (`NOSLOP_DEVICE_CHECKS_HIDING_V1`). The app itself was right. The check list now names the failure and its run first (`NOSLOP_CHECKLIST_FAIL_FIRST_V1`).
+* **Device checks, release APKs, Android 16 emulator:** the bottom bar didn't show, so 65, 98, 104 and 109 were skipped there. The cause isn't known; the report now says which screen was in the way (`NOSLOP_DEVICE_CHECKS_WHY_V1`).
+* **Repeated the same day, all passed:** the Clearnet debug build (first try, so why it failed once stays unknown), the device checks on both Clearnet APKs, the HUB + Clearnet one-device UI checks with German, Arabic and Japanese. No check of 0.8.10-alpha is failed.
+* **Video reactions work** (owner, 2026-12-26).
+* **Still open:** the unit tests of the Play build (`release.sh` runs them before its bundle); check 137 once the release is published; the checks the run file `docs/testing/runs/0.8.10-alpha.md` lists as not run.
+
+## Completed Changes (2026-12-26) — Video React on Every Screen, Mesh Preferences Spare Non-Creators (v0.8.10-alpha)
+
+Details: `docs/TECHNICAL_REFERENCE.md` §16.104.
+
+* **Video react:** its buttons were off the screen on the owner's phone; fixed (`NOSLOP_REACT_FITS_SCREEN_V1`). A tap on the original pauses and resumes it, and starts it again at its end (`NOSLOP_REACT_TAP_V1`).
+* **The same bug elsewhere, fixed:** the Save button of Edit Creator Profile, the end of an article in the in-app view, the bottom of a chat's full-screen video (`NOSLOP_FULL_SCREEN_DIALOGS_V1`).
+* **Regression from Video react, fixed:** on a short phone Edit and Delete could fall off the column at the right edge of your own mesh video (`NOSLOP_SIDE_BUTTONS_FIT_V1`).
+* **Mesh Preferences** dropped the public posts of everyone who isn't a creator, and of creators without topics. Now only creators whose topics are known and don't match are left out (`NOSLOP_MESH_UNKNOWN_TOPICS_V1`). Contacts were never filtered. New text in 21 languages.
+* **The in-app update to v0.8.9-alpha fails on 0.8.8-alpha and older, and noslop.me offered a debug build** (found 2026-12-25): GitHub lists files by name (`NOSLOP_FIRST_ASSET_V1`). Fixed in `release.sh` and on the website; the published release needs the extra file added once, by hand.
+* **Google Play build:** three unit tests failed in that flavour only; `release.sh` now runs its tests before it builds the bundle.
+* **Phone checks:** see the entry above and the run file.
+
+## Completed Changes (2026-12-25) — The Build Named in About, a Warning for a Linked Hub (v0.8.10-alpha)
+
+* **About NoSlop names the build** (`NOSLOP_BUILD_NAME_V1`, `docs/TECHNICAL_REFERENCE.md` §16.101): Mesh, Mesh + HUB, Mesh + Clearnet or Mesh + HUB + Clearnet. The log and bug reports too.
+* **A build without the HUB warns when the profile is linked to one** (`NOSLOP_HUB_BUILD_NOTICE_V1`): its messages go to the Hub and don't reach the phone. In 21 languages.
+* **Popout player** (`NOSLOP_VIDEO_POPOUT_V1`, §16.102): a feed video goes on in a small window when NoSlop is left. On by default.
+* **Bluetooth microphone** (`NOSLOP_BLUETOOTH_MIC_V1`): videos are recorded with a connected headset, over LE Audio where the headset has it. On by default.
+* **Better sound in recorded videos** (`NOSLOP_RECORDING_SOUND_V1`): at least 256 kbit/s, adjustable with the new Recording Sound Quality setting.
+* **Google Play build** (`NOSLOP_PLAY_CONTENT_LOCK_V1`, owner decision): adult and religious content can't be switched on there. The GitHub build is unchanged.
+* **Video reactions** (`NOSLOP_REACT_VIDEO_V1`, §16.103): record yourself on top of a video or sound from the feed, pausing and resuming it as you talk. A reaction to a friends-only post stays friends-only.
+* **Google Play build without YouTube** (`NOSLOP_PLAY_NO_YOUTUBE_V1`) and without the Opt-in Transparency switch (owner decisions). The donation link stays.
+* **To check on a phone:** video reactions (checks 128 to 131); the popout on Android 12+ and on an older one; a recording with a Bluetooth headset.
+* **Open, on the Hub's side (HAI-Net):** contacts refuse every ANNOUNCE_DISCOVERABLE that the Hub sends for a creator ("signature does not verify", about one a minute in the owner's log of 2026-12-25).
+
 ## Completed Changes (2026-12-20) — Eight Builds per Release (v0.8.9-alpha)
 
 * **The GitHub Release carries every build** (owner decision, 2026-12-20): mesh only, HUB, Clearnet and HUB +
@@ -171,7 +207,7 @@ Closed on 2026-11-03 from the old backlog after checking the code: `FOLLOW`/`UNF
   `UpdatePolicy.installed` from `BuildConfig.DEBUG`, `HubFeature` and `ClearnetFeature`; a release
   without that build offers no update; a digest in the release notes counts only for a one-APK release;
   the update is saved under the APK's name. Apps before 0.8.9-alpha take the first APK listed, so the HUB
-  + Clearnet release APK (what they are) goes up first. Tests: `UpdatePolicyTest` (8 new or changed).
+  + Clearnet release APK (what they are) goes up first (that didn't work: see 2026-12-26). Tests: `UpdatePolicyTest` (8 new or changed).
 * **The owner's `release.sh`** (`NOSLOP_FLAVOUR_NAMES_V1`, outside the repo): every build and its folder are
   named for its flavour (`NoSlop-<version>[-HUB][-Clearnet]/`), the debug APK gets a checksum too, the
   step-through runs tests, both APKs, device checks and UI checks for each of the four builds, the full

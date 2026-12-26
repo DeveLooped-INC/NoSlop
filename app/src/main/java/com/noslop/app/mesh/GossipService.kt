@@ -919,8 +919,9 @@ object GossipService {
                         return false
                     }
                 }
-                // NOSLOP_MESH_TOPICS_V1: a public post from someone who isn't a contact must meet the mesh
-                // preferences (its author's topics or its own #tags); otherwise it is dropped, not passed on.
+                // NOSLOP_MESH_TOPICS_V1: a public post by a creator who isn't a contact and announced topics
+                // must meet the mesh preferences (those topics or its own #tags); otherwise it is dropped, not
+                // passed on. Anyone without topics gets through (MeshTopics.keepsPost).
                 val prefs = filterSettings.preferences
                 if (!prefs.isEmpty) {
                     val author = peerDao?.getPeerByPublicKey(postPay.authorId)

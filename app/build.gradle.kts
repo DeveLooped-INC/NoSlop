@@ -32,8 +32,8 @@ android {
         applicationId = "com.noslop.me.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 89
-        versionName = "0.8.9-alpha"
+        versionCode = 90
+        versionName = "0.8.10-alpha"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -87,11 +87,17 @@ android {
             dimension = "distribution"
             applicationId = "com.noslop.me.app"
             buildConfigField("boolean", "ENABLE_IN_APP_UPDATER", "false")
+            // NOSLOP_PLAY_CONTENT_LOCK_V1: adult and religious content can't be switched on (ContentFilterLock)
+            buildConfigField("boolean", "LOCK_CONTENT_FILTERS", "true")
+            // NOSLOP_PLAY_NO_YOUTUBE_V1: YouTube is not a source there (YouTubeRoute)
+            buildConfigField("boolean", "ENABLE_YOUTUBE", "false")
         }
         create("github") {
             dimension = "distribution"
             applicationId = "com.noslop.app"
             buildConfigField("boolean", "ENABLE_IN_APP_UPDATER", "true")
+            buildConfigField("boolean", "LOCK_CONTENT_FILTERS", "false")
+            buildConfigField("boolean", "ENABLE_YOUTUBE", "true")
         }
     }
     

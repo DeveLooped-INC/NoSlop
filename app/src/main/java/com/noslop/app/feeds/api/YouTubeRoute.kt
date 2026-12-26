@@ -11,12 +11,20 @@ import com.noslop.app.data.FeedItem
  * creator videos, no channel dates, no stream) and keeps YouTube items out of the feed; with Tor off it is a
  * source as before. History, Liked, Saved and My Content still list YouTube items, and a YouTube link a
  * contact shares is still shown: playing one over Tor says why it can't play.
+ *
+ * NOSLOP_PLAY_NO_YOUTUBE_V1 (owner decision, 2026-12-25): the Google Play build has no YouTube at all, whatever the
+ * route. Google can refuse an app for using another service against that service's terms.
  */
 internal object YouTubeRoute {
 
-    /** Whether YouTube is asked for anything: only with Route Clearnet via Tor off. */
-    fun available(useTorForClearnet: Boolean = com.noslop.app.net.HttpClientProvider.useTorForClearnet): Boolean =
-        !useTorForClearnet
+    /** False in the Google Play build. */
+    const val inThisBuild: Boolean = com.noslop.app.BuildConfig.ENABLE_YOUTUBE
+
+    /** Whether YouTube is asked for anything: only with Route Clearnet via Tor off, and never in the Play build. */
+    fun available(
+        useTorForClearnet: Boolean = com.noslop.app.net.HttpClientProvider.useTorForClearnet,
+        inBuild: Boolean = inThisBuild
+    ): Boolean = inBuild && !useTorForClearnet
 
     /** A link to a YouTube video (not to a channel or another YouTube page). */
     fun isYouTubeLink(url: String?): Boolean {
